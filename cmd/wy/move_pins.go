@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/mraj602/watchyard/internal/ccjobs"
 	"github.com/mraj602/watchyard/internal/config"
 	"github.com/mraj602/watchyard/internal/identity"
 	"github.com/mraj602/watchyard/internal/mover"
@@ -35,7 +36,7 @@ func loadPins(dirs []string, warn func(string)) pinSet {
 
 // pinned says whether Claude Code pins session l to its folder.
 func (p pinSet) pinned(l mover.Launch) bool {
-	return mover.NativePinned(p.native[l.Slot], l.SessionID)
+	return ccjobs.Pinned(p.native[l.Slot], l.SessionID)
 }
 
 // ignoredPins is the note for wy's old pins file (<state>/move/pins.json, from the retired

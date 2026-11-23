@@ -1,52 +1,19 @@
 package mover
 
 import (
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 	"time"
+
+	"github.com/mraj602/watchyard/internal/ccjobs"
 )
 
 // Claude Code keeps its own pins per config folder: <dir>/jobs/pins.json, a JSON array of
 // short session ids (the first 8 characters). A session listed there is pinned to that
 // account; these are the only pins (setup.md 8.6, Pinned sessions). Watchyard only reads the
-// file; it never writes it.
-
-// NativePinsFile is the path of the Claude Code pins of config folder dir.
-func NativePinsFile(dir string) string { return filepath.Join(dir, "jobs", "pins.json") }
-
-// ParseNativePins reads the ids of a Claude Code pins file: a JSON array of strings (empty
-// and repeated ones dropped).
-func ParseNativePins(b []byte) ([]string, error) {
-	var raw []string
-	if err := json.Unmarshal(b, &raw); err != nil {
-		return nil, err
-	}
-	seen := map[string]bool{}
-	var out []string
-	for _, id := range raw {
-		id = strings.TrimSpace(id)
-		if id != "" && !seen[id] {
-			seen[id] = true
-			out = append(out, id)
-		}
-	}
-	return out, nil
-}
-
-// NativePinned says whether session id is in pins: an entry equal to the id or a prefix of it.
-func NativePinned(pins []string, id string) bool {
-	for _, p := range pins {
-		if p != "" && strings.HasPrefix(id, p) {
-			return true
-		}
-	}
-	return false
-}
+// file; it never writes it. internal/ccjobs holds the path, the format and the match.
 
 type nativeEntry struct {
 	mod  time.Time
@@ -65,7 +32,7 @@ var nativeCache = struct {
 // parsed is no pins too, and warn (when not nil) is told why (the switch's log keeps each
 // warning once: State.Changed).
 func NativePins(dir string, warn func(string)) []string {
-	path := NativePinsFile(dir)
+	path := ccjobs.PinsFile(dir)
 	fi, err := os.Stat(path)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -80,7 +47,7 @@ func NativePins(dir string, warn func(string)) []string {
 		e = nativeEntry{mod: fi.ModTime(), size: fi.Size()}
 		b, rerr := os.ReadFile(path)
 		if rerr == nil {
-			e.ids, rerr = ParseNativePins(b)
+			e.ids, rerr = ccjobs.ParsePins(b)
 		}
 		e.err = rerr
 		nativeCache.Lock()
