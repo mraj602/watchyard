@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mraj602/watchyard/internal/agycli"
+	"github.com/mraj602/watchyard/internal/config"
 	"github.com/mraj602/watchyard/internal/grokpeer"
 )
 
@@ -21,7 +23,11 @@ func fakeGrok(t *testing.T, body string) {
 	grokLocate = func(string) (string, error) { return p, nil }
 	oh, state := grokHost, t.TempDir()
 	grokHost = func() *grokpeer.Host { return &grokpeer.Host{State: state, Spawn: func(string) error { return nil }} }
-	t.Cleanup(func() { grokLocate, grokHost = old, oh })
+	// Keep the provider adapters off the real home and the real agy.
+	ohome, oagy, home := grokHome, agyLocate, t.TempDir()
+	grokHome = func() string { return home }
+	agyLocate = func(string) (string, error) { return "", agycli.ErrNotFound }
+	t.Cleanup(func() { grokLocate, grokHost, grokHome, agyLocate = old, oh, ohome, oagy })
 }
 
 func runGrokCmd(args ...string) (int, string, string) {
@@ -109,7 +115,7 @@ echo '{"sessionId":"a1","session":{"inputTokens":3,"outputTokens":2,"totalTokens
 		t.Fatal(code, out, e)
 	}
 	var b bytes.Buffer
-	grokAccountLines(context.Background(), &b)
+	providerAccountLines(context.Background(), &b, registerProviders(&setupEnv{dirs: testDirs(t)}, config.Defaults(), nil))
 	got := b.String()
 	if !strings.Contains(got, "plan usage unavailable") || !strings.Contains(got, "pal") || !strings.Contains(got, "5 tokens") || !strings.Contains(got, "$0.010") {
 		t.Fatalf("lines:\n%s", got)
