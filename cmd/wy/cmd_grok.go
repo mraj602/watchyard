@@ -9,20 +9,25 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/mraj602/watchyard/internal/grokcli"
 	"github.com/mraj602/watchyard/internal/grokpeer"
+	"github.com/mraj602/watchyard/internal/jobs"
 	"github.com/mraj602/watchyard/internal/paths"
 )
 
 const grokUsage = `usage: wy grok run [--dir D] [--model M] [--effort E] [--max-turns N] [--yolo]
-                   [--resume ID] [--name N] [--timeout 30m] [--json] <prompt | ->
+                   [--resume ID] [--name N] [--timeout 30m] [--json]
+                   [--task-kind K] [--source lane|bench] [--job-ref R] [--bench-task T]
+                   <prompt | ->
        wy grok status
        wy grok usage [id]
        wy grok list | forget <id> | adopt <id> [--dir D] [--name N] [--yolo]
 
 Runs xAI's Grok Build CLI headlessly and prints its answer, so a Claude session (or an
-orchestrator) can hand work to Grok. "-" reads the prompt from stdin. See docs/grok.md.
+orchestrator) can hand work to Grok. "-" reads the prompt from stdin. With --task-kind, or
+with $WY_JOB_ID set, the run is also recorded as a job (wy job list). See docs/grok.md.
 `
 
 // Seams for tests.
@@ -85,8 +90,28 @@ func runGrokRun(args []string, stdout, stderr io.Writer) error {
 	fs.BoolVar(&asJSON, "json", false, "print the result as JSON")
 	var name string
 	fs.StringVar(&name, "name", "", "name of the session in `wy peers list`")
+	job := jobs.Outcome{Provider: "grok", Account: "default"}
+	fs.StringVar(&job.TaskKind, "task-kind", "", "record the run as a job of this kind (tasks.kinds)")
+	fs.StringVar(&job.Source, "source", jobs.SourceLane, "job source: lane or bench")
+	fs.StringVar(&job.JobRef, "job-ref", "", "the job's reference (default: the grok session id)")
+	fs.StringVar(&job.BenchTask, "bench-task", "", "bench task id")
 	if err := fs.Parse(args); err != nil {
 		return usageErr(err)
+	}
+	// A job is recorded only when asked for (--task-kind) or inside a job ($WY_JOB_ID);
+	// otherwise the run behaves exactly as before.
+	var jenv *jobEnv
+	if job.TaskKind != "" || strings.TrimSpace(jobGetenv("WY_JOB_ID")) != "" {
+		var err error
+		if jenv, err = openJobEnv(); err != nil {
+			return err
+		}
+		if err := jenv.checkTaskKind(job.TaskKind); err != nil {
+			return badArg(err)
+		}
+		if job.Source != jobs.SourceLane && job.Source != jobs.SourceBench {
+			return badArg(fmt.Errorf("--source: want lane or bench, not %q", job.Source))
+		}
 	}
 	if fs.NArg() < 1 {
 		fmt.Fprint(stderr, grokUsage)
@@ -117,7 +142,16 @@ func runGrokRun(args []string, stdout, stderr io.Writer) error {
 			return &exitError{code: 1, err: fmt.Errorf("session %s is busy (another run or a delivered message holds it); retry when it ends", o.SessionID)}
 		}
 	}
+	var prior *grokcli.SessionUsage
+	if jenv != nil && o.SessionID != "" {
+		// A resumed session's usage is cumulative; only this run's share is recorded.
+		if u, uerr := grokcli.UsageOf(context.Background(), bin, nil, o.SessionID); uerr == nil {
+			prior = &u
+		}
+	}
+	start := time.Now()
 	res, err := grokcli.Run(context.Background(), bin, nil, o)
+	wall := time.Since(start)
 	if err != nil {
 		code := 1
 		if err == grokcli.ErrNotAuthenticated {
@@ -134,14 +168,75 @@ func runGrokRun(args []string, stdout, stderr io.Writer) error {
 			fmt.Fprintf(stderr, "wy grok: session not registered as a peer: %v\n", rerr)
 		}
 	}
+	jobID := ""
+	if jenv != nil {
+		job.Model, job.Effort = o.Model, o.Effort
+		job.StartedAt, job.DurationMS = start.UTC(), wall.Milliseconds()
+		if job.JobRef == "" {
+			job.JobRef = res.SessionID
+		}
+		grokJobUsage(&job, bin, res, prior)
+		if rec, rerr := recordProviderRun(jenv, job); rerr != nil {
+			fmt.Fprintf(stderr, "wy grok: job not recorded: %v\n", rerr)
+		} else {
+			jobID = rec.RecordID
+		}
+	}
 	if asJSON {
-		return json.NewEncoder(stdout).Encode(res)
+		if jobID == "" {
+			return json.NewEncoder(stdout).Encode(res)
+		}
+		return json.NewEncoder(stdout).Encode(struct {
+			*grokcli.Result
+			JobID string `json:"job_id"`
+		}{res, jobID})
 	}
 	fmt.Fprintln(stdout, strings.TrimRight(res.Text, "\n"))
 	if res.SessionID != "" {
 		fmt.Fprintf(stderr, "grok session %s (%d turns, %d tokens)\n", res.SessionID, res.NumTurns, res.Tokens)
 	}
+	if jobID != "" {
+		fmt.Fprintf(stderr, "wy job %s\n", jobID)
+	}
 	return nil
+}
+
+// grokJobUsage fills a job's tokens and cost from `grok usage <session>` (minus the usage
+// the session had before a resumed run); without it, from the run's own JSON.
+func grokJobUsage(job *jobs.Outcome, bin string, res *grokcli.Result, prior *grokcli.SessionUsage) {
+	var u grokcli.SessionUsage
+	var err error = errors.New("no session")
+	if res.SessionID != "" {
+		u, err = grokcli.UsageOf(context.Background(), bin, nil, res.SessionID)
+	}
+	if err != nil {
+		// The run's JSON has only a total, not the in/out split: tokens stay 0.
+		if res.CostUSD > 0 {
+			c := res.CostUSD
+			job.CostUSD = &c
+		}
+		return
+	}
+	if prior != nil {
+		u.InputTokens -= prior.InputTokens
+		u.OutputTokens -= prior.OutputTokens
+		u.CachedTokens -= prior.CachedTokens
+		u.CostTicks -= prior.CostTicks
+	}
+	if job.Model == "" {
+		job.Model = u.Model
+	}
+	job.TokensIn = max(0, int64(u.InputTokens))
+	job.TokensOut = max(0, int64(u.OutputTokens))
+	job.TokensCached = max(0, int64(u.CachedTokens))
+	switch {
+	case u.CostTicks > 0:
+		c := u.CostUSD()
+		job.CostUSD = &c
+	case res.CostUSD > 0:
+		c := res.CostUSD
+		job.CostUSD = &c
+	}
 }
 
 // grokHost is the Grok peers host of this machine; a variable so tests use a temp state dir.
