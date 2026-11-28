@@ -92,7 +92,10 @@ func runTick(args []string, stdout, stderr io.Writer) error {
 		keep("machine_info", err)
 	}
 	keep("direct-push policy", tickPolicy(ctx, d, cfg, time.Now()))
-	keep("provider upload", tickProviderUpload(ctx, d, cfg, time.Now()))
+	// Provider records are best effort: a failure or timeout is logged, never fails the tick.
+	if err := tickProviderUpload(ctx, d, cfg, time.Now()); err != nil {
+		fmt.Fprintf(errw, "wy tick: provider upload: %v\n", err)
+	}
 	fa := []string{}
 	if *quiet {
 		fa = append(fa, "--quiet")

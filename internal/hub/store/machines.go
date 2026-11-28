@@ -185,10 +185,10 @@ type SeatPair struct {
 	Account, Org string
 }
 
-// SeatPairs maps every seat id to its (account, org) pair (machines.md 5.3: the direct-push
+// SeatPairs maps every Claude seat id to its (account, org) pair (machines.md 5.3: the direct-push
 // policy names seats by login, because a machine does not know hub seat ids).
 func (s *Store) SeatPairs(ctx context.Context) (map[string]SeatPair, error) {
-	rows, err := s.r.QueryContext(ctx, `SELECT id, account_uuid, org_uuid FROM seat`)
+	rows, err := s.r.QueryContext(ctx, `SELECT id, account_uuid, org_uuid FROM seat WHERE provider = 'claude'`)
 	if err != nil {
 		return nil, err
 	}

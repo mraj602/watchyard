@@ -138,7 +138,7 @@ func (s *Server) applySeatPatch(w http.ResponseWriter, r *http.Request, id strin
 		s.fail(w, err)
 		return
 	}
-	all, err := s.seats(r, true)
+	all, err := s.seatsAny(r, true)
 	if err != nil {
 		s.fail(w, err)
 		return

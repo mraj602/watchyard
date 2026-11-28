@@ -31,6 +31,7 @@ func UsageOf(ctx context.Context, bin string, env []string, id string) (SessionU
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	c := exec.CommandContext(ctx, bin, "usage", id)
+	c.WaitDelay = 2 * time.Second
 	if env != nil {
 		c.Env = env
 	}
@@ -80,6 +81,7 @@ func PlanUsage(ctx context.Context, bin string, env []string) (Plan, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	c := exec.CommandContext(ctx, bin, "usage", "--json")
+	c.WaitDelay = 2 * time.Second
 	if env != nil {
 		c.Env = env
 	}

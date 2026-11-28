@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
@@ -108,6 +109,10 @@ var fitHub = func(ctx context.Context, cfg config.Config, stateDir string, q url
 	hub.BaseURL = hubURL
 	raw, err := hub.Fit(ctx, q)
 	if err != nil {
+		var se *client.StatusError
+		if errors.As(err, &se) && se.Status == http.StatusNotFound {
+			return m, exitWith(5, fmt.Errorf("the hub at %s is too old for wy fit (needs schema v26)", hubURL))
+		}
 		return m, exitWith(5, fmt.Errorf("the hub at %s did not answer /v1/fit: %v", hubURL, err))
 	}
 	if err := json.Unmarshal(raw, &m); err != nil {

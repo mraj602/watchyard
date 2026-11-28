@@ -171,6 +171,7 @@ func Check(ctx context.Context, bin string, env []string) (Status, error) {
 	st := Status{Path: bin}
 	run := func(args ...string) string {
 		c := exec.CommandContext(ctx, bin, args...)
+		c.WaitDelay = 2 * time.Second
 		if env != nil {
 			c.Env = env
 		}

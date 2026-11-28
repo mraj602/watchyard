@@ -135,7 +135,7 @@ func (h HubClient) Fetch(ctx context.Context, now time.Time, want func(HubSeat) 
 	var acc struct {
 		Accounts []HubSeat `json:"accounts"`
 	}
-	if err := h.get(ctx, "/v1/accounts", &acc); err != nil {
+	if err := h.get(ctx, "/v1/accounts?provider=claude", &acc); err != nil {
 		return HubData{}, err
 	}
 	d := HubData{Seats: claudeSeats(acc.Accounts), Samples: map[string][]HubSample{}}
@@ -204,7 +204,7 @@ func (h HubClient) FetchUsage(ctx context.Context, now time.Time) (HubData, erro
 			} `json:"signed_out"`
 		} `json:"seats"`
 	}
-	q := url.Values{"since": {now.Add(-HistoryFor).UTC().Format(time.RFC3339)}}
+	q := url.Values{"since": {now.Add(-HistoryFor).UTC().Format(time.RFC3339)}, "provider": {"claude"}}
 	if err := h.get(ctx, "/v1/usage?"+q.Encode(), &doc); err != nil {
 		return HubData{}, err
 	}

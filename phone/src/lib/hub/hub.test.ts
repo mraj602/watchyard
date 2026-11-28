@@ -40,12 +40,12 @@ const ENDPOINTS: [string, (c: HubClient) => Promise<unknown>][] = [
 describe('HubClient requests', () => {
   it.each<[string, (c: HubClient) => Promise<unknown>, string, string]>([
     ['me', (c) => c.me(), 'GET', '/v1/me'],
-    ['overview', (c) => c.overview(), 'GET', '/v1/overview'],
+    ['overview', (c) => c.overview(), 'GET', '/v1/overview?provider=all'],
     ['sessions', (c) => c.sessions({ filter: 'needs_you', limit: 50, cursor: 'a b' }), 'GET', '/v1/sessions?filter=needs_you&limit=50&cursor=a%20b'],
     ['sessions bare', (c) => c.sessions(), 'GET', '/v1/sessions'],
     ['sessions with ended', (c) => c.sessions({ includeEnded: true, days: 2, limit: 200 }), 'GET', '/v1/sessions?include_ended=true&days=2&limit=200'],
     ['session', (c) => c.session('c41e/0'), 'GET', '/v1/sessions/c41e%2F0'],
-    ['accounts', (c) => c.accounts(), 'GET', '/v1/accounts'],
+    ['accounts', (c) => c.accounts(), 'GET', '/v1/accounts?provider=all'],
     ['machines', (c) => c.machines(), 'GET', '/v1/machines'],
     ['alerts', (c) => c.alerts({ limit: 10 }), 'GET', '/v1/alerts?limit=10'],
     ['alert', (c) => c.alert('al_1'), 'GET', '/v1/alerts/al_1'],

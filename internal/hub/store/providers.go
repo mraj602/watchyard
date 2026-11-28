@@ -28,7 +28,7 @@ func (tx *Tx) SetSeatProvider(seatID, provider string) error {
 
 // ProviderSnapshot is the newest provider_usage of a non-Claude seat.
 type ProviderSnapshot struct {
-	OpenURL string          // "" clears it
+	OpenURL string          // "" keeps the stored link
 	Models  json.RawMessage // nil keeps the stored list
 	Reading json.RawMessage // nil keeps the stored reading
 	At      int64           // reading time (ms)
@@ -37,7 +37,7 @@ type ProviderSnapshot struct {
 // SeatProviderSnapshot stores p on the seat unless the seat already holds a newer one. It
 // reports whether anything was stored.
 func (tx *Tx) SeatProviderSnapshot(seatID string, p ProviderSnapshot) (bool, error) {
-	res, err := tx.exec(`UPDATE seat SET open_url = ?, models_json = coalesce(?, models_json),
+	res, err := tx.exec(`UPDATE seat SET open_url = coalesce(?, open_url), models_json = coalesce(?, models_json),
 		reading_json = coalesce(?, reading_json), reading_at = ?
 		WHERE id = ? AND (reading_at IS NULL OR reading_at <= ?)`,
 		nullStr(p.OpenURL), nullRaw(p.Models), nullRaw(p.Reading), p.At, seatID, p.At)

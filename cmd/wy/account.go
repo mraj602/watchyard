@@ -89,7 +89,7 @@ func parseAccount(e *setupEnv, sub string, args []string) (accountFlags, error) 
 	fs.BoolVar(&f.asJSON, "json", false, "machine output on stdout")
 	fs.BoolVar(&f.noLogin, "no-login", false, "add: do not log in afterwards")
 	fs.BoolVar(&f.unshare, "unshare", false, "remove: turn each link into an independent copy")
-	fs.BoolVar(&f.providers, "providers", false, "list: with --json, an object with the folders and every provider")
+	fs.BoolVar(&f.providers, "providers", false, "list: also the other agent CLIs (Grok, agy); with --json, an object with the folders and every provider")
 	fs.StringVar(&f.colour, "colour", "", "a palette name or #rrggbb")
 	fs.StringVar(&f.colour, "color", "", "alias of --colour")
 	fs.StringVar(&f.conflicts, "conflicts", "", "share: keep|primary|merge")
@@ -201,7 +201,10 @@ func accountList(ctx context.Context, e *setupEnv, f accountFlags) error {
 		}
 		fmt.Fprintf(e.stdout, "%-10s %-8s %-12s %-10s %-34s %-22s mcp %s\n", label, fo.Colour, fo.Folder, launch, login, strings.Join(parts, ", "), mcp)
 	}
-	providerAccountLines(ctx, e.stdout, registerProviders(e, cfg, folders))
+	// The other agent CLIs are subprocesses with their own budget: only on request.
+	if f.providers {
+		providerAccountLines(ctx, e.stdout, registerProviders(e, cfg, folders))
+	}
 	return nil
 }
 

@@ -82,7 +82,7 @@ export const del = (path) => request(path, { method: 'DELETE', headers: JSON_HEA
 
 const enc = encodeURIComponent;
 
-export const getOverview = () => getJSON('/v1/overview');
+export const getOverview = () => getJSON('/v1/overview', { provider: 'all' });
 export const getSessions = () => getJSON('/v1/sessions', { include_ended: 'true', days: '2', limit: '500' });
 export const getSession = (id) => getJSON(`/v1/sessions/${enc(id)}`);
 export const getFit = (params) => getJSON('/v1/fit', params);

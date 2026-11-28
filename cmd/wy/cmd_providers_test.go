@@ -170,8 +170,11 @@ func TestProvidersCommand(t *testing.T) {
 			t.Fatalf("providers text lacks %q:\n%s", want, txt)
 		}
 	}
-	// account list text now has the agy and grok lines.
-	if txt := s.mustWy(t, "account", "list"); !strings.Contains(txt, "(not Claude)") {
+	// account list text has the agy and grok lines only behind --providers.
+	if txt := s.mustWy(t, "account", "list"); strings.Contains(txt, "(not Claude)") {
+		t.Fatalf("provider lines without --providers:\n%s", txt)
+	}
+	if txt := s.mustWy(t, "account", "list", "--providers"); !strings.Contains(txt, "(not Claude)") {
 		t.Fatalf("no provider lines:\n%s", txt)
 	}
 

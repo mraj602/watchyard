@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mraj602/watchyard/internal/grokcli"
@@ -38,7 +39,17 @@ type Provider struct {
 	Now      func() time.Time
 	// Locate replaces grokcli.Locate (tests).
 	Locate func(home string) (string, error)
+
+	// detected caches Detect: `grok --version` runs once per Provider, not once per call.
+	detectOnce sync.Once
+	detInstall provider.Install
+	detOK      bool
 }
+
+// maxSessionUsageCalls caps the per-session `grok usage <id>` calls of one Sessions read (the
+// newest records get them; older ones keep the record counts) so a tick cannot spend its whole
+// budget there.
+const maxSessionUsageCalls = 5
 
 var _ provider.Provider = (*Provider)(nil)
 var _ provider.SessionLister = (*Provider)(nil)
@@ -69,6 +80,11 @@ func (p *Provider) bin() (string, error) {
 
 // Detect implements provider.Provider: the binary and `grok --version`.
 func (p *Provider) Detect(ctx context.Context) (provider.Install, bool) {
+	p.detectOnce.Do(func() { p.detInstall, p.detOK = p.detect(ctx) })
+	return p.detInstall, p.detOK
+}
+
+func (p *Provider) detect(ctx context.Context) (provider.Install, bool) {
 	bin, err := p.bin()
 	if err != nil {
 		return provider.Install{}, false
@@ -76,6 +92,7 @@ func (p *Provider) Detect(ctx context.Context) (provider.Install, bool) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	c := exec.CommandContext(ctx, bin, "--version")
+	c.WaitDelay = 2 * time.Second
 	c.Env = p.Env
 	out, _ := c.Output()
 	v, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
@@ -187,10 +204,10 @@ func (p *Provider) Sessions(ctx context.Context, a provider.Account) ([]provider
 	bin, berr := p.bin()
 	h := &grokpeer.Host{State: p.State}
 	var out []provider.Session
-	for _, rec := range h.Records() {
+	for i, rec := range h.Records() {
 		s := provider.Session{ID: rec.ID, Name: rec.Name, Model: rec.Model, Turns: rec.Turns,
 			TotalTokens: int64(rec.Tokens), FromRecord: true, LastRun: rec.LastRun}
-		if berr == nil {
+		if berr == nil && i < maxSessionUsageCalls && ctx.Err() == nil {
 			if u, err := grokcli.UsageOf(ctx, bin, p.Env, rec.ID); err == nil {
 				c := u.CostUSD()
 				s = provider.Session{ID: rec.ID, Name: rec.Name, Model: u.Model, Turns: u.Turns, Calls: u.Calls,
@@ -244,6 +261,7 @@ func (p *Provider) Models(ctx context.Context, a provider.Account) ([]provider.M
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	c := exec.CommandContext(ctx, bin, "models")
+	c.WaitDelay = 2 * time.Second
 	c.Env = p.Env
 	out, err := c.CombinedOutput()
 	if err != nil {

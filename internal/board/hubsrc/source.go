@@ -502,7 +502,7 @@ func statusErr(resp *http.Response) error {
 // fetchAll is T3's order: overview, then accounts, then sessions.
 func (s *Source) fetchAll(ctx context.Context) (snapshot, error) {
 	var snap snapshot
-	if err := s.get(ctx, "/v1/overview", &snap.ov); err != nil {
+	if err := s.get(ctx, "/v1/overview?provider=all", &snap.ov); err != nil {
 		return snap, err
 	}
 	seats, err := s.fetchAccounts(ctx)
@@ -549,7 +549,7 @@ func (s *Source) fetchAccounts(ctx context.Context) ([]wireSeat, error) {
 	var as struct {
 		Accounts []wireSeat `json:"accounts"`
 	}
-	if err := s.get(ctx, "/v1/accounts", &as); err != nil {
+	if err := s.get(ctx, "/v1/accounts?provider=all", &as); err != nil {
 		return nil, err
 	}
 	return as.Accounts, nil

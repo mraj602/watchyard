@@ -241,7 +241,36 @@ func providerWindows(raw json.RawMessage, now time.Time) ([]Window, *string) {
 	return out, note
 }
 
+// providerFilter reads ?provider= of the legacy seat endpoints (/v1/accounts, /v1/usage,
+// /v1/overview): absent means Claude seats only, so builds from before providers (pickers,
+// movers, desktop, phone) never see a Grok or agy seat as a Claude account; "all" is every
+// provider; else a comma list of provider ids.
+func providerFilter(r *http.Request) func(provider string) bool {
+	v := strings.TrimSpace(r.URL.Query().Get("provider"))
+	if v == "" {
+		v = store.ProviderClaude
+	}
+	if v == "all" {
+		return func(string) bool { return true }
+	}
+	want := map[string]bool{}
+	for _, p := range strings.Split(v, ",") {
+		want[strings.TrimSpace(p)] = true
+	}
+	return func(p string) bool { return want[providerOf(p)] }
+}
+
+// seats lists the seats the request's ?provider= selects (Claude's by default).
 func (s *Server) seats(r *http.Request, includeHidden bool) ([]Seat, error) {
+	return s.seatsOf(r, includeHidden, providerFilter(r))
+}
+
+// seatsAny lists every seat whatever its provider (seat edits find their seat by id).
+func (s *Server) seatsAny(r *http.Request, includeHidden bool) ([]Seat, error) {
+	return s.seatsOf(r, includeHidden, func(string) bool { return true })
+}
+
+func (s *Server) seatsOf(r *http.Request, includeHidden bool, keep func(string) bool) ([]Seat, error) {
 	now := s.now()
 	rows, err := s.store.Seats(r.Context(), includeHidden, now)
 	if err != nil {
@@ -249,6 +278,9 @@ func (s *Server) seats(r *http.Request, includeHidden bool) ([]Seat, error) {
 	}
 	out := make([]Seat, 0, len(rows))
 	for _, x := range rows {
+		if !keep(x.Provider) {
+			continue
+		}
 		ws, note, err := s.seatWindows(r.Context(), x.ID, x.Provider, x.Reading, now)
 		if err != nil {
 			return nil, err

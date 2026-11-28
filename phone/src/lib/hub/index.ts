@@ -299,10 +299,10 @@ export function createHubClient(deps: HubClientDeps): HubClient {
       }
     },
     me: () => call<Me>('GET', '/v1/me'),
-    overview: () => call<Overview>('GET', '/v1/overview'),
+    overview: () => call<Overview>('GET', '/v1/overview?provider=all'),
     sessions: (q = {}) => call<SessionsPage>('GET', `/v1/sessions${query({ filter: q.filter, include_ended: q.includeEnded ? 'true' : undefined, days: q.days, limit: q.limit, cursor: q.cursor })}`),
     session: (id) => call<SessionDetail>('GET', `/v1/sessions/${seg(id)}`),
-    accounts: () => call<AccountsReply>('GET', '/v1/accounts'),
+    accounts: () => call<AccountsReply>('GET', '/v1/accounts?provider=all'),
     machines: () => call<MachinesReply>('GET', '/v1/machines'),
     alerts: (q = {}) => call<AlertsPage>('GET', `/v1/alerts${query({ limit: q.limit, cursor: q.cursor })}`),
     alert: (id) => call<Alert>('GET', `/v1/alerts/${seg(id)}`),

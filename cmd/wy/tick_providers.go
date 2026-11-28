@@ -19,7 +19,7 @@ import (
 const providerUploadEvery = 5 * time.Minute
 
 // providerUploadTimeout bounds the provider reads of one tick.
-const providerUploadTimeout = 20 * time.Second
+const providerUploadTimeout = 15 * time.Second
 
 // tickProviderUpload queues the provider records for the hub: job_outcome for every job
 // outcome changed since it was last sent, and provider_usage for each signed-in Grok or agy
@@ -51,9 +51,21 @@ func tickProviderUpload(ctx context.Context, d paths.Dirs, cfg config.Config, no
 	enabled[provider.Claude] = false // Claude's usage is limit_sample and web_usage
 	ctx, cancel := context.WithTimeout(ctx, providerUploadTimeout)
 	defer cancel()
-	reps := gatherProviders(ctx, enabled, provider.GatherOptions{Models: true, Usage: true, Timeout: providerUploadTimeout})
-	if _, err := upload.Usage(o, reps); err != nil {
-		errs = append(errs, err)
+	// The gather runs off to the side: whatever a stuck CLI does, the hub flush that follows
+	// is delayed by at most providerUploadTimeout (a straggler is abandoned; tick is short-lived).
+	done := make(chan error, 1)
+	go func() {
+		reps := gatherProviders(ctx, enabled, provider.GatherOptions{Models: true, Usage: true, Timeout: providerUploadTimeout})
+		_, err := upload.Usage(o, reps)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			errs = append(errs, err)
+		}
+	case <-ctx.Done():
+		errs = append(errs, errors.New("provider usage read timed out"))
 	}
 	return errors.Join(errs...)
 }

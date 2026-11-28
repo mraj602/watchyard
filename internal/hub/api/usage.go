@@ -83,8 +83,9 @@ func (s *Server) machineUsage(w http.ResponseWriter, r *http.Request) {
 	if since.Before(now.Add(-usageMaxSince)) {
 		since = now.Add(-usageMaxSince)
 	}
-	// provider narrows the seats to one agent CLI's logins (docs/providers.md); empty: all.
-	prov := r.URL.Query().Get("provider")
+	// provider narrows the seats to some agent CLIs' logins (docs/providers.md); empty: Claude
+	// only, so a client from before providers never sees another provider's seat; "all".
+	keepProv := providerFilter(r)
 	caller, _ := auth.DeviceFrom(r.Context())
 	rows, err := s.store.Seats(r.Context(), true, now)
 	if err != nil {
@@ -103,7 +104,7 @@ func (s *Server) machineUsage(w http.ResponseWriter, r *http.Request) {
 	}
 	burns := store.BurnCache{}
 	for _, x := range rows {
-		if prov != "" && providerOf(x.Provider) != prov {
+		if !keepProv(x.Provider) {
 			continue
 		}
 		ws, _, err := s.seatWindows(r.Context(), x.ID, x.Provider, x.Reading, now)

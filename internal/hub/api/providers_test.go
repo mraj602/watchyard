@@ -80,7 +80,7 @@ func TestProviderSeatsInAccountsAndUsage(t *testing.T) {
 			} `json:"windows"`
 		} `json:"accounts"`
 	}
-	h.get("/v1/accounts?include_hidden=true", phone, &acc)
+	h.get("/v1/accounts?include_hidden=true&provider=all", phone, &acc)
 	seen := map[string]bool{}
 	for _, a := range acc.Accounts {
 		seen[a.Provider] = true
@@ -117,7 +117,16 @@ func TestProviderSeatsInAccountsAndUsage(t *testing.T) {
 		} `json:"seats"`
 	}
 	var all, onlyGrok, onlyClaude usage
-	h.get("/v1/usage", machine, &all)
+	h.get("/v1/usage?provider=all", machine, &all)
+	var dflt usage
+	h.get("/v1/usage", machine, &dflt)
+	var dfltAcc struct {
+		Accounts []json.RawMessage `json:"accounts"`
+	}
+	h.get("/v1/accounts?include_hidden=true", phone, &dfltAcc)
+	if len(dflt.Seats) != 0 || len(dfltAcc.Accounts) != 0 {
+		t.Fatalf("legacy endpoints must default to claude: usage %+v accounts %d", dflt, len(dfltAcc.Accounts))
+	}
 	h.get("/v1/usage?provider=grok", machine, &onlyGrok)
 	h.get("/v1/usage?provider=claude", machine, &onlyClaude)
 	if len(all.Seats) != 2 || len(onlyClaude.Seats) != 0 || len(onlyGrok.Seats) != 1 ||
