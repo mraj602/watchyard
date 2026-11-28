@@ -104,11 +104,14 @@ type Changes struct {
 	// Notices are the switch notices of the batch (record.md 4.12), for the alert engine
 	// to turn into session_moved and switch_digest alerts (push.md 3.9).
 	Notices []model.Notice
+	// Fit: a job_outcome added or replaced a stored job (record.md 4.15), so GET /v1/fit
+	// may answer differently; the stream sends a `fit` event.
+	Fit bool
 }
 
 // Empty reports whether nothing changed.
 func (c *Changes) Empty() bool {
-	return len(c.Sessions) == 0 && len(c.Seats) == 0 && len(c.Machines) == 0 && len(c.Notices) == 0
+	return len(c.Sessions) == 0 && len(c.Seats) == 0 && len(c.Machines) == 0 && len(c.Notices) == 0 && !c.Fit
 }
 
 // Ingester stores and types record batches.

@@ -36,6 +36,8 @@
 --   v24 switch_move: the Smart Account Switch log, one row per move (record.md 4.13; setup.md 8.6 Switch log).
 --   v25 seat.pick_off, seat.drain_until and the drain-notice base rules (setup.md 8.5, Kind and
 --       Owner drain; push.md 3.9).
+--   v26 seat.provider/open_url/models_json/reading_json/reading_at; job_outcome
+--       (docs/providers.md; record.md 4.14, 4.15).
 --
 -- Conventions
 --   * Times are INTEGER milliseconds since the Unix epoch, UTC (`*_at`, `ts`).
@@ -60,7 +62,7 @@ CREATE TABLE schema_version (
 ) STRICT;
 
 INSERT INTO schema_version (version, applied_at, wy_version)
-VALUES (25, CAST(unixepoch('subsec') * 1000 AS INTEGER), 'spec');
+VALUES (26, CAST(unixepoch('subsec') * 1000 AS INTEGER), 'spec');
 
 -- Hub-wide settings that are not secrets (retention days, last-message policy, …).
 CREATE TABLE setting (
@@ -112,7 +114,7 @@ CREATE TABLE seat (
   sort_order    INTEGER NOT NULL DEFAULT 0,
   hidden        INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1)),
   track_web     INTEGER NOT NULL DEFAULT 1 CHECK (track_web IN (0, 1)),
-  created_at    INTEGER NOT NULL, look_src TEXT CHECK (look_src IS NULL OR look_src IN ('ui', 'slot', 'import')), pick_mode TEXT CHECK (pick_mode IS NULL OR pick_mode IN ('protected', 'aggressive')), pick_mode_src TEXT CHECK (pick_mode_src IS NULL OR pick_mode_src IN ('ui', 'slot')), pick_off INTEGER NOT NULL DEFAULT 0 CHECK (pick_off IN (0, 1)), drain_until INTEGER,
+  created_at    INTEGER NOT NULL, look_src TEXT CHECK (look_src IS NULL OR look_src IN ('ui', 'slot', 'import')), pick_mode TEXT CHECK (pick_mode IS NULL OR pick_mode IN ('protected', 'aggressive')), pick_mode_src TEXT CHECK (pick_mode_src IS NULL OR pick_mode_src IN ('ui', 'slot')), pick_off INTEGER NOT NULL DEFAULT 0 CHECK (pick_off IN (0, 1)), drain_until INTEGER, provider TEXT NOT NULL DEFAULT 'claude' CHECK (length(provider) BETWEEN 1 AND 32), open_url TEXT, models_json TEXT CHECK (models_json IS NULL OR json_valid(models_json)), reading_json TEXT CHECK (reading_json IS NULL OR json_valid(reading_json)), reading_at INTEGER,
   UNIQUE (account_uuid, org_uuid)
 ) STRICT;
 -- sort_order: the display position (`order` on Seat). PUT /v1/seats/order puts the listed seats
@@ -129,6 +131,12 @@ CREATE TABLE seat (
 -- is Off (never picked, nothing moved into it; pick_mode kept for when it is on again).
 -- drain_until: the owner's drain end (ms), NULL when not draining; the alert engine clears it
 -- when the drain ends. Added by migration 0024, on the created_at line too.
+-- provider, open_url, models_json, reading_json, reading_at: v26 (docs/providers.md). provider:
+-- the agent CLI the seat is a login of, 'claude' for every Claude seat; a Grok or agy seat is
+-- keyed account_uuid '<provider>:<stable id>', org_uuid '<provider>'. open_url: its browser
+-- link (https only). models_json, reading_json, reading_at: the newest provider_usage record
+-- of a non-Claude seat (record.md 4.14), kept whole; it never feeds limit_sample,
+-- usage_window, alerts or calibration. Added by migration 0026, on the created_at line too.
 -- look_src: v5 (desktop.md C10). Who set label and colour last: 'ui' (PATCH /v1/accounts/{seat}),
 -- 'slot' (slot_info; applies only while look_src is NULL or 'slot'), 'import' (rows imported by earlier versions; nothing writes it now).
 
@@ -513,6 +521,40 @@ CREATE TABLE seat_calibration (
   factors       TEXT    NOT NULL CHECK (json_valid(factors)),  -- api.yaml Calibration
   updated_at    INTEGER NOT NULL
 ) STRICT;
+
+-- One job handed to a provider model (record.md 4.15): the newest job_outcome record of a
+-- record_id (by updated_at). verdicts_json holds the verdict entries so the hub folds the
+-- same effective verdict as the machine (pass needs test pass and a reviewer pass; an owner
+-- entry wins). Not a prune target.
+CREATE TABLE job_outcome (
+  id              INTEGER NOT NULL PRIMARY KEY,
+  record_id       TEXT    NOT NULL UNIQUE,
+  seat_id         TEXT,                              -- the seat of the record's envelope, if any
+  machine_id      TEXT    NOT NULL,
+  provider        TEXT    NOT NULL,
+  account         TEXT    NOT NULL DEFAULT '',
+  model           TEXT    NOT NULL DEFAULT '',
+  effort          TEXT    NOT NULL DEFAULT '',
+  task_kind       TEXT    NOT NULL DEFAULT '',
+  source          TEXT    NOT NULL CHECK (source IN ('lane', 'bench')),
+  job_ref         TEXT    NOT NULL DEFAULT '',
+  bench_task      TEXT    NOT NULL DEFAULT '',
+  verdict         TEXT    NOT NULL DEFAULT 'unknown' CHECK (verdict IN ('pass', 'fail', 'partial', 'unknown')),
+  verdict_by      TEXT,
+  verdicts_json   TEXT    NOT NULL DEFAULT '[]' CHECK (json_valid(verdicts_json)),
+  tokens_in       INTEGER NOT NULL DEFAULT 0,
+  tokens_out      INTEGER NOT NULL DEFAULT 0,
+  tokens_cached   INTEGER NOT NULL DEFAULT 0,
+  tokens_thinking INTEGER NOT NULL DEFAULT 0,
+  cost_usd        REAL,
+  quota_pct       REAL,
+  quota_est       INTEGER NOT NULL DEFAULT 0 CHECK (quota_est IN (0, 1)),
+  duration_ms     INTEGER NOT NULL DEFAULT 0,
+  started_at      INTEGER NOT NULL,
+  updated_at      INTEGER NOT NULL,
+  received_at     INTEGER NOT NULL                   -- hub time of the newest stored version
+) STRICT;
+CREATE INDEX job_outcome_fit ON job_outcome(provider, model, task_kind, started_at);
 
 -- One row per seat: what the calibration job watches for usage notices (push.md 3.9) and the
 -- usage relation it folds (setup.md 8.5, Usage relation), brought up to date with the

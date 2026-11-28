@@ -56,12 +56,21 @@ func (s *Server) publish(ch ingest.Changes) {
 	}
 	sort.Strings(seats)
 	for _, id := range seats {
-		ws, err := s.store.Windows(ctx, id, nil, time.Time{}, true)
+		prov, reading, err := s.store.SeatReading(ctx, id)
 		if err != nil {
 			continue
 		}
-		data, _ := json.Marshal(map[string]any{"seat": id, "windows": windowsOf(ws, now)})
+		ws, _, err := s.seatWindows(ctx, id, prov, reading, now)
+		if err != nil {
+			continue
+		}
+		data, _ := json.Marshal(map[string]any{"seat": id, "windows": ws})
 		s.Broker.Publish(events.Event{Type: "usage", Data: data})
+	}
+	if ch.Fit {
+		// A job outcome was stored or its verdict changed: /v1/fit may read differently now.
+		data, _ := json.Marshal(map[string]any{"at": store.Time(now.UnixMilli())})
+		s.Broker.Publish(events.Event{Type: "fit", Data: data})
 	}
 	mids := make([]string, 0, len(ch.Machines))
 	for id := range ch.Machines {
