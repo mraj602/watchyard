@@ -201,7 +201,7 @@ func (s *Store) Update(id string, fn func(*Outcome) error) (Outcome, error) {
 			return err
 		}
 		o.Verdicts = verdicts
-		o.Verdict = EffectiveVerdict(verdicts)
+		o.Verdict = EffectiveVerdictOf(o.Source, verdicts)
 		out = o
 		return nil
 	})
@@ -368,7 +368,7 @@ func addVerdict(o *Outcome, e VerdictEntry) {
 		}
 	}
 	o.Verdicts = append(kept, e)
-	o.Verdict = EffectiveVerdict(o.Verdicts)
+	o.Verdict = EffectiveVerdictOf(o.Source, o.Verdicts)
 	if e.At.After(o.UpdatedAt) {
 		o.UpdatedAt = e.At
 	}

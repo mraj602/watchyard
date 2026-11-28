@@ -84,7 +84,7 @@ func (t *typer) jobOutcome(c *ctx) error {
 			return fmt.Errorf("job_outcome: %w", err)
 		}
 	}
-	o.Verdict = jobs.EffectiveVerdict(o.Verdicts)
+	o.Verdict = jobs.EffectiveVerdictOf(o.Source, o.Verdicts)
 	changed, err := t.tx.UpsertJobOutcome(store.JobOutcomeRow{Outcome: o, SeatID: c.seat, Machine: c.r.Machine,
 		VerdictBy: verdictBy(o)})
 	if err != nil {

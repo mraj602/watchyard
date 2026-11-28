@@ -3,8 +3,8 @@
 Watchyard started as a Claude Code tool. A **provider** is one agent CLI it can report on and
 hand work to: `claude` (Claude Code), `grok` (xAI Grok Build, see [grok.md](grok.md)) and `agy`
 (Google Antigravity CLI). Each one sits behind the same small interface (`internal/provider`):
-install detection, accounts, plan usage, models, browser links and per-job usage. This first
-slice only reports; nothing routes work by provider yet.
+install detection, accounts, plan usage, models, browser links and per-job usage. Watchyard
+reports measured facts per provider; it never routes work to a non-Claude provider on its own.
 
 ## Commands
 
@@ -217,6 +217,33 @@ without changing any existing field:
 
 A hub before this release stores both kinds untyped and shows nothing new.
 
+## Routing facts, fit and bench
+
+These read the job records described under Jobs. They give facts only; quality stays unknown.
+
+- `wy account next --task-kind K` adds an `advice` block: per provider and model, the judged
+  jobs of that kind, the pass rate (blank under `tasks.min_samples`), median cost and minutes,
+  sorted by provider. The Claude pick is the same with or without it. `--provider P` is valid
+  only with `--task-kind`; with `--exec` and `grok` or `agy` it runs `wy grok run` or
+  `wy agy run` with the task kind, and only when `next.may_launch = true` (default false). A
+  non-Claude provider is never picked automatically.
+- `wy fit [--task-kind] [--provider] [--window] [--hub] [--json]` shows one row per provider,
+  model and task kind from `<state>/jobs/outcomes.jsonl`, or from the hub's `GET /v1/fit` with
+  `--hub`.
+- `wy bench run` loads a suite (`suite.toml`, task folders with `task.toml`, `prompt.md`,
+  `check.sh` and an optional `repo/`; see `examples/bench`). It copies each task repo into
+  `<state>/tmp`, runs the named providers (grok and agy only; Claude jobs are recorded with
+  `wy job record`), runs the check with `BENCH_TASK_DIR` set and records a `source=bench` job
+  with a `test` verdict. A plan over the suite's `spend_cap_usd` exits 2 and runs nothing;
+  reaching the cap mid-run skips the rest. `--dry-run` prints the plan. The default suite is
+  empty.
+- Verdicts: a bench job is judged by its check alone; a lane job needs a test pass and a
+  reviewer pass (`jobs.EffectiveVerdictOf`). An owner override still wins.
+- `hook.providers_line = true` (default false) adds one line at session start naming the
+  enabled providers and up to six measured task kinds.
+- Peers records carry `provider` and `model` for hosted (non-Claude) sessions.
+- `scripts/grok-lane` is a shim over `wy grok run`, and the plugin has a `providers` skill.
+
 ## Safety
 
 Watchyard never reads `oauth_creds.json`, `auth.json`, `.credentials.json` or any other token
@@ -227,7 +254,8 @@ binaries and fixtures only.
 
 ## Not built yet
 
-- Routing work by provider (`wy account next` still picks Claude folders only).
+- Automatic routing by provider: `wy account next` picks Claude folders only and launches
+  grok or agy only when named with `--provider`.
 - Per-job usage queries for claude and agy (`JobUsage` returns "unsupported"; `wy agy run`
   records agy usage itself, and a Claude job's tokens are not filled in).
 - The picker still skips non-Claude seats.

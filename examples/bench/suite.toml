@@ -1,0 +1,5 @@
+# Watchyard benchmark suite configuration (`wy bench`).
+# Lists the benchmark tasks to run and sets the estimated spend limit per run.
+
+spend_cap_usd = 5.0      # a run refuses to start or continue past this estimated spend
+tasks = []               # empty by default: list task directory names to enable them, e.g. ["example-off-by-one"]

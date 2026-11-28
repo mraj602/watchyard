@@ -8,6 +8,18 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Added
 
+- **Agents: task-kind advice, `wy fit`, `wy bench run` and a providers hook line**
+  (docs/providers.md, Routing facts, fit and bench). `wy account next --task-kind <kind>` adds
+  a facts-only `advice` block per provider and model; `--provider grok|agy --exec -- <prompt>`
+  launches a job there only when `next.may_launch = true` (default false), and a non-Claude
+  provider is never picked automatically. `wy fit` shows n, pass rate, median cost and time per
+  provider, model and task kind (local or `--hub`). `wy bench run` runs a suite (format in
+  `examples/bench`) on named providers in scratch repos, judges each run by its check script,
+  records `source=bench` jobs and refuses plans over the suite's `spend_cap_usd`. New config
+  keys `next.may_launch` and `hook.providers_line` (both default false). Bench jobs are judged
+  by their test verdict alone; lane jobs still need a test and a reviewer pass. Peers records
+  carry `provider` and `model` for hosted sessions. `scripts/grok-lane` is now a shim over
+  `wy grok run`, and the plugin adds a `providers` skill.
 - **Board: provider tabs, open links and Fit** (docs/providers.md, Board). The web board and
   phone app add an Accounts tab per provider (`#/accounts/<provider>`), provider sign-in state,
   models and an https-only Open link, provider window labels (estimated windows as spend with a hatched bar),

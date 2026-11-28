@@ -167,7 +167,7 @@ func (h *Host) Sessions() []peers.HostedSession {
 			name = "grok-" + r.ID[:min(8, len(r.ID))]
 		}
 		out = append(out, peers.HostedSession{ID: r.ID, Name: name, Dir: r.Dir, Status: st, Account: Account,
-			Label: Label, Bypass: r.Yolo, Last: r.LastRun})
+			Label: Label, Bypass: r.Yolo, Last: r.LastRun, Provider: "grok", Model: r.Model})
 	}
 	return out
 }

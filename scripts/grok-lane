@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+if [ "$#" -eq 0 ]; then
+    echo "usage: grok-lane <prompt | ->" >&2
+    echo "grok-lane is retired; use 'wy grok run' instead. See docs/grok.md" >&2
+    exit 2
+fi
+
+prompt="$1"
+
+flags=()
+if [ -n "${GROK_LANE_MODEL:-}" ]; then
+    flags+=(--model "$GROK_LANE_MODEL")
+fi
+if [ -n "${GROK_LANE_EFFORT:-}" ]; then
+    flags+=(--effort "$GROK_LANE_EFFORT")
+fi
+if [ -n "${GROK_LANE_MAX_TURNS:-}" ]; then
+    flags+=(--max-turns "$GROK_LANE_MAX_TURNS")
+fi
+if [ "${GROK_LANE_YOLO:-}" = "1" ]; then
+    flags+=(--yolo)
+fi
+
+cmd_display="wy grok run"
+if [ "${#flags[@]}" -gt 0 ]; then
+    cmd_display="wy grok run ${flags[*]}"
+fi
+
+if [ "$prompt" = "-" ]; then
+    display_prompt="-"
+elif [ "${#prompt}" -gt 60 ]; then
+    display_prompt="\"${prompt:0:60}...\""
+else
+    display_prompt="\"$prompt\""
+fi
+
+echo "grok-lane is retired; use: $cmd_display $display_prompt" >&2
+echo "see docs/grok.md" >&2
+
+if [ "${GROK_LANE_SHIM_PRINT_ONLY:-0}" = "1" ]; then
+    exit 0
+fi
+
+if ! command -v wy >/dev/null 2>&1; then
+    echo "grok-lane: wy is not installed" >&2
+    exit 3
+fi
+
+if [ -n "${GROK_LANE_TIMEOUT:-}" ]; then
+    exec timeout "$GROK_LANE_TIMEOUT" wy grok run "${flags[@]}" "$prompt"
+else
+    exec wy grok run "${flags[@]}" "$prompt"
+fi

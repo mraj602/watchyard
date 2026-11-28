@@ -119,6 +119,11 @@ type Config struct {
 	} `toml:"peers"`
 	// Next is the [next] table of `wy account next` (docs/spec/setup.md 8.5).
 	Next Next `toml:"next"`
+	// Hook is the [hook] table: optional SessionStart additions.
+	Hook struct {
+		// ProvidersLine adds one factual line about the available providers (default off).
+		ProvidersLine bool `toml:"providers_line"`
+	} `toml:"hook"`
 	// Providers are the [providers.<id>] tables (docs/providers.md).
 	Providers map[string]ProviderConfig `toml:"providers"`
 	// Tasks is the [tasks] table: job kinds and measuring (docs/providers.md, Jobs).
@@ -208,15 +213,18 @@ type Config struct {
 // Next is the [next] table: the global settings of `wy account next` and, under
 // next.accounts, the settings of each account keyed by email, seat id, folder or label.
 type Next struct {
-	Strategy     string                 `toml:"strategy"`
-	Model        string                 `toml:"model"`
-	Session5h    float64                `toml:"session_5h"`
-	Session7d    float64                `toml:"session_7d"`
-	SessionMin   float64                `toml:"session_min"`
-	StaleMin     float64                `toml:"stale_min"`
-	ReserveMin   float64                `toml:"reserve_min"`
-	StickyMargin float64                `toml:"sticky_margin"`
-	Accounts     map[string]NextAccount `toml:"accounts"`
+	Strategy     string  `toml:"strategy"`
+	Model        string  `toml:"model"`
+	Session5h    float64 `toml:"session_5h"`
+	Session7d    float64 `toml:"session_7d"`
+	SessionMin   float64 `toml:"session_min"`
+	StaleMin     float64 `toml:"stale_min"`
+	ReserveMin   float64 `toml:"reserve_min"`
+	StickyMargin float64 `toml:"sticky_margin"`
+	// MayLaunch lets account-next start a Grok or agy job (default false). Claude picking
+	// is unaffected.
+	MayLaunch bool                   `toml:"may_launch"`
+	Accounts  map[string]NextAccount `toml:"accounts"`
 }
 
 // NextAccount is one next.accounts.<key> table. A zero number means unset.
@@ -344,6 +352,8 @@ var known = map[string]spec{
 	"share.mcp":                  {kind: kMCP, def: ""},
 	"share.mcp_exclude":          {kind: kStrings, def: []any{}},
 	"terminal.titles":            {kind: kBool, def: false, managed: "wy term titles on|off"},
+	"next.may_launch":            {kind: kBool, def: false},
+	"hook.providers_line":        {kind: kBool, def: false},
 	"terminal.band":              {kind: kBool, def: true},
 	"terminal.pane_auto_open":    {kind: kBool, def: true},
 	"terminal.source":            {kind: kString, def: TerminalSourceAuto},

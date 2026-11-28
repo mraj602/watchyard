@@ -88,7 +88,7 @@ func Measure(records []Outcome, o MeasureOptions) Measurement {
 		a.g.Jobs++
 		v := r.Verdict
 		if v == "" {
-			v = EffectiveVerdict(r.Verdicts)
+			v = EffectiveVerdictOf(r.Source, r.Verdicts)
 		}
 		if v != Unknown {
 			a.g.N++
