@@ -5,7 +5,8 @@
 // is cached for 5 minutes (in memory, and on disk when Client.CacheDir is set).
 //
 // The account email comes from agy's own log (the applyAuthResult line); the credential file
-// (oauth_creds.json) is never read. Watchyard never starts agy's remote-control daemon.
+// (oauth_creds.json) is never read. This package never starts agy's remote-control daemon; only
+// `wy agy run` passes --remote-control to a run, when [providers.agy] remote_control is true.
 package agycli
 
 import (
