@@ -28,6 +28,7 @@ import type {
   SessionsPage,
   UsageRelation,
 } from '../../contract/api';
+import type { FitDoc } from '../format/providers';
 import { HEALTH_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from '../../contract/constants';
 import type { Clock, FetchLike, RequestInitLike, ResponseLike } from '../../contract/platform';
 import type { PendingRevoke, SecureHub } from '../secure';
@@ -126,6 +127,8 @@ export interface HubClient {
   revokeTrustedSender(machine: string): Promise<TrustedSender>;
   /** GET /v1/analytics/{report} (analytics.md): tokens, API-equivalent cost, models, projects, heatmap, sessions, limit windows and hits. */
   analytics<R extends keyof AnalyticsReplies>(report: R, q?: AnalyticsQuery): Promise<AnalyticsReplies[R]>;
+  /** GET /v1/fit (providers.md): pass rate, n, median cost and minutes per provider, model and task kind. */
+  fit(q?: { window?: string; provider?: string; task_kind?: string }): Promise<FitDoc>;
   /** PATCH /v1/accounts/{seat}: label, colour, order, hidden or picker mode; owner only (403 for a phone without an owner session). */
   patchSeat(seat: string, patch: SeatPatch): Promise<Seat>;
   /** GET /v1/accounts/{seat}/relation: the seat's daily 5 h per 7 d ratio, capacity index, calibration and the picker's newest verdict (api.yaml UsageRelation). */
@@ -328,6 +331,7 @@ export function createHubClient(deps: HubClientDeps): HubClient {
     revokeTrustedSender: (machine) => call<TrustedSender>('POST', '/v1/peers/trusted/revoke', { machine, sender: 'doorbell' }, undefined, true),
     peerMessages: (q = {}) => call<{ messages: PeerMessage[] }>('GET', `/v1/peers/messages${query({ limit: q.limit })}`),
     relation: (seat) => call<UsageRelation>('GET', `/v1/accounts/${seg(seat)}/relation`),
+    fit: (q = {}) => call<FitDoc>('GET', `/v1/fit${query({ window: q.window, provider: q.provider, task_kind: q.task_kind })}`),
     analytics: (report, q = {}) => call<AnalyticsReplies[typeof report]>('GET', `/v1/analytics/${seg(report)}${query({ days: q.days, seat: q.seat })}`),
   };
 }

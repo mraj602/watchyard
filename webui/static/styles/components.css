@@ -495,3 +495,20 @@ mark { background: var(--warn-bg); color: inherit; border-radius: 2px; box-shado
   .sw-field select, .sw-field input { max-width: 100%; }
   .sw-row { padding: 12px; }
 }
+
+/* Provider tabs, badges, estimate bars and the Fit table (views/accounts.js, views/fit.js) */
+.prov-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin: 4px 0 12px; border-bottom: 1px solid var(--hair); }
+.prov-tab { padding: 8px 14px; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; min-height: 36px; box-sizing: border-box; }
+.prov-tab:hover { color: var(--ink); }
+.prov-tab.is-active { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
+.prov-badge { margin-left: 8px; font-size: 11px; line-height: 16px; padding: 0 6px; border: 1px solid var(--hair); border-radius: 8px; color: var(--muted); white-space: nowrap; }
+.meter-est { background: repeating-linear-gradient(135deg, var(--track) 0 4px, transparent 4px 8px); border: 1px dashed var(--hair); box-sizing: border-box; }
+.meter-est .meter-fill { background: repeating-linear-gradient(135deg, var(--seat, var(--muted)) 0 4px, transparent 4px 8px); }
+.reading-note { margin: 0 0 8px; }
+.acct-models { margin: 0; padding-left: 18px; }
+.fit-filters { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.fit-wrap { background: var(--panel); border: 1px solid var(--hair); border-radius: var(--radius); overflow-x: auto; }
+.fit-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.fit-table th { text-align: left; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; padding: 10px 12px; white-space: nowrap; }
+.fit-table td { padding: 9px 12px; border-top: 1px solid var(--hair-soft); white-space: nowrap; }
+.fit-table tr.is-grey td { color: var(--muted); }

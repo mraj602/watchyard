@@ -2586,6 +2586,12 @@ components:
           description: >-
             The used_pct is the provider's estimate, not a reading (unused_pct is then null);
             false for Claude windows.
+        spend_usd:
+          type: [number, "null"]
+          description: "Local spend in USD for an estimate window (Grok); absent otherwise."
+        tokens:
+          type: [integer, "null"]
+          description: "Local token count for an estimate window (Grok); absent otherwise."
         pace:
           type: [object, "null"]
           description: "Projection of where the window will be at its reset, from the last hour's rate when there are enough recent readings, else the window's average rate."

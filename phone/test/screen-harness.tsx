@@ -83,6 +83,7 @@ export function fakeClient(over: Partial<Record<keyof HubClient, unknown>> = {})
     sessions: jest.fn(async () => fx.sessions),
     session: jest.fn(async () => structuredClone(session)),
     accounts: jest.fn(async () => fx.accounts),
+    fit: jest.fn(async () => ({ window: '30d', min_samples: 5, groups: [] })),
     machines: jest.fn(async () => fx.machines),
     alerts: jest.fn(async () => structuredClone(alerts)),
     alert: jest.fn(async () => structuredClone(alert)),

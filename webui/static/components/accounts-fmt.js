@@ -83,3 +83,17 @@ export function attention(seat, now = Date.now()) {
   }
   return out;
 }
+
+// The most-used window of a seat of any provider (Grok and agy keys are not five_hour or
+// seven_day): { w, used, phase } or null with no reading. Estimates carry no percentage and
+// are skipped.
+export function tighterAny(seat, now = Date.now()) {
+  let best = null;
+  for (const w of seat.windows || []) {
+    if (!has(w)) continue;
+    const phase = windowPhase(w, now);
+    const used = phase === 'current' ? Number(w.used_pct) : 0;
+    if (!best || used > best.used) best = { w, used, phase };
+  }
+  return best;
+}

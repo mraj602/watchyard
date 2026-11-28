@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -121,6 +122,25 @@ func (s *Server) routes() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		writeJSON(w, 200, M{"accounts": s.data.Seats})
+	}))
+	s.mux.HandleFunc("GET /v1/fit", read(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		win := r.URL.Query().Get("window")
+		if win == "" {
+			win = "30d"
+		}
+		ms, _ := strconv.Atoi(r.URL.Query().Get("min_samples"))
+		doc := s.data.Fit(win, ms)
+		kind, prov := r.URL.Query().Get("task_kind"), r.URL.Query().Get("provider")
+		keep := []M{}
+		for _, g := range doc["groups"].([]M) {
+			if (kind == "" || g["task_kind"] == kind) && (prov == "" || g["provider"] == prov) {
+				keep = append(keep, g)
+			}
+		}
+		doc["groups"] = keep
+		writeJSON(w, 200, doc)
 	}))
 	s.mux.HandleFunc("GET /v1/machines", read(s.listMachines))
 	s.mux.HandleFunc("GET /v1/stream", s.guard(s.stream, "read"))

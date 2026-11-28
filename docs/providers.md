@@ -83,6 +83,23 @@ in `"errors"`. Window keys are `<provider>.<group>.<span>`: Claude `five_hour` /
 default), so they can be followed in the browser; set it to false to opt out. Watchyard never
 starts the standalone remote-control daemon.
 
+## Board
+
+The web board and the phone app show provider accounts next to Claude ones. Accounts has one
+tab per provider that has a seat (`#/accounts/grok`, `#/accounts/agy`; Claude stays at
+`#/accounts`). A provider account shows "<Provider> signed in" or "signed out", its models,
+the reading note and an Open link to its `open_url` (https only; otherwise the provider's
+default origin). Window bars use the provider's own labels (for example "Gemini 5h" or
+"Local spend 5h"); an estimated window with no plan limit shows its spend and tokens with an
+empty hatched bar and "(est.)". A session card links "Open in <Provider>" when a session link
+exists (none for Grok). The board TUI and `wy board` open claude.ai and antigravity.google.com
+links only.
+
+Fit (`#/fit` on the web, a section of Analytics on the phone) lists, per task kind, each
+provider and model with n, pass rate (blank below the hub's minimum samples), median cost
+and median time from `GET /v1/fit`, for 7, 30 or 90 days. It shows counts only: no ranking
+and no quality words.
+
 ## Config
 
 Every key is optional (`wy config set providers.agy.usage_poll 2m`):
@@ -213,5 +230,4 @@ binaries and fixtures only.
 - Routing work by provider (`wy account next` still picks Claude folders only).
 - Per-job usage queries for claude and agy (`JobUsage` returns "unsupported"; `wy agy run`
   records agy usage itself, and a Claude job's tokens are not filled in).
-- Provider accounts on the board (the hub API has them).
 - The picker still skips non-Claude seats.

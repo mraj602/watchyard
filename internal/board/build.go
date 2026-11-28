@@ -155,7 +155,7 @@ func (c ctx) rowFrom(in rowIn) Row {
 		r.ContextLevel = ContextOK
 	}
 	r.CanFocus = focusURL.MatchString(in.FocusURL) && (in.TermHost == "" || in.TermHost == me || me == "")
-	if strings.HasPrefix(in.RemoteURL, "https://claude.ai/") && len(in.RemoteURL) <= maxURL && Clean(in.RemoteURL) == in.RemoteURL &&
+	if IsRemoteURL(in.RemoteURL) && len(in.RemoteURL) <= maxURL && Clean(in.RemoteURL) == in.RemoteURL &&
 		!strings.ContainsAny(in.RemoteURL, " \"'<>") {
 		r.RemoteURL = in.RemoteURL
 	}

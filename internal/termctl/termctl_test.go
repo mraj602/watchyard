@@ -125,7 +125,8 @@ func TestAllowList(t *testing.T) {
 		t.Error("tab config pattern")
 	}
 	if !ValidRemoteURL("https://claude.ai/code/session_1") || ValidRemoteURL("https://evil.example/") ||
-		ValidRemoteURL("http://claude.ai/x") || ValidRemoteURL("https://claude.ai/x y") {
+		ValidRemoteURL("http://claude.ai/x") || ValidRemoteURL("https://claude.ai/x y") ||
+		!ValidRemoteURL("https://antigravity.google.com/r/i?p=c%2Fx") || ValidRemoteURL("https://antigravity.google.com.evil.example/") {
 		t.Error("remote pattern")
 	}
 }
