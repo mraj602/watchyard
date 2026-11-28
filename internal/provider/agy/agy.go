@@ -54,7 +54,7 @@ type Provider struct {
 // default login, else this process's environment with HOME set to the account's home. Setting
 // HOME is what isolates agy's login and conversations; its own *_DIR variables do not.
 func AccountEnv(base []string, ac provider.AccountCfg) []string {
-	if ac.Key == provider.DefaultKey || ac.Key == "" || ac.Home == "" {
+	if ac.Native() {
 		return base
 	}
 	return provider.WithEnv(base, "HOME", ac.Home)
@@ -62,7 +62,7 @@ func AccountEnv(base []string, ac provider.AccountCfg) []string {
 
 // DataHome is the HOME whose .gemini folder holds the account's agy data.
 func DataHome(userHome string, ac provider.AccountCfg) string {
-	if ac.Key == provider.DefaultKey || ac.Key == "" || ac.Home == "" {
+	if ac.Native() {
 		return userHome
 	}
 	return ac.Home
@@ -116,7 +116,7 @@ func (p *Provider) cliFor(key string) (*agycli.Client, error) {
 		return nil, err
 	}
 	scope := ""
-	if key != provider.DefaultKey {
+	if !p.acct(key).Native() {
 		scope = key
 	}
 	c := &agycli.Client{Bin: bin, Env: AccountEnv(p.Env, p.acct(key)), CacheDir: p.CacheDir, TTL: p.TTL, Now: p.Now, Scope: scope}
@@ -151,16 +151,19 @@ func (p *Provider) Accounts(ctx context.Context) ([]provider.Account, error) {
 		}
 		a := provider.Account{Provider: provider.Agy, Key: ac.Key, Label: "agy", Colour: ac.Colour,
 			Email: agycli.Email(DataHome(p.Home, ac))}
-		if ac.Key != provider.DefaultKey {
+		switch {
+		case !ac.Native():
 			a.Label = "agy-" + ac.Key
 			a.Env = []string{"HOME=" + ac.Home}
+		case ac.Key != provider.DefaultKey:
+			a.Label = ac.Key
 		}
 		if ac.Label != "" {
 			a.Label = ac.Label
-		} else if ac.Key == provider.DefaultKey && p.Label != "" {
+		} else if ac.Native() && p.Label != "" {
 			a.Label = p.Label
 		}
-		if ac.Key == provider.DefaultKey && ac.Colour == "" {
+		if ac.Native() && ac.Colour == "" {
 			a.Colour = p.Colour
 		}
 		switch _, err := c.Usage(ctx); {

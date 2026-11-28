@@ -138,7 +138,17 @@ They print the login command for you to run yourself, and never log in:
   also sees that `HOME`, so git config and ssh keys are looked up there; put them in the
   folder or use the default account for such work.
 
-`wy grok account list` and `wy agy account list` show each account and its home.
+To name a login you already have, point an account at the CLI's own folder (`~/.grok`, or
+`GROK_HOME` if set, for grok; the real home, `~`, for agy):
+`wy grok account add grok-1 --home ~/.grok` and `wy agy account add agy-1 --home ~`. That
+creates nothing and needs no sign-in: the account IS the existing login, it replaces the
+synthetic `default` in lists and counts, `--account default` (or no `--account`) still means
+it, and a second account on that folder is refused. Records written before the rename carry
+account `default` (or none): sessions and `wy grok list` still match them, but `wy fit` and
+the hub group by the stored key, so earlier runs show under `default` and new ones under
+`grok-1`. Nothing is migrated. Later accounts: `grok-2`, `agy-2`, and so on.
+
+`wy grok account list` and `wy agy account list` show each account, its home and its label.
 `wy grok run --account <key>`, `wy agy run --account <key>` (also `status`, `usage` and `adopt`
 for grok) run, read usage and discover sessions per account. The job record carries the
 account. Usage is polled per account and reaches the hub as separate seats.

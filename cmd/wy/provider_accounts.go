@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -39,10 +40,16 @@ func loadProviderConfig() (config.Config, paths.Dirs, error) {
 // providerAcctCfgs lists the configured accounts of grok or agy with "~" expanded, the
 // default first. Entries without a home (other than "default") are skipped: they only
 // override a label or colour of an account that has no data folder of its own.
+//
+// An account whose home is the CLI's own folder is that login under its own name: it has no
+// Home (the CLI runs untouched) and replaces the synthetic "default", so one login is never
+// listed twice.
 func providerAcctCfgs(cfg config.Config, id string) []provider.AccountCfg {
 	home := grokHome()
+	native := providerNativeDir(id)
 	rp := cfg.Provider(id)
 	var out []provider.AccountCfg
+	named := false // some account other than "default" is the CLI's own login
 	for _, k := range sortedAcctKeys(rp.Accounts) {
 		a := rp.Accounts[k]
 		if k != provider.DefaultKey && a.Home == "" {
@@ -50,11 +57,37 @@ func providerAcctCfgs(cfg config.Config, id string) []provider.AccountCfg {
 		}
 		ac := provider.AccountCfg{Key: k, Label: a.Label, Colour: a.Colour}
 		if k != provider.DefaultKey {
-			ac.Home = provider.ExpandHome(home, a.Home)
+			if dir := provider.ExpandHome(home, a.Home); dir != native {
+				ac.Home = dir
+			} else {
+				named = true
+			}
 		}
 		out = append(out, ac)
 	}
+	if named {
+		kept := out[:0]
+		for _, ac := range out {
+			if ac.Key != provider.DefaultKey {
+				kept = append(kept, ac)
+			}
+		}
+		out = kept
+	}
 	return provider.AccountsWithDefault(out)
+}
+
+// providerNativeDir is the folder the CLI uses when run untouched: GROK_HOME or ~/.grok for
+// grok, the real home for agy. A seam for tests.
+var providerNativeDir = func(id string) string {
+	home := grokHome()
+	if id == "agy" {
+		return filepath.Clean(home)
+	}
+	if v := os.Getenv("GROK_HOME"); v != "" {
+		return provider.ExpandHome(home, v)
+	}
+	return filepath.Join(home, ".grok")
 }
 
 func sortedAcctKeys(m map[string]config.ProviderAccount) []string {
@@ -97,19 +130,20 @@ var accountKeyRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,23}$`)
 const providerAccountUsage = `usage: wy %[1]s account add <key> [--home DIR]
        wy %[1]s account list
 
-add registers another %[1]s login on this machine: it creates the account's folder (default
+add registers a %[1]s login on this machine: it creates the account's folder (default
 %[2]s) and records it as [providers.%[1]s.accounts.<key>] home. It never signs in: it prints
-the command you run yourself. list shows every account with its folder and whether it is
+the command you run yourself. With --home %[3]s (the CLI's own folder) it creates nothing: it
+names the login you already have, and "default" stays an alias of it. list shows every account with its folder and whether it is
 signed in. Use an account with: wy %[1]s run --account <key> ...
 `
 
 // runProviderAccount is `wy grok account` and `wy agy account`.
 func runProviderAccount(id string, args []string, stdout, stderr io.Writer) error {
-	defHome := "~/.grok-<key>"
+	defHome, own := "~/.grok-<key>", "~/.grok"
 	if id == "agy" {
-		defHome = "~/.agy-<key>"
+		defHome, own = "~/.agy-<key>", "~"
 	}
-	usage := func(w io.Writer) { fmt.Fprintf(w, providerAccountUsage, id, defHome) }
+	usage := func(w io.Writer) { fmt.Fprintf(w, providerAccountUsage, id, defHome, own) }
 	if len(args) == 0 {
 		usage(stderr)
 		return errUsage
@@ -121,18 +155,18 @@ func runProviderAccount(id string, args []string, stdout, stderr io.Writer) erro
 	case "list":
 		return runProviderAccountList(id, stdout)
 	case "add":
-		return runProviderAccountAdd(id, args[1:], stdout, stderr, usage)
+		return runProviderAccountAdd(id, defHome, args[1:], stdout, stderr, usage)
 	}
 	fmt.Fprintf(stderr, "wy %s account: unknown subcommand %q\n", id, args[0])
 	usage(stderr)
 	return errUsage
 }
 
-func runProviderAccountAdd(id string, args []string, stdout, stderr io.Writer, usage func(io.Writer)) error {
+func runProviderAccountAdd(id, defHome string, args []string, stdout, stderr io.Writer, usage func(io.Writer)) error {
 	fs := flag.NewFlagSet(id+" account add", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var home string
-	fs.StringVar(&home, "home", "", "the account's folder (default ~/.grok-<key> or ~/.agy-<key>)")
+	fs.StringVar(&home, "home", "", "the account's folder (default "+defHome+")")
 	if err := fs.Parse(reorderFlags(args)); err != nil || fs.NArg() != 1 {
 		usage(stderr)
 		return errUsage
@@ -158,9 +192,14 @@ func runProviderAccountAdd(id string, args []string, stdout, stderr io.Writer, u
 		return badArg(fmt.Errorf("%s account %q already exists (%s)", id, key, cfg.Provider(id).Accounts[key].Home))
 	}
 	dir := provider.ExpandHome(grokHome(), home)
+	own := dir == providerNativeDir(id)
 	for _, other := range providerAcctCfgs(cfg, id) {
 		if other.Home != "" && other.Home == dir {
 			return badArg(fmt.Errorf("--home %s is already the folder of account %q", home, other.Key))
+		}
+		// The CLI's own folder is taken by a login that was named, never by the synthetic default.
+		if own && other.Native() && other.Key != provider.DefaultKey {
+			return badArg(fmt.Errorf("--home %s is the CLI's own folder, already named account %q", home, other.Key))
 		}
 	}
 	f, err := config.Load(d.Config.Path)
@@ -170,11 +209,18 @@ func runProviderAccountAdd(id string, args []string, stdout, stderr io.Writer, u
 	if err := f.Set("providers."+id+".accounts."+key+".home", []string{home}); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+	if !own {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
 	}
 	if err := f.Save(); err != nil {
 		return err
+	}
+	if own {
+		fmt.Fprintf(stdout, "added %s account %q: it names the existing login in %s (nothing created, no sign-in needed)\n", id, key, dir)
+		fmt.Fprintf(stdout, "\"default\" still works as an alias. Check it with `wy %s account list`, use it with `wy %s run --account %s ...`\n", id, id, key)
+		return nil
 	}
 	fmt.Fprintf(stdout, "added %s account %q, folder %s\n", id, key, dir)
 	if id == "grok" {
@@ -224,7 +270,11 @@ func runProviderAccountList(id string, stdout io.Writer) error {
 				state += ", " + a.AuthNote
 			}
 		}
-		fmt.Fprintf(stdout, "%-12s %s  %s\n", ac.Key, state, home)
+		label := ""
+		if ac.Label != "" {
+			label = "  [" + ac.Label + "]"
+		}
+		fmt.Fprintf(stdout, "%-12s %s  %s%s\n", ac.Key, state, home, label)
 	}
 	return nil
 }

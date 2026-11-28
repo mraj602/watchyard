@@ -194,3 +194,100 @@ func TestFitShowsAccounts(t *testing.T) {
 		t.Fatalf("fit: %d %q %q", code, out, errs)
 	}
 }
+
+func TestGrokAccountNamesExistingLogin(t *testing.T) {
+	d := accountTest(t)
+	t.Setenv("GROK_HOME", "")
+	envLog := filepath.Join(t.TempDir(), "env")
+	fakeGrok(t, `echo "GROK_HOME=$GROK_HOME" >> `+envLog+`
+echo '{"text":"hi","sessionId":"s'$$'","num_turns":1,"usage":{"total_tokens":5}}'`)
+	own := filepath.Join(grokHome(), ".grok")
+
+	code, out, errs := wyRun("grok", "account", "add", "grok-1", "--home", "~/.grok")
+	if code != 0 || !strings.Contains(out, "names the existing login") || strings.Contains(out, "device-auth") {
+		t.Fatalf("add: %d %q %q", code, out, errs)
+	}
+	if _, err := os.Stat(own); err == nil {
+		t.Fatal("naming the CLI's own folder must not create it")
+	}
+	// A second account on the CLI's own folder is refused, and so is a plain duplicate.
+	if code, _, errs = wyRun("grok", "account", "add", "grok-9", "--home", own); code != 2 || !strings.Contains(errs, "grok-1") {
+		t.Fatalf("second on own folder: %d %q", code, errs)
+	}
+	if code, out, _ = wyRun("grok", "account", "add", "grok-2"); code != 0 || !strings.Contains(out, "device-auth") {
+		t.Fatalf("grok-2: %d %q", code, out)
+	}
+	code, out, _ = wyRun("grok", "account", "list")
+	if code != 0 || !strings.Contains(out, "grok-1") || !strings.Contains(out, "grok-2") || strings.Contains(out, "default") {
+		t.Fatalf("list lists the login twice or loses it: %d %q", code, out)
+	}
+	for _, args := range [][]string{{"--account", "grok-1"}, {"--account", "default"}, {}} {
+		a := append(append([]string{"grok", "run"}, args...), "--task-kind", "search", "go")
+		if code, _, errs = wyRun(a...); code != 0 {
+			t.Fatalf("%v: %d %q", args, code, errs)
+		}
+	}
+	b, _ := os.ReadFile(envLog)
+	for _, l := range strings.Fields(string(b)) {
+		if l != "GROK_HOME=" {
+			t.Fatalf("the own-folder login must run without a GROK_HOME override: %q", b)
+		}
+	}
+	rs, _ := jobs.Open(d.State.Path).List()
+	if len(rs) != 3 {
+		t.Fatalf("records: %+v", rs)
+	}
+	for _, r := range rs {
+		if r.Account != "grok-1" {
+			t.Fatalf("account = %q, want grok-1", r.Account)
+		}
+	}
+}
+
+func TestAgyAccountNamesExistingLogin(t *testing.T) {
+	d := accountTest(t)
+	_, log := fakeAgyRun(t, "success")
+	code, out, errs := wyRun("agy", "account", "add", "agy-1", "--home", "~")
+	if code != 0 || !strings.Contains(out, "names the existing login") || strings.Contains(out, "HOME=") {
+		t.Fatalf("add: %d %q %q", code, out, errs)
+	}
+	if code, _, _ = wyRun("agy", "account", "add", "agy-3", "--home", grokHome()); code != 2 {
+		t.Fatalf("second on the real home: %d", code)
+	}
+	if code, out, _ = wyRun("agy", "account", "list"); code != 0 || !strings.Contains(out, "agy-1") || strings.Contains(out, "default") {
+		t.Fatalf("list: %d %q", code, out)
+	}
+	if code, _, errs = wyRun("agy", "run", "--account", "default", "--task-kind", "search", "hello"); code != 0 {
+		t.Fatalf("run: %d %q", code, errs)
+	}
+	if l := readLog(t, log); !strings.Contains(l, "home:"+os.Getenv("HOME")+"\n") {
+		t.Fatalf("the own-home login must keep the real HOME:\n%s", l)
+	}
+	if code, _, errs = wyRun("agy", "rc", "status", "--account", "agy-1"); code != 0 {
+		t.Fatalf("rc status: %d %q", code, errs)
+	}
+	rs, _ := jobs.Open(d.State.Path).List()
+	if len(rs) != 1 || rs[0].Account != "agy-1" {
+		t.Fatalf("job account: %+v", rs)
+	}
+}
+
+func TestAccountListShowsLabel(t *testing.T) {
+	d := accountTest(t)
+	if code, _, errs := wyRun("grok", "account", "add", "two", "--home", filepath.Join(t.TempDir(), "g")); code != 0 {
+		t.Fatalf("add: %q", errs)
+	}
+	f, err := config.Load(d.Config.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Set("providers.grok.accounts.two.label", []string{"work"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if _, out, _ := wyRun("grok", "account", "list"); !strings.Contains(out, "[work]") {
+		t.Fatalf("label missing: %q", out)
+	}
+}

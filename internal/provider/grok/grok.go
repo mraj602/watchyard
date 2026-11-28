@@ -110,7 +110,7 @@ type cache struct {
 
 // GrokDir is the grok data folder of an account: <home>/.grok, or the account's own home.
 func GrokDir(userHome string, ac provider.AccountCfg) string {
-	if ac.Key == provider.DefaultKey || ac.Key == "" || ac.Home == "" {
+	if ac.Native() {
 		return filepath.Join(userHome, ".grok")
 	}
 	return ac.Home
@@ -119,7 +119,7 @@ func GrokDir(userHome string, ac provider.AccountCfg) string {
 // AccountEnv is the environment of a grok run for account ac: nil (inherit) for the default
 // login, else this process's environment with GROK_HOME set to the account's folder.
 func AccountEnv(base []string, ac provider.AccountCfg) []string {
-	if ac.Key == provider.DefaultKey || ac.Key == "" || ac.Home == "" {
+	if ac.Native() {
 		return base
 	}
 	return provider.WithEnv(base, "GROK_HOME", ac.Home)
@@ -171,18 +171,19 @@ func (p *Provider) Accounts(ctx context.Context) ([]provider.Account, error) {
 	for _, ac := range provider.AccountsWithDefault(p.Accts) {
 		a := provider.Account{Provider: provider.Grok, Key: ac.Key, Label: "grok", Colour: ac.Colour,
 			UserID: userIDIn(p.grokDir(ac.Key))}
-		if ac.Key != provider.DefaultKey {
+		switch {
+		case !ac.Native():
 			a.Label = "grok-" + ac.Key
-			if ac.Home != "" {
-				a.Env = []string{"GROK_HOME=" + ac.Home}
-			}
+			a.Env = []string{"GROK_HOME=" + ac.Home}
+		case ac.Key != provider.DefaultKey:
+			a.Label = ac.Key
 		}
 		if ac.Label != "" {
 			a.Label = ac.Label
-		} else if ac.Key == provider.DefaultKey && p.Label != "" {
+		} else if ac.Native() && p.Label != "" {
 			a.Label = p.Label
 		}
-		if ac.Key == provider.DefaultKey && ac.Colour == "" {
+		if ac.Native() && ac.Colour == "" {
 			a.Colour = p.Colour
 		}
 		if c, ok := p.readCache(ac.Key); ok && c.AuthMethod != "" {
@@ -251,7 +252,8 @@ func (p *Provider) Sessions(ctx context.Context, a provider.Account) ([]provider
 	var out []provider.Session
 	n := 0
 	for _, rec := range h.Records() {
-		if !grokpeer.SameAccount(rec.Account, a.Key) {
+		// Records of the native login written before it was named belong to it too.
+		if !grokpeer.SameAccount(rec.Account, a.Key) && !(p.acct(a.Key).Native() && grokpeer.SameAccount(rec.Account, provider.DefaultKey)) {
 			continue
 		}
 		i := n

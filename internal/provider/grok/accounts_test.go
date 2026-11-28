@@ -48,3 +48,15 @@ func TestAccountsPerHome(t *testing.T) {
 		t.Fatal("an empty account home is not signed in")
 	}
 }
+
+func TestNamedNativeAccountIsNotListedTwice(t *testing.T) {
+	p := &Provider{Home: t.TempDir(), Bin: fakeGrok(t, `echo '{}'`),
+		Accts: []provider.AccountCfg{{Key: "grok-1"}}}
+	as, err := p.Accounts(context.Background())
+	if err != nil || len(as) != 1 || as[0].Key != "grok-1" || as[0].Label != "grok-1" || len(as[0].Env) != 0 {
+		t.Fatalf("accounts = %+v, %v", as, err)
+	}
+	if got := GrokDir("/u", provider.AccountCfg{Key: "grok-1"}); got != filepath.Join("/u", ".grok") {
+		t.Fatal(got)
+	}
+}

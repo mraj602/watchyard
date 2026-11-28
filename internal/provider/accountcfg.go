@@ -18,6 +18,10 @@ type AccountCfg struct {
 	Colour string
 }
 
+// Native reports whether the account is the CLI's own login (no home of its own): the
+// synthetic "default", or an account the owner named for the CLI's own folder (grok-1).
+func (a AccountCfg) Native() bool { return a.Home == "" }
+
 // ExpandHome turns "~" and "~/x" into paths under userHome; other paths are cleaned as is.
 func ExpandHome(userHome, p string) string {
 	switch {
@@ -66,22 +70,28 @@ func FindAccount(list []AccountCfg, key string) (AccountCfg, bool) {
 		}
 	}
 	if key == DefaultKey {
+		// "default" is an alias of the native login, whatever the owner named it.
+		for _, a := range list {
+			if a.Native() {
+				return a, true
+			}
+		}
 		return AccountCfg{Key: DefaultKey}, true
 	}
 	return AccountCfg{}, false
 }
 
-// AccountsWithDefault returns list with a default entry first when it has none.
+// AccountsWithDefault returns list with a default entry added when no account is the CLI's
+// own login (so a login named for the CLI's own folder is never listed twice).
 func AccountsWithDefault(list []AccountCfg) []AccountCfg {
 	out := append([]AccountCfg(nil), list...)
-	if _, ok := func() (int, bool) {
-		for i, a := range out {
-			if a.Key == DefaultKey {
-				return i, true
-			}
+	native := false
+	for _, a := range out {
+		if a.Native() {
+			native = true
 		}
-		return 0, false
-	}(); !ok {
+	}
+	if !native {
 		out = append(out, AccountCfg{Key: DefaultKey})
 	}
 	SortAccounts(out)
