@@ -62,6 +62,8 @@ type Doc struct {
 	SkippedLedgerLines int      `json:"skipped_ledger_lines"`
 	Accounts           []Ranked `json:"accounts"`
 	Warnings           []string `json:"warnings,omitempty"`
+	// Advice is set by --task-kind only.
+	Advice *Advice `json:"advice,omitempty"`
 }
 
 // Picked names a pick in Doc.

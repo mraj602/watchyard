@@ -69,11 +69,20 @@ A Grok session that `wy grok run --name N` started, or that `wy grok adopt <id> 
   (the command's exit code). The cost is that a message cannot interrupt a running turn and
   a session open in a Grok TUI does not redraw until reopened.
 
+## Replacing grok-lane
+
+The old `grok-lane` script is retired in favour of `wy grok run`, which records the job
+(`--task-kind`, `--source lane|bench`, `--job-ref`) and registers the session as a peer.
+`scripts/grok-lane` in this repo is a thin shim: it takes the old arguments and calls
+`wy grok run`. Copying it over the deployed `grok-lane` on a machine is the owner's step; the
+repo does not install it.
+
 ## Accounts
 
 `wy account list` ends with a `grok (not Claude)` line (plan usage from `grok usage --json`,
 shown when Grok's background service answers) and one line per known session (turns, tokens,
-approximate cost from `grok usage <id>`). Grok is never a target of `wy account next`. The
+approximate cost from `grok usage <id>`). `wy account next` still picks Claude accounts only; to route a task to Grok see
+"Routing work across providers" in guide/agents.md. The
 board's accounts section is not fed by this (it reads hub data, which has no Grok seat).
 
 ## Not built

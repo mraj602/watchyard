@@ -29,6 +29,7 @@ import (
 	"github.com/mraj602/watchyard/internal/config"
 	"github.com/mraj602/watchyard/internal/detach"
 	"github.com/mraj602/watchyard/internal/identity"
+	"github.com/mraj602/watchyard/internal/jobs"
 	"github.com/mraj602/watchyard/internal/leases"
 	"github.com/mraj602/watchyard/internal/outbox"
 	"github.com/mraj602/watchyard/internal/paths"
@@ -126,6 +127,7 @@ func nextUsage(w io.Writer) {
                        [--n <K>] [--session-id <uuid>]... [--urgent] [--expect short|medium|long|<duration>]
                        [--expect-minutes <N>] [--expect-tokens <N>] [--parent <session id>]
                        [--env | --json | --explain] [--no-reserve] [--no-hub]
+                       [--task-kind <k>] [--provider claude|grok|agy]
        wy account next [flags] --exec [-- <command> [args...]]     (default command: claude)
 --n, --session-id, --urgent and the --expect flags are for the lanes strategy (the default).
 --expect says how big each new session will be (short: under 25 min, medium: up to 2 h, long:
@@ -133,6 +135,11 @@ over 2 h); a long session is kept off accounts whose week or 5-hour window reset
 --parent names the session that starts these (default: the session this runs inside, if any);
 it is told when one of them is moved to another account (from a new tmux window, pass
 --parent "$CLAUDE_CODE_SESSION_ID").
+--task-kind adds the measured facts per provider and model for that kind of task (jobs
+recorded here; quality stays unknown). --provider limits them to one provider; with --exec and
+grok or agy it runs the command after -- as a wy <provider> run job, only when
+next.may_launch is true. A non-Claude provider is launched only by naming it with --provider;
+it is never picked for you. Claude picking is the same with or without these flags.
 Exit 0: every session asked for was placed. Exit 4: fewer were placed (none for one);
 launch only the printed picks. Exit 3: a --session-id is already leased or given twice.
 `)
@@ -179,6 +186,8 @@ func accountNext(e nextEnv, args []string) error {
 	expectMin := fs.Float64("expect-minutes", 0, "lanes: the session's expected wall time in minutes")
 	expectTok := fs.Float64("expect-tokens", 0, "lanes: the session's expected tokens (input + output + cache)")
 	parentFlag := fs.String("parent", "", "the session that starts these (its id): told when one of them is moved to another account (default: the session this runs inside)")
+	taskKind := fs.String("task-kind", "", "add measured facts per provider/model for this task kind (tasks.kinds)")
+	provFlag := fs.String("provider", "", "with --task-kind: limit the facts to claude, grok or agy; with --exec, launch a grok or agy job (next.may_launch)")
 	var sids []string
 	fs.Func("session-id", "the session id (a UUID) each session will get, repeatable, in pick order", func(v string) error {
 		sids = append(sids, v)
@@ -246,6 +255,22 @@ func accountNext(e nextEnv, args []string) error {
 		}
 	} else {
 		warns = append(warns, err.Error())
+	}
+	if err := checkNextAdviceFlags(cfg, *taskKind, *provFlag); err != nil {
+		return bad(err.Error())
+	}
+	if *doExec && (*provFlag == "grok" || *provFlag == "agy") {
+		if !cfg.Next.MayLaunch {
+			return bad("launching a " + *provFlag + " job needs next.may_launch (wy config set next.may_launch true)")
+		}
+		if len(cmdArgs) == 0 {
+			return bad("--provider " + *provFlag + " --exec needs the prompt after --")
+		}
+		run := []string{"--task-kind", *taskKind}
+		if *model != "" {
+			run = append(run, "--model", *model)
+		}
+		return nextLaunchers[*provFlag](append(run, cmdArgs...), e.stdout, e.stderr)
 	}
 	settings := picker.SettingsFrom(cfg.Next)
 	settings.Proposed = cfg.Slots.Modes
@@ -407,9 +432,27 @@ func accountNext(e nextEnv, args []string) error {
 	}
 	res.Warnings = append(warns, res.Warnings...)
 
+	var advice *picker.Advice
+	if *taskKind != "" {
+		recs, rerr := jobs.Open(e.dirs.State.Path).List()
+		if rerr != nil {
+			res.Warnings = append(res.Warnings, "jobs: "+rerr.Error())
+		}
+		room := map[string]float64{}
+		if r, ok := claudeRoom(res.Ranked); ok {
+			room["claude"] = r
+		}
+		var aerr error
+		if advice, aerr = buildAdvice(cfg, recs, *taskKind, *provFlag, room, now); aerr != nil {
+			return aerr
+		}
+	}
+
 	switch {
 	case *asJSON:
-		if err := picker.WriteJSON(e.stdout, picker.NewDoc(res, data, hubErr, len(lines) > 0, skipped)); err != nil {
+		doc := picker.NewDoc(res, data, hubErr, len(lines) > 0, skipped)
+		doc.Advice = advice
+		if err := picker.WriteJSON(e.stdout, doc); err != nil {
 			return err
 		}
 	case *explain:
@@ -437,6 +480,10 @@ func accountNext(e nextEnv, args []string) error {
 			}
 			fmt.Fprintln(e.stdout, line)
 		}
+		picker.WriteAdvice(e.stdout, advice)
+	}
+	if *explain {
+		picker.WriteAdvice(e.stdout, advice)
 	}
 	for _, p := range res.Picks {
 		if p.Urgent && !*doExec {
