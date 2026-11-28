@@ -23,6 +23,7 @@ import (
 	"github.com/mraj602/watchyard/internal/config"
 	"github.com/mraj602/watchyard/internal/identity"
 	"github.com/mraj602/watchyard/internal/outbox"
+	"github.com/mraj602/watchyard/internal/provider"
 	"github.com/mraj602/watchyard/internal/record"
 	"github.com/mraj602/watchyard/internal/setup/apply"
 	"github.com/mraj602/watchyard/internal/setup/backup"
@@ -36,7 +37,7 @@ import (
 )
 
 func accountUsage(w io.Writer) {
-	fmt.Fprint(w, `usage: wy account list [--json]
+	fmt.Fprint(w, `usage: wy account list [--json] [--providers]
        wy account add [<label>] [--colour <c>] [--no-login] [--share <switches>] [--yes] [--dry-run] [--json]
        wy account login <folder|label>
        wy account label <folder|email|label> <new label> [--colour <c>] [--yes] [--dry-run] [--json]
@@ -72,6 +73,7 @@ func runAccount(args []string, stdout, stderr io.Writer) error {
 // accountFlags are the flags shared by the account subcommands.
 type accountFlags struct {
 	yes, dryRun, asJSON, noLogin, unshare bool
+	providers                             bool
 	colour, conflicts                     string
 	share                                 listFlag
 	pos                                   []string
@@ -87,6 +89,7 @@ func parseAccount(e *setupEnv, sub string, args []string) (accountFlags, error) 
 	fs.BoolVar(&f.asJSON, "json", false, "machine output on stdout")
 	fs.BoolVar(&f.noLogin, "no-login", false, "add: do not log in afterwards")
 	fs.BoolVar(&f.unshare, "unshare", false, "remove: turn each link into an independent copy")
+	fs.BoolVar(&f.providers, "providers", false, "list: with --json, an object with the folders and every provider")
 	fs.StringVar(&f.colour, "colour", "", "a palette name or #rrggbb")
 	fs.StringVar(&f.colour, "color", "", "alias of --colour")
 	fs.StringVar(&f.conflicts, "conflicts", "", "share: keep|primary|merge")
@@ -142,16 +145,19 @@ func accountList(ctx context.Context, e *setupEnv, f accountFlags) error {
 	if err != nil {
 		return err
 	}
+	cfg := providerConfig(e)
+	folders := func(context.Context) ([]model.Folder, error) { return st.Folders, nil }
 	if f.asJSON {
 		fs := st.Folders
 		if fs == nil {
 			fs = []model.Folder{}
 		}
-		return writeJSON(e.stdout, fs)
-	}
-	cfg := config.Defaults()
-	if cf, err := config.Load(e.dirs.Config.Path); err == nil {
-		cfg, _ = cf.Typed()
+		if !f.providers {
+			return writeJSON(e.stdout, fs)
+		}
+		enabled := registerProviders(e, cfg, folders)
+		return writeJSON(e.stdout, accountListJSON{Folders: fs,
+			Providers: gatherProviders(ctx, enabled, provider.GatherOptions{Models: true, Usage: true, Sessions: true})})
 	}
 	excluded := map[string]bool{}
 	for _, x := range cfg.Share.MCPExclude {
@@ -195,7 +201,7 @@ func accountList(ctx context.Context, e *setupEnv, f accountFlags) error {
 		}
 		fmt.Fprintf(e.stdout, "%-10s %-8s %-12s %-10s %-34s %-22s mcp %s\n", label, fo.Colour, fo.Folder, launch, login, strings.Join(parts, ", "), mcp)
 	}
-	grokAccountLines(ctx, e.stdout)
+	providerAccountLines(ctx, e.stdout, registerProviders(e, cfg, folders))
 	return nil
 }
 
