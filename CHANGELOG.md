@@ -8,6 +8,17 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Added
 
+- **Providers: `wy providers` and `wy account list --providers`** (docs/providers.md). Claude
+  Code, Grok Build and Google's Antigravity CLI (`agy`) sit behind one provider interface
+  (`internal/provider`): install, accounts, plan usage windows, models and browser links.
+  `wy providers [--json]` reports each one; `wy account list --providers --json` prints
+  `{"folders": [...], "providers": [...]}` (`account list --json` alone is unchanged). agy
+  usage comes from `agy -p /usage|/model|/credits --output-format json`, `agy models` and
+  `agy remote-control status` (30 s timeout, answers reused for 5 minutes; an API-key login
+  shows "api-key, no plan quota"); the email from agy's log. The text `account list` lists
+  agy after grok when it is installed. New config tables `[providers.<id>]` (`enabled`, `bin`,
+  `default_model`, `open_url`, `usage_poll`, `remote_control`,
+  `accounts.<key>.label|colour`). No credential file is read and no daemon is started.
 - **`drain_ignore_5h` per account** (setup.md 8.5, Owner drain). With
   `next.accounts.<key>.drain_ignore_5h = true`, an owner-drained account ignores its 5-hour window
   while the drain is on: no 5-hour limit, switch projection, capacity or burst cap in the picker,

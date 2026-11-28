@@ -59,9 +59,24 @@ func UsageOf(ctx context.Context, bin string, env []string, id string) (SessionU
 		OutputTokens: s.Out, CachedTokens: s.Cached, TotalTokens: s.Total, CostTicks: s.Ticks}, nil
 }
 
-// PlanUsage runs `grok usage --json` and returns its compact text. It needs Grok's background
-// service; without it grok says so and the error carries that one line.
-func PlanUsage(ctx context.Context, bin string, env []string) (string, error) {
+// PlanNotHere is the start of the message plain `grok usage` prints on the shell route
+// ("`grok usage` can't show your plan's usage here yet. Run /usage inside grok instead.").
+const PlanNotHere = "can't show your plan's usage here yet"
+
+// Plan is the answer of `grok usage --json`.
+type Plan struct {
+	// Available: grok printed the plan's usage; Text holds it (compact JSON when it was JSON,
+	// else the trimmed text, e.g. "Usage limits are managed by your team.").
+	Available bool
+	Text      string
+	// Note is grok's reason when it cannot show the plan here (first line, "Error: " stripped).
+	Note string
+}
+
+// PlanUsage runs `grok usage --json`. It needs Grok's background service; on the shell route
+// grok refuses with PlanNotHere, which comes back as a Plan with Available false and the
+// message in Note, not as an error. Any other failure is an error (its first line).
+func PlanUsage(ctx context.Context, bin string, env []string) (Plan, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	c := exec.CommandContext(ctx, bin, "usage", "--json")
@@ -75,15 +90,16 @@ func PlanUsage(ctx context.Context, bin string, env []string) (string, error) {
 		if line == "" {
 			line = "grok usage failed"
 		}
-		return "", errors.New(line)
+		if strings.Contains(line, PlanNotHere) {
+			return Plan{Note: line}, nil
+		}
+		return Plan{Note: line}, errors.New(line)
 	}
-	var buf strings.Builder
 	var raw any
 	if json.Unmarshal(b, &raw) == nil {
 		if cb, e := json.Marshal(raw); e == nil {
-			buf.Write(cb)
-			return buf.String(), nil
+			return Plan{Available: true, Text: string(cb)}, nil
 		}
 	}
-	return out, nil
+	return Plan{Available: true, Text: out}, nil
 }
