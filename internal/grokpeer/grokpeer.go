@@ -38,8 +38,10 @@ var safeID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)
 
 // Record is `<state>/grok/sessions/<id>.json`. It holds no prompt or answer text.
 type Record struct {
-	ID       string    `json:"id"`
-	Name     string    `json:"name,omitempty"`
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+	// Account is the grok account the session belongs to; "" is the default account.
+	Account  string    `json:"account,omitempty"`
 	Dir      string    `json:"dir"`
 	Model    string    `json:"model,omitempty"`
 	Effort   string    `json:"effort,omitempty"`
@@ -49,6 +51,18 @@ type Record struct {
 	Turns    int       `json:"turns"`
 	Tokens   int       `json:"tokens"`
 	LastFail string    `json:"last_fail,omitempty"`
+}
+
+// SameAccount reports whether a record's account field and an account key name the same
+// account ("" is "default").
+func SameAccount(rec, key string) bool {
+	if rec == "" {
+		rec = "default"
+	}
+	if key == "" {
+		key = "default"
+	}
+	return rec == key
 }
 
 // Runner runs one headless resume; tests replace it.
@@ -62,6 +76,9 @@ type Host struct {
 	Spawn func(id string) error
 	// Run is the headless runner (default grokcli.Run with the located binary).
 	Run Runner
+	// AccountEnv returns the environment of a run for a grok account key ("" and "default"
+	// inherit); nil inherits for every account.
+	AccountEnv func(account string) []string
 }
 
 var _ peers.AgentHost = (*Host)(nil)
@@ -258,7 +275,7 @@ func (h *Host) drainLocked(ctx context.Context, id string) error {
 		if len(msgs) == 0 {
 			return nil
 		}
-		res, err := h.run(ctx, grokcli.Options{Prompt: strings.Join(msgs, "\n\n"), Dir: rec.Dir, Model: rec.Model,
+		res, err := h.run(ctx, rec.Account, grokcli.Options{Prompt: strings.Join(msgs, "\n\n"), Dir: rec.Dir, Model: rec.Model,
 			Effort: rec.Effort, Yolo: rec.Yolo, SessionID: id})
 		if err != nil {
 			rec.LastFail = h.now().UTC().Format(time.RFC3339)
@@ -277,7 +294,7 @@ func (h *Host) Account(r *Record, res *grokcli.Result) {
 	r.Tokens += res.Tokens
 }
 
-func (h *Host) run(ctx context.Context, o grokcli.Options) (*grokcli.Result, error) {
+func (h *Host) run(ctx context.Context, account string, o grokcli.Options) (*grokcli.Result, error) {
 	if h.Run != nil {
 		return h.Run(ctx, o)
 	}
@@ -286,7 +303,11 @@ func (h *Host) run(ctx context.Context, o grokcli.Options) (*grokcli.Result, err
 	if err != nil {
 		return nil, err
 	}
-	return grokcli.Run(ctx, bin, nil, o)
+	var env []string
+	if h.AccountEnv != nil {
+		env = h.AccountEnv(account)
+	}
+	return grokcli.Run(ctx, bin, env, o)
 }
 
 func (h *Host) spawn(id string) error {
@@ -307,9 +328,20 @@ func (h *Host) Hold(id string) (*Lock, error) {
 
 // Register records a session after a run (new or resumed) and returns the record.
 func (h *Host) Register(id, dir, name string, o grokcli.Options, res *grokcli.Result) (Record, error) {
+	return h.RegisterIn("", id, dir, name, o, res)
+}
+
+// RegisterIn is Register for a session of a grok account ("" or "default": the default).
+func (h *Host) RegisterIn(account, id, dir, name string, o grokcli.Options, res *grokcli.Result) (Record, error) {
 	r, ok := h.Load(id)
 	if !ok {
 		r = Record{ID: id, Added: h.now().UTC()}
+	}
+	if account == "default" {
+		account = ""
+	}
+	if !ok {
+		r.Account = account
 	}
 	if dir != "" {
 		r.Dir = dir

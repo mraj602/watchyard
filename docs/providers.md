@@ -119,7 +119,41 @@ colour = "blue"
 ```
 
 Account keys are the folder for Claude (`providers.claude.accounts."~/.claude-2".label`) and
-`default` for grok and agy.
+`default` for grok and agy. `default` is the CLI's own home. Add more with a `home`:
+
+```toml
+[providers.grok.accounts.two]
+home = "~/.grok-2"        # absolute or ~/; the account's own CLI home
+```
+
+## Accounts for grok and agy
+
+`wy grok account add <key> [--home DIR]` and `wy agy account add <key> [--home DIR]` write the
+`home` into config and create the folder (mode 0700; default `~/.grok-<key>` or `~/.agy-<key>`).
+They print the login command for you to run yourself, and never log in:
+
+- grok: `GROK_HOME=<dir> grok login --device-auth`. `GROK_HOME` is how Watchyard isolates the account.
+- agy: `HOME=<dir> agy`. agy ignores `ANTIGRAVITY_*` variables, so the account is a `HOME`
+  override (its data lives in `<dir>/.gemini/antigravity-cli`). Anything else that agy starts
+  also sees that `HOME`, so git config and ssh keys are looked up there; put them in the
+  folder or use the default account for such work.
+
+`wy grok account list` and `wy agy account list` show each account and its home.
+`wy grok run --account <key>`, `wy agy run --account <key>` (also `status`, `usage` and `adopt`
+for grok) run, read usage and discover sessions per account. The job record carries the
+account. Usage is polled per account and reaches the hub as separate seats.
+`wy account next --task-kind` and `wy fit` list every provider account on its own row
+(`provider`, `account`, `model`), with `room` per account where usage is known.
+
+## agy remote control
+
+An agy account's `open_url` is its remote-control page (`<origin>/r/<instance>`) when
+`remote_control` is on and agy names an instance, so the board's Open link reaches it.
+`wy agy rc status [--account K]` and `wy agy rc stop [--account K]` pass through to
+`agy remote-control`. There is no `rc start`: runs start RC themselves. The RC daemon is one
+systemd user unit with a fixed name, so accounts that use a `HOME` override may share it;
+this has not been tested. The board and hub have no session stop action, so `wy agy rc stop`
+is the control.
 
 ## Jobs
 
@@ -239,8 +273,8 @@ These read the job records described under Jobs. They give facts only; quality s
   empty.
 - Verdicts: a bench job is judged by its check alone; a lane job needs a test pass and a
   reviewer pass (`jobs.EffectiveVerdictOf`). An owner override still wins.
-- `hook.providers_line = true` (default false) adds one line at session start naming the
-  enabled providers and up to six measured task kinds.
+- `hook.providers_line` (default true; set false to silence) adds one short line at session
+  start naming the enabled providers and pointing at `wy fit` and the providers skill.
 - Peers records carry `provider` and `model` for hosted (non-Claude) sessions.
 - `scripts/grok-lane` is a shim over `wy grok run`, and the plugin has a `providers` skill.
 

@@ -20,10 +20,11 @@ type Advice struct {
 	Launched string `json:"launched,omitempty"`
 }
 
-// AdviceOption is one provider/model. N is the judged jobs; PassRate is null under
+// AdviceOption is one provider, account and model. N is the judged jobs; PassRate is null under
 // min_samples; Room is the remaining percent of the tightest plan window where known.
 type AdviceOption struct {
 	Provider      string   `json:"provider"`
+	Account       string   `json:"account"`
 	Model         string   `json:"model"`
 	N             int      `json:"n"`
 	PassRate      *float64 `json:"pass_rate"`
@@ -35,7 +36,7 @@ type AdviceOption struct {
 }
 
 // AdviceSortedBy is the fixed order of Advice.Options.
-const AdviceSortedBy = "provider, model"
+const AdviceSortedBy = "provider, account, model"
 
 // WriteAdvice prints the advice as plain lines.
 func WriteAdvice(w io.Writer, a *Advice) {
@@ -45,8 +46,8 @@ func WriteAdvice(w io.Writer, a *Advice) {
 	fmt.Fprintf(w, "measured for task kind %s (last %s; pass rate needs %d judged jobs; quality unknown):\n",
 		a.TaskKind, a.Window, a.MinSamples)
 	for _, o := range a.Options {
-		fmt.Fprintf(w, "  %s/%s  n=%d (lane %d, bench %d)  pass rate %s  median cost %s  median time %s  room %s\n",
-			o.Provider, dashStr(o.Model), o.N, o.LaneN, o.BenchN, num(o.PassRate, 2, ""), num(o.MedianCostUSD, 4, "$"),
+		fmt.Fprintf(w, "  %s/%s/%s  n=%d (lane %d, bench %d)  pass rate %s  median cost %s  median time %s  room %s\n",
+			o.Provider, dashStr(o.Account), dashStr(o.Model), o.N, o.LaneN, o.BenchN, num(o.PassRate, 2, ""), num(o.MedianCostUSD, 4, "$"),
 			num(o.MedianMinutes, 1, "")+unit(o.MedianMinutes, " min"), num(o.Room, 0, "")+unit(o.Room, "%"))
 	}
 }

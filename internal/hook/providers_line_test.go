@@ -54,21 +54,20 @@ func additionalContext(t *testing.T, out string) string {
 	return v.HookSpecificOutput.AdditionalContext
 }
 
-func TestProvidersLineOffByDefault(t *testing.T) {
+func TestProvidersLineOnByDefault(t *testing.T) {
 	sb := newSandbox(t)
 	seedJudged(t, sb, "grok", "bounded-fix", 3)
 	start := `{"session_id":"sess-pl0","hook_event_name":"SessionStart","source":"startup"}`
-	if out := sb.context([]string{"SessionStart"}, start); out != "" {
-		t.Fatalf("default off printed %q", out)
+	text := additionalContext(t, sb.context([]string{"SessionStart"}, start))
+	if !strings.Contains(text, "Providers on this machine: claude, grok, agy.") || !strings.Contains(text, "`wy fit`") {
+		t.Fatalf("default line missing or without the pointer: %q", text)
 	}
-	enablePeers(t, sb)
-	base := sb.context([]string{"SessionStart"}, start)
-	writeHookConfig(t, sb, "[peers]\nenabled = true\n[hook]\nproviders_line = false\n")
-	if out := sb.context([]string{"SessionStart"}, start); out != base {
-		t.Fatalf("explicit false differs from default:\n%q\n%q", out, base)
+	if strings.Count(text, "\n") != 0 || len(text) > 400 {
+		t.Errorf("line is not short: %d bytes, %q", len(text), text)
 	}
-	if strings.Contains(additionalContext(t, base), "Providers on this machine") {
-		t.Fatal("providers line present while off")
+	writeHookConfig(t, sb, "[hook]\nproviders_line = false\n")
+	if out := sb.context([]string{"SessionStart"}, start); strings.Contains(additionalContext(t, out), "Providers on this machine") {
+		t.Fatalf("providers line present while turned off: %q", out)
 	}
 }
 

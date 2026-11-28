@@ -25,6 +25,8 @@ type Measurement struct {
 // Group is the jobs of one provider/model/task kind that started inside the window.
 type Group struct {
 	Provider string `json:"provider"`
+	// Account is the provider account the jobs ran on ("default" when none was recorded).
+	Account  string `json:"account,omitempty"`
 	Model    string `json:"model"`
 	TaskKind string `json:"task_kind"`
 	// Jobs counts every job; N counts the judged ones (effective verdict not unknown).
@@ -69,7 +71,7 @@ func Measure(records []Outcome, o MeasureOptions) Measurement {
 	}
 	m := Measurement{Window: o.WindowLabel, Since: o.Now.Add(-o.Window).UTC(), Until: o.Now.UTC(),
 		MinSamples: o.MinSamples, Groups: []Group{}}
-	type key struct{ p, m, k string }
+	type key struct{ p, a, m, k string }
 	type acc struct {
 		g                    Group
 		cost, quota, seconds []float64
@@ -79,10 +81,14 @@ func Measure(records []Outcome, o MeasureOptions) Measurement {
 		if !r.StartedAt.After(m.Since) || r.StartedAt.After(m.Until) {
 			continue
 		}
-		k := key{r.Provider, r.Model, r.TaskKind}
+		acct := r.Account
+		if acct == "" {
+			acct = "default"
+		}
+		k := key{r.Provider, acct, r.Model, r.TaskKind}
 		a := groups[k]
 		if a == nil {
-			a = &acc{g: Group{Provider: r.Provider, Model: r.Model, TaskKind: r.TaskKind}}
+			a = &acc{g: Group{Provider: r.Provider, Account: acct, Model: r.Model, TaskKind: r.TaskKind}}
 			groups[k] = a
 		}
 		a.g.Jobs++
@@ -131,6 +137,9 @@ func Measure(records []Outcome, o MeasureOptions) Measurement {
 		a, b := m.Groups[i], m.Groups[j]
 		if a.Provider != b.Provider {
 			return a.Provider < b.Provider
+		}
+		if a.Account != b.Account {
+			return a.Account < b.Account
 		}
 		if a.Model != b.Model {
 			return a.Model < b.Model

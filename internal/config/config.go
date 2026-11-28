@@ -121,7 +121,7 @@ type Config struct {
 	Next Next `toml:"next"`
 	// Hook is the [hook] table: optional SessionStart additions.
 	Hook struct {
-		// ProvidersLine adds one factual line about the available providers (default off).
+		// ProvidersLine adds one short factual line about the available providers (default on).
 		ProvidersLine bool `toml:"providers_line"`
 	} `toml:"hook"`
 	// Providers are the [providers.<id>] tables (docs/providers.md).
@@ -293,6 +293,7 @@ func Defaults() Config {
 	c.Terminal.Source = TerminalSourceAuto
 	c.Peers.Delivery = "honest"
 	c.Peers.HubMayWiden = true
+	c.Hook.ProvidersLine = true
 	c.Account.SmartSwitchScope = "all"
 	c.Account.MoveOrgs = "any"
 	c.Account.MoveNotify = true
@@ -353,7 +354,7 @@ var known = map[string]spec{
 	"share.mcp_exclude":          {kind: kStrings, def: []any{}},
 	"terminal.titles":            {kind: kBool, def: false, managed: "wy term titles on|off"},
 	"next.may_launch":            {kind: kBool, def: false},
-	"hook.providers_line":        {kind: kBool, def: false},
+	"hook.providers_line":        {kind: kBool, def: true},
 	"terminal.band":              {kind: kBool, def: true},
 	"terminal.pane_auto_open":    {kind: kBool, def: true},
 	"terminal.source":            {kind: kString, def: TerminalSourceAuto},

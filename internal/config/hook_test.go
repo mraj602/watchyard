@@ -4,8 +4,8 @@ import "testing"
 
 func TestAgentSurfaceKeys(t *testing.T) {
 	c := Defaults()
-	if c.Next.MayLaunch || c.Hook.ProvidersLine {
-		t.Fatalf("defaults must be off: %+v %+v", c.Next, c.Hook)
+	if c.Next.MayLaunch || !c.Hook.ProvidersLine {
+		t.Fatalf("may_launch defaults off, providers_line on: %+v %+v", c.Next, c.Hook)
 	}
 	dir := t.TempDir()
 	f, _ := Load(dir)

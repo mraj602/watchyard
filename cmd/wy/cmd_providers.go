@@ -58,24 +58,18 @@ func registerProviders(e *setupEnv, cfg config.Config, folders func(context.Cont
 	gr := cfg.Provider("grok")
 	enabled[provider.Grok] = gr.Enabled
 	gp := &grokprov.Provider{Home: home, Bin: gr.Bin, State: grokHost().State, OpenBase: gr.OpenURL,
-		Default: gr.DefaultModel, Locate: func(h string) (string, error) { return grokLocate(h) }}
-	if a, ok := gr.Accounts["default"]; ok {
-		gp.Label, gp.Colour = a.Label, a.Colour
-	}
+		Default: gr.DefaultModel, Accts: providerAcctCfgs(cfg, "grok"), Locate: func(h string) (string, error) { return grokLocate(h) }}
 	provider.Register(gp)
 
 	ag := cfg.Provider("agy")
 	enabled[provider.Agy] = ag.Enabled
 	ap := &agyprov.Provider{Home: home, Bin: ag.Bin, OpenBase: ag.OpenURL, Default: ag.DefaultModel,
-		RemoteControl: ag.RemoteControl, TTL: ag.UsagePoll,
+		Accts: providerAcctCfgs(cfg, "agy"), RemoteControl: ag.RemoteControl, TTL: ag.UsagePoll,
 		Locate: func(h string) (string, error) { return agyLocate(h) }}
 	if ag.UsagePoll > 0 {
 		ap.CacheDir = filepath.Join(e.dirs.State.Path, "providers")
 	} else {
 		ap.TTL = -1 // usage_poll 0: every call asks agy
-	}
-	if a, ok := ag.Accounts["default"]; ok {
-		ap.Label, ap.Colour = a.Label, a.Colour
 	}
 	provider.Register(ap)
 	return enabled

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"sort"
@@ -9,13 +10,73 @@ import (
 
 	"github.com/mraj602/watchyard/internal/config"
 	"github.com/mraj602/watchyard/internal/jobs"
+	"github.com/mraj602/watchyard/internal/paths"
 	"github.com/mraj602/watchyard/internal/picker"
+	"github.com/mraj602/watchyard/internal/provider"
+	"github.com/mraj602/watchyard/internal/setup/model"
 )
 
-// buildAdvice lists, for one task kind, a row per provider and model that has jobs in the
-// window, plus a row of zeros for each enabled provider with none. Facts only: no ranking.
-// room is the remaining percent of the tightest window, by provider, where it is known.
-func buildAdvice(cfg config.Config, records []jobs.Outcome, kind, provider string, room map[string]float64, now time.Time) (*picker.Advice, error) {
+// adviceFacts is what is known about the provider accounts besides the job records: which
+// accounts exist (provider to account keys) and the room left on each, keyed "provider/account".
+type adviceFacts struct {
+	Accounts map[string][]string
+	Room     map[string]float64
+}
+
+// adviceProviderFacts reads the grok and agy accounts and their usage (a seam for tests).
+// An account without a reading still gets a row; it just has no room figure.
+var adviceProviderFacts = func(ctx context.Context, cfg config.Config, dirs paths.Dirs, only string) adviceFacts {
+	f := adviceFacts{Accounts: map[string][]string{}, Room: map[string]float64{}}
+	e := &setupEnv{home: grokHome(), dirs: dirs}
+	enabled := registerProviders(e, cfg, func(context.Context) ([]model.Folder, error) { return nil, nil })
+	for _, id := range []provider.ID{provider.Grok, provider.Agy} {
+		if !enabled[id] || (only != "" && string(id) != only) {
+			continue
+		}
+		p, ok := provider.Get(id)
+		if !ok {
+			continue
+		}
+		rep := provider.Gather(ctx, p, true, provider.GatherOptions{Usage: true, Timeout: 10 * time.Second})
+		if !rep.Installed {
+			continue
+		}
+		for _, ar := range rep.Accounts {
+			f.Accounts[string(id)] = append(f.Accounts[string(id)], ar.Account.Key)
+			if r, ok := readingRoom(ar.Reading); ok {
+				f.Room[string(id)+"/"+ar.Account.Key] = r
+			}
+		}
+	}
+	return f
+}
+
+// readingRoom is the remaining percent of the tightest measured plan window of a reading.
+func readingRoom(r *provider.Reading) (float64, bool) {
+	if r == nil || !r.Known {
+		return 0, false
+	}
+	tight, found := 100.0, false
+	for _, w := range r.Windows {
+		if w.Estimate || w.UsedPct == nil {
+			continue
+		}
+		if left := 100 - *w.UsedPct; !found || left < tight {
+			tight, found = left, true
+		}
+	}
+	if tight < 0 {
+		tight = 0
+	}
+	return tight, found
+}
+
+// buildAdvice lists, for one task kind, a row per provider, account and model that has jobs
+// in the window, plus a row with no figures for each known account of an enabled provider
+// that has none. Facts only: no ranking. room is the remaining percent of the tightest
+// window, keyed "provider/account", where it is known; accounts lists the account keys of
+// each provider (jobs recorded under another key are listed too).
+func buildAdvice(cfg config.Config, records []jobs.Outcome, kind, provider string, accounts map[string][]string, room map[string]float64, now time.Time) (*picker.Advice, error) {
 	label := cfg.Tasks.Window
 	if label == "" {
 		label = "30d"
@@ -33,23 +94,32 @@ func buildAdvice(cfg config.Config, records []jobs.Outcome, kind, provider strin
 		if g.TaskKind != kind || (provider != "" && g.Provider != provider) {
 			continue
 		}
-		o := picker.AdviceOption{Provider: g.Provider, Model: g.Model, N: g.N, PassRate: g.PassRate,
+		o := picker.AdviceOption{Provider: g.Provider, Account: g.Account, Model: g.Model, N: g.N, PassRate: g.PassRate,
 			MedianCostUSD: g.MedianCostUSD, LaneN: g.LaneN, BenchN: g.BenchN}
 		if g.MedianDurationS != nil {
 			v := *g.MedianDurationS / 60
 			o.MedianMinutes = &v
 		}
 		a.Options = append(a.Options, o)
-		seen[g.Provider] = true
+		seen[g.Provider+"/"+g.Account] = true
 	}
 	for _, id := range config.ProviderIDs {
-		if seen[id] || (provider != "" && id != provider) || !cfg.Provider(id).Enabled {
+		if (provider != "" && id != provider) || !cfg.Provider(id).Enabled {
 			continue
 		}
-		a.Options = append(a.Options, picker.AdviceOption{Provider: id, Model: cfg.Provider(id).DefaultModel})
+		keys := accounts[id]
+		if len(keys) == 0 {
+			keys = []string{config.DefaultAccount}
+		}
+		for _, k := range keys {
+			if seen[id+"/"+k] {
+				continue
+			}
+			a.Options = append(a.Options, picker.AdviceOption{Provider: id, Account: k, Model: cfg.Provider(id).DefaultModel})
+		}
 	}
 	for i := range a.Options {
-		if r, ok := room[a.Options[i].Provider]; ok {
+		if r, ok := room[a.Options[i].Provider+"/"+a.Options[i].Account]; ok {
 			v := r
 			a.Options[i].Room = &v
 		}
@@ -59,16 +129,19 @@ func buildAdvice(cfg config.Config, records []jobs.Outcome, kind, provider strin
 		if x.Provider != y.Provider {
 			return x.Provider < y.Provider
 		}
+		if x.Account != y.Account {
+			return x.Account < y.Account
+		}
 		return x.Model < y.Model
 	})
 	return a, nil
 }
 
-// claudeRoom is the remaining percent of the tightest window of the eligible Claude account
-// with the most room, or false when no eligible account has a reading.
-func claudeRoom(ranked []picker.Ranked) (float64, bool) {
-	best, found := 0.0, false
+// claudeAdvice adds the Claude accounts to facts: one per ranked folder (by label) that is
+// eligible, with the room left on its tightest window where it has a reading.
+func claudeAdvice(f *adviceFacts, ranked []picker.Ranked) {
 	for _, r := range ranked {
+		f.Accounts["claude"] = append(f.Accounts["claude"], r.Label)
 		if !r.Eligible || len(r.Windows) == 0 {
 			continue
 		}
@@ -81,11 +154,8 @@ func claudeRoom(ranked []picker.Ranked) (float64, bool) {
 		if tight < 0 {
 			tight = 0
 		}
-		if !found || tight > best {
-			best, found = tight, true
-		}
+		f.Room["claude/"+r.Label] = tight
 	}
-	return best, found
 }
 
 // nextLaunchers start a non-Claude provider job (seams for tests).

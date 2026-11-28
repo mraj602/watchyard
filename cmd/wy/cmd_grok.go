@@ -18,16 +18,18 @@ import (
 )
 
 const grokUsage = `usage: wy grok run [--dir D] [--model M] [--effort E] [--max-turns N] [--yolo]
-                   [--resume ID] [--name N] [--timeout 30m] [--json]
+                   [--resume ID] [--name N] [--timeout 30m] [--json] [--account K]
                    [--task-kind K] [--source lane|bench] [--job-ref R] [--bench-task T]
                    <prompt | ->
-       wy grok status
-       wy grok usage [id]
-       wy grok list | forget <id> | adopt <id> [--dir D] [--name N] [--yolo]
+       wy grok status [--account K]
+       wy grok usage [id] [--account K]
+       wy grok list | forget <id> | adopt <id> [--dir D] [--name N] [--yolo] [--account K]
+       wy grok account add <key> [--home DIR] | list
 
 Runs xAI's Grok Build CLI headlessly and prints its answer, so a Claude session (or an
 orchestrator) can hand work to Grok. "-" reads the prompt from stdin. With --task-kind, or
-with $WY_JOB_ID set, the run is also recorded as a job (wy job list). See docs/grok.md.
+with $WY_JOB_ID set, the run is also recorded as a job (wy job list). --account K runs as
+another grok login (wy grok account add); without it the default login is used. See docs/grok.md.
 `
 
 // Seams for tests.
@@ -45,7 +47,9 @@ func runGrok(args []string, stdout, stderr io.Writer) error {
 	case "run":
 		return runGrokRun(args[1:], stdout, stderr)
 	case "status":
-		return runGrokStatus(stdout, stderr)
+		return runGrokStatus(args[1:], stdout, stderr)
+	case "account":
+		return runProviderAccount("grok", args[1:], stdout, stderr)
 	case "usage":
 		return runGrokUsage(args[1:], stdout, stderr)
 	case "drain", "list", "forget", "adopt":
@@ -58,18 +62,35 @@ func runGrok(args []string, stdout, stderr io.Writer) error {
 	return errUsage
 }
 
-func runGrokStatus(stdout, stderr io.Writer) error {
+func runGrokStatus(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("grok status", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	acct := fs.String("account", "", "grok account key (default: the default login)")
+	if err := fs.Parse(args); err != nil {
+		return usageErr(err)
+	}
+	if fs.NArg() != 0 {
+		return errUsage
+	}
+	ac, err := resolveProviderAccount("grok", *acct)
+	if err != nil {
+		return badArg(err)
+	}
 	bin, err := grokLocate(grokHome())
 	if err != nil {
 		return &exitError{code: 3, err: err}
 	}
-	st, err := grokcli.Check(context.Background(), bin, nil)
+	st, err := grokcli.Check(context.Background(), bin, grokAccountEnv(ac))
 	if err != nil {
 		return &exitError{code: 1, err: err}
 	}
 	fmt.Fprintf(stdout, "grok   %s\npath   %s\nsigned in  %v\n", st.Version, st.Path, st.Authenticated)
 	if !st.Authenticated {
-		fmt.Fprintln(stdout, "next: run `grok login --device-auth` on this machine (an interactive sign-in only the account owner can do)")
+		if len(grokAccountEnv(ac)) > 0 {
+			fmt.Fprintf(stdout, "next: run `GROK_HOME=%s grok login --device-auth` on this machine (an interactive sign-in only the account owner can do)\n", ac.Home)
+		} else {
+			fmt.Fprintln(stdout, "next: run `grok login --device-auth` on this machine (an interactive sign-in only the account owner can do)")
+		}
 		return &exitError{code: 4}
 	}
 	return nil
@@ -91,6 +112,8 @@ func runGrokRun(args []string, stdout, stderr io.Writer) error {
 	var name string
 	fs.StringVar(&name, "name", "", "name of the session in `wy peers list`")
 	job := jobs.Outcome{Provider: "grok", Account: "default"}
+	var acctKey string
+	fs.StringVar(&acctKey, "account", "", "grok account key (default: the default login; wy grok account add)")
 	fs.StringVar(&job.TaskKind, "task-kind", "", "record the run as a job of this kind (tasks.kinds)")
 	fs.StringVar(&job.Source, "source", jobs.SourceLane, "job source: lane or bench")
 	fs.StringVar(&job.JobRef, "job-ref", "", "the job's reference (default: the grok session id)")
@@ -98,6 +121,12 @@ func runGrokRun(args []string, stdout, stderr io.Writer) error {
 	if err := fs.Parse(args); err != nil {
 		return usageErr(err)
 	}
+	ac, aerr := resolveProviderAccount("grok", acctKey)
+	if aerr != nil {
+		return badArg(aerr)
+	}
+	job.Account = ac.Key
+	genv := grokAccountEnv(ac)
 	// A job is recorded only when asked for (--task-kind) or inside a job ($WY_JOB_ID);
 	// otherwise the run behaves exactly as before.
 	var jenv *jobEnv
@@ -145,12 +174,12 @@ func runGrokRun(args []string, stdout, stderr io.Writer) error {
 	var prior *grokcli.SessionUsage
 	if jenv != nil && o.SessionID != "" {
 		// A resumed session's usage is cumulative; only this run's share is recorded.
-		if u, uerr := grokcli.UsageOf(context.Background(), bin, nil, o.SessionID); uerr == nil {
+		if u, uerr := grokcli.UsageOf(context.Background(), bin, genv, o.SessionID); uerr == nil {
 			prior = &u
 		}
 	}
 	start := time.Now()
-	res, err := grokcli.Run(context.Background(), bin, nil, o)
+	res, err := grokcli.Run(context.Background(), bin, genv, o)
 	wall := time.Since(start)
 	if err != nil {
 		code := 1
@@ -164,7 +193,7 @@ func runGrokRun(args []string, stdout, stderr io.Writer) error {
 		if dir == "" {
 			dir, _ = os.Getwd()
 		}
-		if _, rerr := host.Register(res.SessionID, dir, name, o, res); rerr != nil {
+		if _, rerr := host.RegisterIn(ac.Key, res.SessionID, dir, name, o, res); rerr != nil {
 			fmt.Fprintf(stderr, "wy grok: session not registered as a peer: %v\n", rerr)
 		}
 	}
@@ -175,7 +204,7 @@ func runGrokRun(args []string, stdout, stderr io.Writer) error {
 		if job.JobRef == "" {
 			job.JobRef = res.SessionID
 		}
-		grokJobUsage(&job, bin, res, prior)
+		grokJobUsage(&job, bin, genv, res, prior)
 		if rec, rerr := recordProviderRun(jenv, job); rerr != nil {
 			fmt.Fprintf(stderr, "wy grok: job not recorded: %v\n", rerr)
 		} else {
@@ -203,11 +232,11 @@ func runGrokRun(args []string, stdout, stderr io.Writer) error {
 
 // grokJobUsage fills a job's tokens and cost from `grok usage <session>` (minus the usage
 // the session had before a resumed run); without it, from the run's own JSON.
-func grokJobUsage(job *jobs.Outcome, bin string, res *grokcli.Result, prior *grokcli.SessionUsage) {
+func grokJobUsage(job *jobs.Outcome, bin string, env []string, res *grokcli.Result, prior *grokcli.SessionUsage) {
 	var u grokcli.SessionUsage
 	var err error = errors.New("no session")
 	if res.SessionID != "" {
-		u, err = grokcli.UsageOf(context.Background(), bin, nil, res.SessionID)
+		u, err = grokcli.UsageOf(context.Background(), bin, env, res.SessionID)
 	}
 	if err != nil {
 		// The run's JSON has only a total, not the in/out split: tokens stay 0.
@@ -243,9 +272,19 @@ func grokJobUsage(job *jobs.Outcome, bin string, res *grokcli.Result, prior *gro
 var grokHost = func() *grokpeer.Host {
 	dirs, err := paths.Resolve(paths.FromOS())
 	if err != nil {
-		return &grokpeer.Host{State: os.TempDir()}
+		return &grokpeer.Host{State: os.TempDir(), AccountEnv: grokPeerEnv}
 	}
-	return &grokpeer.Host{State: dirs.State.Path}
+	return &grokpeer.Host{State: dirs.State.Path, AccountEnv: grokPeerEnv}
+}
+
+// grokPeerEnv is the environment of a peer-delivered run for a grok account key; an account
+// that is no longer in config falls back to the default login's environment.
+func grokPeerEnv(account string) []string {
+	ac, err := resolveProviderAccount("grok", account)
+	if err != nil {
+		return nil
+	}
+	return grokAccountEnv(ac)
 }
 
 // runGrokPeer is drain (internal, started detached by a delivery), list, forget and adopt.
@@ -258,7 +297,11 @@ func runGrokPeer(sub string, args []string, stdout, stderr io.Writer) error {
 			if h.Busy(r.ID) {
 				st = "busy"
 			}
-			fmt.Fprintf(stdout, "%s\t%s\t%s\t%d queued\t%s\n", r.ID, st, r.Name, h.Pending(r.ID), r.Dir)
+			acct := r.Account
+			if acct == "" {
+				acct = "default"
+			}
+			fmt.Fprintf(stdout, "%s\t%s\t%s\t%d queued\t%s\t%s\n", r.ID, st, r.Name, h.Pending(r.ID), r.Dir, acct)
 		}
 		return nil
 	case "forget", "drain":
@@ -279,11 +322,16 @@ func runGrokPeer(sub string, args []string, stdout, stderr io.Writer) error {
 	fs.StringVar(&dir, "dir", "", "working directory of the session")
 	fs.StringVar(&name, "name", "", "name in `wy peers list`")
 	fs.BoolVar(&o.Yolo, "yolo", false, "deliveries run with auto-approve")
+	acct := fs.String("account", "", "grok account the session belongs to (default: the default login)")
 	if err := fs.Parse(reorderFlags(args)); err != nil || fs.NArg() != 1 {
 		fmt.Fprint(stderr, grokUsage)
 		return errUsage
 	}
-	r, err := h.Register(fs.Arg(0), dir, name, o, nil)
+	ac, err := resolveProviderAccount("grok", *acct)
+	if err != nil {
+		return badArg(err)
+	}
+	r, err := h.RegisterIn(ac.Key, fs.Arg(0), dir, name, o, nil)
 	if err != nil {
 		return err
 	}
@@ -311,19 +359,34 @@ func reorderFlags(args []string) []string {
 
 // runGrokUsage prints the plan usage (needs Grok's background service) or one session's.
 func runGrokUsage(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("grok usage", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	acct := fs.String("account", "", "grok account key (default: the default login)")
+	if err := fs.Parse(reorderFlags(args)); err != nil {
+		return usageErr(err)
+	}
+	if fs.NArg() > 1 {
+		return errUsage
+	}
+	args = fs.Args()
+	ac, err := resolveProviderAccount("grok", *acct)
+	if err != nil {
+		return badArg(err)
+	}
+	genv := grokAccountEnv(ac)
 	bin, err := grokLocate(grokHome())
 	if err != nil {
 		return &exitError{code: 3, err: err}
 	}
 	if len(args) == 1 {
-		u, err := grokcli.UsageOf(context.Background(), bin, nil, args[0])
+		u, err := grokcli.UsageOf(context.Background(), bin, genv, args[0])
 		if err != nil {
 			return &exitError{code: 1, err: err}
 		}
 		fmt.Fprintln(stdout, grokUsageLine(u))
 		return nil
 	}
-	p, err := grokcli.PlanUsage(context.Background(), bin, nil)
+	p, err := grokcli.PlanUsage(context.Background(), bin, genv)
 	if err == nil && !p.Available {
 		err = errors.New(p.Note)
 	}

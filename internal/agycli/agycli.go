@@ -65,9 +65,11 @@ type Result struct {
 
 // Client runs agy with caching. Bin is required.
 type Client struct {
-	Bin      string
-	Env      []string // nil: this process's environment
-	CacheDir string   // "" keeps the cache in memory only
+	Bin string
+	Env []string // nil: this process's environment
+	// Scope separates the cache entries of two logins that share a CacheDir (the account key).
+	Scope    string
+	CacheDir string // "" keeps the cache in memory only
 	TTL      time.Duration
 	Timeout  time.Duration
 	Now      func() time.Time
@@ -98,7 +100,7 @@ func cacheKey(bin string, args []string) string {
 // Run runs agy with args, or returns a cached result younger than the TTL. A call that could
 // not run (timeout, missing binary) is an error and is not cached; a non-zero exit is a Result.
 func (c *Client) Run(ctx context.Context, args ...string) (Result, error) {
-	key := cacheKey(c.Bin, args)
+	key := cacheKey(c.Bin+"\x00"+c.Scope, args)
 	now := c.now()
 	c.mu.Lock()
 	if c.mem == nil {

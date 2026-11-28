@@ -14,7 +14,8 @@ import (
 // maxProviderKinds caps how many task kinds the providers line names.
 const maxProviderKinds = 6
 
-// ProvidersLine is the one factual line [hook] providers_line adds at SessionStart: the
+// ProvidersLine is the one short factual line [hook] providers_line (on by default) adds at
+// SessionStart, pointing at `wy fit` and the providers skill for the matrix: the
 // enabled providers and, per task kind with judged jobs, each provider's pass rate (left
 // out under min_samples) and the number of judged jobs. It is "" when fewer than two
 // providers are enabled. It reads only <state>/jobs and says nothing about quality.
@@ -42,7 +43,7 @@ func ProvidersLine(env *clientenv.Env, now time.Time) string {
 			}
 		}
 	}
-	return line + " `wy account next --task-kind <kind> --no-reserve --json` shows the measured facts for a kind; record outcomes with `wy job record`."
+	return line + " What each is good at, per account and task kind: `wy fit` (providers skill)."
 }
 
 // providerFacts is "kind: provider 0.80 n=9, provider n=3; kind2: ..." from the groups.

@@ -1,7 +1,10 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"github.com/mraj602/watchyard/internal/config"
+	"github.com/mraj602/watchyard/internal/paths"
 	"io"
 	"strings"
 	"testing"
@@ -148,4 +151,10 @@ func TestAccountNextClaudePickUnchangedByTaskKind(t *testing.T) {
 	if pe.out != pp.out || pe.code != pp.code {
 		t.Errorf("env differs: %q vs %q", pe.out, pp.out)
 	}
+}
+
+// The advice never reads the real grok or agy: tests see no provider accounts unless they
+// set adviceProviderFacts themselves.
+func init() {
+	adviceProviderFacts = func(context.Context, config.Config, paths.Dirs, string) adviceFacts { return adviceFacts{} }
 }

@@ -81,7 +81,9 @@ repo does not install it.
 
 `wy account list` ends with a `grok (not Claude)` line (plan usage from `grok usage --json`,
 shown when Grok's background service answers) and one line per known session (turns, tokens,
-approximate cost from `grok usage <id>`). `wy account next` still picks Claude accounts only; to route a task to Grok see
+approximate cost from `grok usage <id>`). More Grok accounts: `wy grok account add <key> [--home DIR]` (isolated with `GROK_HOME`; prints
+the `grok login --device-auth` command for you to run), `wy grok account list`, and
+`--account <key>` on `wy grok run|status|usage|adopt`. `wy account next` still picks Claude accounts only; to route a task to Grok see
 "Routing work across providers" in guide/agents.md. The
 board's accounts section is not fed by this (it reads hub data, which has no Grok seat).
 

@@ -438,12 +438,16 @@ func accountNext(e nextEnv, args []string) error {
 		if rerr != nil {
 			res.Warnings = append(res.Warnings, "jobs: "+rerr.Error())
 		}
-		room := map[string]float64{}
-		if r, ok := claudeRoom(res.Ranked); ok {
-			room["claude"] = r
+		facts := adviceProviderFacts(context.Background(), cfg, e.dirs, *provFlag)
+		if facts.Accounts == nil {
+			facts.Accounts = map[string][]string{}
 		}
+		if facts.Room == nil {
+			facts.Room = map[string]float64{}
+		}
+		claudeAdvice(&facts, res.Ranked)
 		var aerr error
-		if advice, aerr = buildAdvice(cfg, recs, *taskKind, *provFlag, room, now); aerr != nil {
+		if advice, aerr = buildAdvice(cfg, recs, *taskKind, *provFlag, facts.Accounts, facts.Room, now); aerr != nil {
 			return aerr
 		}
 	}

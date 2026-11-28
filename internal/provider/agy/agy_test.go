@@ -119,10 +119,13 @@ func TestSessionLinks(t *testing.T) {
 		t.Fatal(got)
 	}
 	p.OpenBase = "https://agy.example.test"
+	if got := p.OpenURL(a, ""); got != "https://agy.example.test/r/worker-7f3a" {
+		t.Fatal(got) // the account link is the RC page, so the board's Open reaches it
+	}
+	p.RemoteControl = false
 	if got := p.OpenURL(a, ""); got != "https://agy.example.test" {
 		t.Fatal(got)
 	}
-	p.RemoteControl = false
 	os.Remove(calls)
 	if got := p.OpenURL(a, "c-123"); got != "" {
 		t.Fatalf("remote_control off: %q", got)

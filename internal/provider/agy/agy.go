@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mraj602/watchyard/internal/agycli"
@@ -32,6 +33,10 @@ type Provider struct {
 	Label    string
 	Colour   string
 	Default  string // configured default model
+	// Accts are the configured accounts: a non-default account runs agy with HOME set to its
+	// Home, so its data (login, conversations, log) lives in <home>/.gemini/antigravity-cli.
+	// A missing default is implied.
+	Accts []provider.AccountCfg
 	// RemoteControl builds session links from `agy remote-control status` (config, default on).
 	RemoteControl bool
 	CacheDir      string // agycli disk cache; "" keeps it in memory
@@ -41,7 +46,31 @@ type Provider struct {
 	// Locate replaces agycli.Locate (tests).
 	Locate func(home string) (string, error)
 
-	client *agycli.Client
+	mu      sync.Mutex
+	clients map[string]*agycli.Client
+}
+
+// AccountEnv is the environment of an agy process for account ac: base (nil inherits) for the
+// default login, else this process's environment with HOME set to the account's home. Setting
+// HOME is what isolates agy's login and conversations; its own *_DIR variables do not.
+func AccountEnv(base []string, ac provider.AccountCfg) []string {
+	if ac.Key == provider.DefaultKey || ac.Key == "" || ac.Home == "" {
+		return base
+	}
+	return provider.WithEnv(base, "HOME", ac.Home)
+}
+
+// DataHome is the HOME whose .gemini folder holds the account's agy data.
+func DataHome(userHome string, ac provider.AccountCfg) string {
+	if ac.Key == provider.DefaultKey || ac.Key == "" || ac.Home == "" {
+		return userHome
+	}
+	return ac.Home
+}
+
+func (p *Provider) acct(key string) provider.AccountCfg {
+	ac, _ := provider.FindAccount(p.Accts, key)
+	return ac
 }
 
 var _ provider.Provider = (*Provider)(nil)
@@ -70,16 +99,32 @@ func (p *Provider) bin() (string, error) {
 	return loc(p.Home)
 }
 
-func (p *Provider) cli() (*agycli.Client, error) {
-	if p.client != nil {
-		return p.client, nil
+func (p *Provider) cli() (*agycli.Client, error) { return p.cliFor(provider.DefaultKey) }
+
+// cliFor is the client of one account (one per key, so caches and env stay apart).
+func (p *Provider) cliFor(key string) (*agycli.Client, error) {
+	if key == "" {
+		key = provider.DefaultKey
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if c := p.clients[key]; c != nil {
+		return c, nil
 	}
 	bin, err := p.bin()
 	if err != nil {
 		return nil, err
 	}
-	p.client = &agycli.Client{Bin: bin, Env: p.Env, CacheDir: p.CacheDir, TTL: p.TTL, Now: p.Now}
-	return p.client, nil
+	scope := ""
+	if key != provider.DefaultKey {
+		scope = key
+	}
+	c := &agycli.Client{Bin: bin, Env: AccountEnv(p.Env, p.acct(key)), CacheDir: p.CacheDir, TTL: p.TTL, Now: p.Now, Scope: scope}
+	if p.clients == nil {
+		p.clients = map[string]*agycli.Client{}
+	}
+	p.clients[key] = c
+	return c, nil
 }
 
 // Detect implements provider.Provider.
@@ -91,27 +136,44 @@ func (p *Provider) Detect(ctx context.Context) (provider.Install, bool) {
 	return provider.Install{Bin: c.Bin, Version: c.Version(ctx)}, true
 }
 
-// Accounts implements provider.Provider: one account, "default", with the email from agy's
-// log. An API-key login (/usage exits 2) is signed in with AuthNote APIKeyNote.
+// Accounts implements provider.Provider: "default" plus one account per configured home,
+// each with the email from its agy log. An API-key login (/usage exits 2) is signed in with
+// AuthNote APIKeyNote.
 func (p *Provider) Accounts(ctx context.Context) ([]provider.Account, error) {
-	c, err := p.cli()
-	if err != nil {
+	if _, err := p.cli(); err != nil {
 		return nil, nil
 	}
-	a := provider.Account{Provider: provider.Agy, Key: "default", Label: "agy", Colour: p.Colour,
-		Email: agycli.Email(p.Home)}
-	if p.Label != "" {
-		a.Label = p.Label
+	var out []provider.Account
+	for _, ac := range provider.AccountsWithDefault(p.Accts) {
+		c, err := p.cliFor(ac.Key)
+		if err != nil {
+			continue
+		}
+		a := provider.Account{Provider: provider.Agy, Key: ac.Key, Label: "agy", Colour: ac.Colour,
+			Email: agycli.Email(DataHome(p.Home, ac))}
+		if ac.Key != provider.DefaultKey {
+			a.Label = "agy-" + ac.Key
+			a.Env = []string{"HOME=" + ac.Home}
+		}
+		if ac.Label != "" {
+			a.Label = ac.Label
+		} else if ac.Key == provider.DefaultKey && p.Label != "" {
+			a.Label = p.Label
+		}
+		if ac.Key == provider.DefaultKey && ac.Colour == "" {
+			a.Colour = p.Colour
+		}
+		switch _, err := c.Usage(ctx); {
+		case errors.Is(err, agycli.ErrAPIKey):
+			a.SignedIn, a.AuthNote = true, APIKeyNote
+		case err == nil:
+			a.SignedIn = true
+		default:
+			a.SignedIn = a.Email != ""
+		}
+		out = append(out, a)
 	}
-	switch _, err := c.Usage(ctx); {
-	case errors.Is(err, agycli.ErrAPIKey):
-		a.SignedIn, a.AuthNote = true, APIKeyNote
-	case err == nil:
-		a.SignedIn = true
-	default:
-		a.SignedIn = a.Email != ""
-	}
-	return []provider.Account{a}, nil
+	return out, nil
 }
 
 // WindowKey maps a /usage bucket id to the window key: gemini-5h -> agy.gemini.5h,
@@ -143,7 +205,7 @@ func Windows(u agycli.Usage) []provider.Window {
 // Usage implements provider.Provider: /usage and /credits.
 func (p *Provider) Usage(ctx context.Context, a provider.Account) (provider.Reading, error) {
 	r := provider.Reading{Source: provider.SourceCLIUsage, At: p.now(), Windows: []provider.Window{}}
-	c, err := p.cli()
+	c, err := p.cliFor(a.Key)
 	if err != nil {
 		r.Note = err.Error()
 		return r, nil
@@ -175,7 +237,7 @@ func QuotaGroup(id string) string {
 
 // Models implements provider.Provider: `agy models`, the default marked from config or /model.
 func (p *Provider) Models(ctx context.Context, a provider.Account) ([]provider.Model, error) {
-	c, err := p.cli()
+	c, err := p.cliFor(a.Key)
 	if err != nil {
 		return nil, err
 	}
@@ -196,31 +258,46 @@ func (p *Provider) Models(ctx context.Context, a provider.Account) ([]provider.M
 	return out, nil
 }
 
-// OpenURL implements provider.Provider. The account link is the web origin. A session (agy
-// conversation id) links to its remote-control page only when remote_control is on and agy
-// reports an instance; otherwise "".
+// OpenURL implements provider.Provider. The account link is the account's remote-control
+// page (the hub's board shows it as "Open") when remote_control is on and agy reports an
+// instance for that account, and the web origin otherwise. A session (agy conversation id)
+// links to its own remote-control page under the same conditions, "" otherwise.
 func (p *Provider) OpenURL(a provider.Account, session string) string {
 	base := p.OpenBase
 	if base == "" {
 		base = DefaultOpenURL
 	}
-	if session == "" {
-		return base
-	}
 	if !p.RemoteControl {
+		if session == "" {
+			return base
+		}
 		return ""
 	}
-	c, err := p.cli()
+	c, err := p.cliFor(a.Key)
 	if err != nil {
+		if session == "" {
+			return base
+		}
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), agycli.Timeout)
 	defer cancel()
 	inst, err := c.RemoteControlInstance(ctx)
-	if err != nil {
+	if err != nil || inst == "" {
+		if session == "" {
+			return base
+		}
 		return ""
 	}
+	if session == "" {
+		return InstanceURL(base, inst)
+	}
 	return SessionURL(base, inst, session)
+}
+
+// InstanceURL is the remote-control page of an instance, which lists its conversations.
+func InstanceURL(base, instance string) string {
+	return fmt.Sprintf("%s/r/%s", strings.TrimRight(base, "/"), url.PathEscape(instance))
 }
 
 // SessionURL is the remote-control link of a conversation; "" without an instance.

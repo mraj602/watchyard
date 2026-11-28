@@ -15,6 +15,8 @@ owner's own measurements, and record the outcome afterwards.
    `median_cost_usd`, `median_minutes`, `lane_n` and `bench_n`.
 3. Options are sorted by `advice.sorted_by`: the config default first, then measured pass
    rate, then unmeasured.
+   There is one option per provider account (`account`), so pick the account too:
+   `wy grok run --account <key>`, `wy agy run --account <key>`.
 4. Task kinds come from `[tasks] kinds` in config. `wy job measure --json` and
    `wy fit --json` show the matrix alone.
 

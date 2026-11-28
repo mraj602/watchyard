@@ -19,7 +19,7 @@ import (
 	agyprov "github.com/mraj602/watchyard/internal/provider/agy"
 )
 
-const agyUsage = `usage: wy agy run [--dir D] [--model M] [--effort E] [--yolo] [--resume ID]
+const agyUsage = `usage: wy agy run [--account K] [--dir D] [--model M] [--effort E] [--yolo] [--resume ID]
                   [--timeout 30m] [--task-kind K] [--source lane|bench] [--job-ref R]
                   [--bench-task T] [--json] <prompt | ->
 
@@ -28,6 +28,14 @@ answer and records the job (tokens, the 5-hour plan quota it used, how long it t
 <state>/jobs. "-" reads the prompt from stdin. With [providers.agy] remote_control = true
 (the default) agy is started with --remote-control, so the run can be followed in a browser;
 set it to false to run without. See docs/providers.md, Jobs.
+
+       wy agy account add <key> [--home DIR]   a further agy account (its own HOME); prints the
+                                               login command for you to run
+       wy agy account list
+       wy agy rc status|stop [--account K]     agy's remote-control daemon for that account
+
+--account picks one of the accounts in [providers.agy.accounts.<key>] (default: the default
+account, this user's own HOME).
 `
 
 func runAgy(args []string, stdout, stderr io.Writer) error {
@@ -38,6 +46,10 @@ func runAgy(args []string, stdout, stderr io.Writer) error {
 	switch args[0] {
 	case "run":
 		return runAgyRun(args[1:], stdout, stderr)
+	case "account":
+		return runProviderAccount("agy", args[1:], stdout, stderr)
+	case "rc":
+		return runAgyRC(args[1:], stdout, stderr)
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, agyUsage)
 		return nil
@@ -85,10 +97,11 @@ func agyFiveHourUsed(u agycli.Usage, group string) (float64, bool) {
 func runAgyRun(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("agy run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	var dir, model, effort, resume string
+	var dir, model, effort, resume, account string
 	var yolo, asJSON bool
 	var timeout time.Duration
 	o := jobs.Outcome{Provider: "agy", Account: "default"}
+	fs.StringVar(&account, "account", "", "agy account key (default: the default account)")
 	fs.StringVar(&dir, "dir", "", "working directory")
 	fs.StringVar(&model, "model", "", "model id (default: agy's current model)")
 	fs.StringVar(&effort, "effort", "", "reasoning effort (low, medium, high, xhigh, max)")
@@ -129,6 +142,12 @@ func runAgyRun(args []string, stdout, stderr io.Writer) error {
 	if !pc.Enabled {
 		return &exitError{code: 3, err: errors.New("agy is turned off ([providers.agy] enabled = false)")}
 	}
+	ac, err := pickProviderAccount(env.cfg, "agy", account)
+	if err != nil {
+		return badArg(err)
+	}
+	o.Account = ac.Key
+	aenv := agyAccountEnv(ac)
 	bin := pc.Bin
 	if bin == "" {
 		if bin, err = agyLocate(grokHome()); err != nil {
@@ -136,7 +155,7 @@ func runAgyRun(args []string, stdout, stderr io.Writer) error {
 		}
 	}
 	ctx := context.Background()
-	cli := &agycli.Client{Bin: bin, TTL: -1}
+	cli := &agycli.Client{Bin: bin, TTL: -1, Env: aenv}
 	o.Model, o.Effort = model, effort
 	if model == "" || effort == "" {
 		if cur, merr := cli.Model(ctx); merr == nil {
@@ -159,6 +178,7 @@ func runAgyRun(args []string, stdout, stderr io.Writer) error {
 	}
 	cmd := exec.CommandContext(rctx, bin, agyRunArgs(prompt, model, effort, resume, yolo, pc.RemoteControl)...)
 	cmd.Dir = dir
+	cmd.Env = aenv
 	cmd.Stderr = stderr
 	cmd.WaitDelay = 2 * time.Second
 	start := time.Now()
@@ -237,6 +257,51 @@ func runAgyRun(args []string, stdout, stderr io.Writer) error {
 	}
 	if run.Status != "" && run.Status != "success" {
 		return &exitError{code: 1, err: fmt.Errorf("agy run: status %s", run.Status)}
+	}
+	return nil
+}
+
+// runAgyRC is `wy agy rc status|stop [--account K]`: agy's remote-control daemon for one
+// account, run with that account's environment. It starts nothing.
+func runAgyRC(args []string, stdout, stderr io.Writer) error {
+	if len(args) == 0 || (args[0] != "status" && args[0] != "stop") {
+		fmt.Fprint(stderr, agyUsage)
+		return errUsage
+	}
+	sub := args[0]
+	fs := flag.NewFlagSet("agy rc "+sub, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var account string
+	fs.StringVar(&account, "account", "", "agy account key (default: the default account)")
+	if err := fs.Parse(args[1:]); err != nil {
+		return usageErr(err)
+	}
+	if fs.NArg() != 0 {
+		return errUsage
+	}
+	cfg, _, _ := loadProviderConfig()
+	pc := cfg.Provider("agy")
+	ac, err := pickProviderAccount(cfg, "agy", account)
+	if err != nil {
+		return badArg(err)
+	}
+	bin := pc.Bin
+	if bin == "" {
+		if bin, err = agyLocate(grokHome()); err != nil {
+			return &exitError{code: 3, err: err}
+		}
+	}
+	cli := &agycli.Client{Bin: bin, TTL: -1, Env: agyAccountEnv(ac)}
+	r, err := cli.Run(context.Background(), "remote-control", sub)
+	if err != nil {
+		return &exitError{code: 1, err: err}
+	}
+	fmt.Fprint(stdout, r.Out)
+	if r.Out != "" && !strings.HasSuffix(r.Out, "\n") {
+		fmt.Fprintln(stdout)
+	}
+	if r.Exit != 0 {
+		return &exitError{code: 1, err: fmt.Errorf("agy remote-control %s: exit %d", sub, r.Exit)}
 	}
 	return nil
 }

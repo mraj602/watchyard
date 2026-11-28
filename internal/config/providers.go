@@ -23,7 +23,8 @@ type ProviderConfig struct {
 	// the standalone remote-control daemon.
 	RemoteControl *bool `toml:"remote_control"`
 	// Accounts are per-account display overrides keyed by the provider's account key
-	// (the folder for Claude, "default" for grok and agy).
+	// (the folder for Claude, "default" for grok and agy). grok and agy accounts besides
+	// "default" need a home.
 	Accounts map[string]ProviderAccount `toml:"accounts"`
 }
 
@@ -31,7 +32,14 @@ type ProviderConfig struct {
 type ProviderAccount struct {
 	Label  string `toml:"label"`
 	Colour string `toml:"colour"`
+	// Home is the account's data folder for grok (GROK_HOME, "~/.grok-2") and agy (the HOME
+	// the CLI runs with, so its data lives in <home>/.gemini/antigravity-cli). "" is the
+	// CLI's own folder. Claude accounts are folders already and ignore it.
+	Home string `toml:"home"`
 }
+
+// DefaultAccount is the key of a provider's own login (the CLI's own folder).
+const DefaultAccount = "default"
 
 // ProviderIDs are the provider ids config accepts, in display order.
 var ProviderIDs = []string{"claude", "grok", "agy"}
@@ -96,7 +104,7 @@ var providerFields = map[string]kind{
 }
 
 // providerAccountFields are the fields of one providers.<id>.accounts.<key> table.
-var providerAccountFields = map[string]bool{"label": true, "colour": true}
+var providerAccountFields = map[string]bool{"label": true, "colour": true, "home": true}
 
 func validProviderID(id string) bool {
 	for _, x := range ProviderIDs {
@@ -142,7 +150,7 @@ func providerKey(key string) (id, acct, field string, ok bool) {
 }
 
 func providerKeyUsage() error {
-	return fmt.Errorf("usage: providers.<%s>.<field> <value> (fields: %s) or providers.<id>.accounts.<account>.<label|colour> <value>",
+	return fmt.Errorf("usage: providers.<%s>.<field> <value> (fields: %s) or providers.<id>.accounts.<account>.<label|colour|home> <value>",
 		strings.Join(ProviderIDs, "|"), strings.Join(sortedKeys(providerFields), ", "))
 }
 
@@ -185,6 +193,11 @@ func parseProviderField(key, field, v string) (any, error) {
 	case "label":
 		if !ValidLabel(v) {
 			return nil, fmt.Errorf("%s: invalid label %q (use a-z, 0-9 and -, at most 24 characters, starting with a letter or digit)", key, v)
+		}
+		return v, nil
+	case "home":
+		if strings.TrimSpace(v) == "" || strings.ContainsAny(v, "\n\r") || !(strings.HasPrefix(v, "/") || v == "~" || strings.HasPrefix(v, "~/")) {
+			return nil, fmt.Errorf("%s: want an absolute folder or one starting with ~/, got %q", key, v)
 		}
 		return v, nil
 	case "colour":

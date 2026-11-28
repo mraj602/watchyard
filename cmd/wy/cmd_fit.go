@@ -29,7 +29,7 @@ import (
 
 const fitUsage = `usage: wy fit [--task-kind <k>] [--provider claude|grok|agy] [--window 30d] [--hub] [--json]
 Prints the jobs recorded on this machine (wy job record, wy grok run, wy agy run, wy bench run)
-per provider, model and task kind: n (judged jobs), pass rate (blank under tasks.min_samples),
+per provider, account, model and task kind: n (judged jobs), pass rate (blank under tasks.min_samples),
 median cost, median minutes, lane_n and bench_n. Facts only: nothing here says which provider
 is better. --window defaults to tasks.window. --hub reads the same view across machines from
 the hub (needs a board token: wy board connect).
@@ -38,6 +38,7 @@ the hub (needs a board token: wy board connect).
 // fitRow is one line of the fit view.
 type fitRow struct {
 	Provider      string   `json:"provider"`
+	Account       string   `json:"account"`
 	Model         string   `json:"model"`
 	TaskKind      string   `json:"task_kind"`
 	N             int      `json:"n"`
@@ -64,7 +65,7 @@ func fitFromMeasurement(source string, m jobs.Measurement, kind, provider string
 		if (kind != "" && g.TaskKind != kind) || (provider != "" && g.Provider != provider) {
 			continue
 		}
-		r := fitRow{Provider: g.Provider, Model: g.Model, TaskKind: g.TaskKind, N: g.N, PassRate: g.PassRate,
+		r := fitRow{Provider: g.Provider, Account: g.Account, Model: g.Model, TaskKind: g.TaskKind, N: g.N, PassRate: g.PassRate,
 			MedianCostUSD: g.MedianCostUSD, LaneN: g.LaneN, BenchN: g.BenchN}
 		if g.MedianDurationS != nil {
 			v := *g.MedianDurationS / 60
@@ -76,6 +77,9 @@ func fitFromMeasurement(source string, m jobs.Measurement, kind, provider string
 		a, b := d.Rows[i], d.Rows[j]
 		if a.Provider != b.Provider {
 			return a.Provider < b.Provider
+		}
+		if a.Account != b.Account {
+			return a.Account < b.Account
 		}
 		if a.Model != b.Model {
 			return a.Model < b.Model
@@ -208,9 +212,9 @@ func writeFit(w io.Writer, d fitDoc) error {
 		return nil
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "PROVIDER/MODEL\tKIND\tN\tPASS RATE\tMEDIAN COST\tMEDIAN MIN\tLANE_N\tBENCH_N")
+	fmt.Fprintln(tw, "PROVIDER/MODEL\tACCOUNT\tKIND\tN\tPASS RATE\tMEDIAN COST\tMEDIAN MIN\tLANE_N\tBENCH_N")
 	for _, r := range d.Rows {
-		fmt.Fprintf(tw, "%s/%s\t%s\t%d\t%s\t%s\t%s\t%d\t%d\n", r.Provider, jobDash(r.Model), jobDash(r.TaskKind), r.N,
+		fmt.Fprintf(tw, "%s/%s\t%s\t%s\t%d\t%s\t%s\t%s\t%d\t%d\n", r.Provider, jobDash(r.Model), jobDash(r.Account), jobDash(r.TaskKind), r.N,
 			optNum(r.PassRate, "%.2f"), money(r.MedianCostUSD), optNum(r.MedianMinutes, "%.1f"), r.LaneN, r.BenchN)
 	}
 	return tw.Flush()

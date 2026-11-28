@@ -28,7 +28,8 @@ case "$*" in
   if [ -f ` + dir + `/usage-seen ]; then sed 's/"remaining_fraction":0.99892/"remaining_fraction":0.98892/' ` + td + `/usage.json
   else touch ` + dir + `/usage-seen; cat ` + td + `/usage.json; fi
   exit 0 ;;
-"-p "*) pwd >> ` + log + `; for a in "$@"; do echo "arg:$a" >> ` + log + `; done
+"remote-control "*) echo "rc:$HOME:$*" >> ` + log + `; echo "Instance: box-1"; exit 0 ;;
+"-p "*) pwd >> ` + log + `; echo "home:$HOME" >> ` + log + `; for a in "$@"; do echo "arg:$a" >> ` + log + `; done
   echo '{"conversation_id":"conv-1","status":"` + status + `","duration_seconds":3.5,"num_turns":2,"response":"the answer","usage":{"input_tokens":100,"output_tokens":20,"thinking_tokens":5,"cache_read_tokens":40,"total_tokens":165}}'
   exit 0 ;;
 esac

@@ -35,8 +35,11 @@ type Provider struct {
 	Label    string // account label override
 	Colour   string
 	Default  string // configured default model
-	Env      []string
-	Now      func() time.Time
+	// Accts are the configured accounts (home "" or key "default" is ~/.grok). A missing
+	// default is implied.
+	Accts []provider.AccountCfg
+	Env   []string
+	Now   func() time.Time
 	// Locate replaces grokcli.Locate (tests).
 	Locate func(home string) (string, error)
 
@@ -105,11 +108,35 @@ type cache struct {
 	Models     json.RawMessage `json:"models"`
 }
 
-func (p *Provider) grokDir() string { return filepath.Join(p.Home, ".grok") }
+// GrokDir is the grok data folder of an account: <home>/.grok, or the account's own home.
+func GrokDir(userHome string, ac provider.AccountCfg) string {
+	if ac.Key == provider.DefaultKey || ac.Key == "" || ac.Home == "" {
+		return filepath.Join(userHome, ".grok")
+	}
+	return ac.Home
+}
 
-func (p *Provider) readCache() (cache, bool) {
+// AccountEnv is the environment of a grok run for account ac: nil (inherit) for the default
+// login, else this process's environment with GROK_HOME set to the account's folder.
+func AccountEnv(base []string, ac provider.AccountCfg) []string {
+	if ac.Key == provider.DefaultKey || ac.Key == "" || ac.Home == "" {
+		return base
+	}
+	return provider.WithEnv(base, "GROK_HOME", ac.Home)
+}
+
+func (p *Provider) acct(key string) provider.AccountCfg {
+	ac, _ := provider.FindAccount(p.Accts, key)
+	return ac
+}
+
+func (p *Provider) grokDir(key string) string { return GrokDir(p.Home, p.acct(key)) }
+
+func (p *Provider) env(key string) []string { return AccountEnv(p.Env, p.acct(key)) }
+
+func (p *Provider) readCache(key string) (cache, bool) {
 	var c cache
-	b, err := os.ReadFile(filepath.Join(p.grokDir(), "models_cache.json"))
+	b, err := os.ReadFile(filepath.Join(p.grokDir(key), "models_cache.json"))
 	if err != nil || json.Unmarshal(b, &c) != nil {
 		return cache{}, false
 	}
@@ -117,8 +144,10 @@ func (p *Provider) readCache() (cache, bool) {
 }
 
 // UserID reads user_id from ~/.grok/experiments_remote.json ("" when absent).
-func UserID(home string) string {
-	b, err := os.ReadFile(filepath.Join(home, ".grok", "experiments_remote.json"))
+func UserID(home string) string { return userIDIn(filepath.Join(home, ".grok")) }
+
+func userIDIn(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, "experiments_remote.json"))
 	if err != nil {
 		return ""
 	}
@@ -131,21 +160,37 @@ func UserID(home string) string {
 	return v.UserID
 }
 
-// Accounts implements provider.Provider: one account, "default". Signed in is read from the
-// models cache grok writes after a signed-in fetch; the email is not obtainable.
+// Accounts implements provider.Provider: "default" plus one account per configured home.
+// Signed in is read from the models cache grok writes after a signed-in fetch; the email is
+// not obtainable.
 func (p *Provider) Accounts(ctx context.Context) ([]provider.Account, error) {
 	if _, ok := p.Detect(ctx); !ok {
 		return nil, nil
 	}
-	a := provider.Account{Provider: provider.Grok, Key: "default", Label: "grok", Colour: p.Colour,
-		UserID: UserID(p.Home)}
-	if p.Label != "" {
-		a.Label = p.Label
+	var out []provider.Account
+	for _, ac := range provider.AccountsWithDefault(p.Accts) {
+		a := provider.Account{Provider: provider.Grok, Key: ac.Key, Label: "grok", Colour: ac.Colour,
+			UserID: userIDIn(p.grokDir(ac.Key))}
+		if ac.Key != provider.DefaultKey {
+			a.Label = "grok-" + ac.Key
+			if ac.Home != "" {
+				a.Env = []string{"GROK_HOME=" + ac.Home}
+			}
+		}
+		if ac.Label != "" {
+			a.Label = ac.Label
+		} else if ac.Key == provider.DefaultKey && p.Label != "" {
+			a.Label = p.Label
+		}
+		if ac.Key == provider.DefaultKey && ac.Colour == "" {
+			a.Colour = p.Colour
+		}
+		if c, ok := p.readCache(ac.Key); ok && c.AuthMethod != "" {
+			a.SignedIn, a.AuthNote = true, "auth "+c.AuthMethod
+		}
+		out = append(out, a)
 	}
-	if c, ok := p.readCache(); ok && c.AuthMethod != "" {
-		a.SignedIn, a.AuthNote = true, "auth "+c.AuthMethod
-	}
-	return []provider.Account{a}, nil
+	return out, nil
 }
 
 // Estimate windows over Watchyard's own runs.
@@ -165,7 +210,7 @@ func (p *Provider) Usage(ctx context.Context, a provider.Account) (provider.Read
 		r.Note = err.Error()
 		return r, nil
 	}
-	plan, err := grokcli.PlanUsage(ctx, bin, p.Env)
+	plan, err := grokcli.PlanUsage(ctx, bin, p.env(a.Key))
 	switch {
 	case err == nil && plan.Available:
 		r.Source, r.Raw = provider.SourceCLIUsage, plan.Text
@@ -204,11 +249,17 @@ func (p *Provider) Sessions(ctx context.Context, a provider.Account) ([]provider
 	bin, berr := p.bin()
 	h := &grokpeer.Host{State: p.State}
 	var out []provider.Session
-	for i, rec := range h.Records() {
+	n := 0
+	for _, rec := range h.Records() {
+		if !grokpeer.SameAccount(rec.Account, a.Key) {
+			continue
+		}
+		i := n
+		n++
 		s := provider.Session{ID: rec.ID, Name: rec.Name, Model: rec.Model, Turns: rec.Turns,
 			TotalTokens: int64(rec.Tokens), FromRecord: true, LastRun: rec.LastRun}
 		if berr == nil && i < maxSessionUsageCalls && ctx.Err() == nil {
-			if u, err := grokcli.UsageOf(ctx, bin, p.Env, rec.ID); err == nil {
+			if u, err := grokcli.UsageOf(ctx, bin, p.env(a.Key), rec.ID); err == nil {
 				c := u.CostUSD()
 				s = provider.Session{ID: rec.ID, Name: rec.Name, Model: u.Model, Turns: u.Turns, Calls: u.Calls,
 					TotalTokens: int64(u.TotalTokens), InputTokens: int64(u.InputTokens), OutputTokens: int64(u.OutputTokens),
@@ -246,7 +297,7 @@ func (p *Provider) SessionLine(s provider.Session) string { return Line(s) }
 
 // Models implements provider.Provider: ~/.grok/models_cache.json, else `grok models`.
 func (p *Provider) Models(ctx context.Context, a provider.Account) ([]provider.Model, error) {
-	if c, ok := p.readCache(); ok {
+	if c, ok := p.readCache(a.Key); ok {
 		if ms, err := ParseModelsCache(c.Models); err == nil && len(ms) > 0 {
 			for i := range ms {
 				ms[i].Default = ms[i].ID == p.Default
@@ -262,7 +313,7 @@ func (p *Provider) Models(ctx context.Context, a provider.Account) ([]provider.M
 	defer cancel()
 	c := exec.CommandContext(ctx, bin, "models")
 	c.WaitDelay = 2 * time.Second
-	c.Env = p.Env
+	c.Env = p.env(a.Key)
 	out, err := c.CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("grok models failed")
@@ -351,7 +402,7 @@ func (p *Provider) JobUsage(ctx context.Context, a provider.Account, jobRef stri
 	if err != nil {
 		return provider.JobUsage{}, err
 	}
-	u, err := grokcli.UsageOf(ctx, bin, p.Env, jobRef)
+	u, err := grokcli.UsageOf(ctx, bin, p.env(a.Key), jobRef)
 	if err != nil {
 		return provider.JobUsage{}, err
 	}
