@@ -103,7 +103,7 @@ request failed (network error, 5xx, 429).
 | --- | --- | --- | --- |
 | `v` | integer | yes | Record format version. `1`. A hub that sees a higher `v` stores the record raw and does not type it. The hub says which `v` it reads (`record_v_max`) and clients never send a higher one (machines.md 7.2). |
 | `id` | string | yes | Idempotency key. See 3.1. |
-| `kind` | string | yes | One of the kinds in section 4 (seven original kinds, plus `machine_info`, `direct_push`, `account_lease`, `account_verdicts`, `switch_notice` and `switch_move`), or any future kind (`^[a-z][a-z0-9_]{0,39}$`). |
+| `kind` | string | yes | One of the kinds in section 4 (seven original kinds, plus `machine_info`, `direct_push`, `account_lease`, `account_verdicts`, `switch_notice`, `switch_move`, `provider_usage` and `job_outcome`), or any future kind (`^[a-z][a-z0-9_]{0,39}$`). |
 | `ts` | string | yes | When the client observed the fact (RFC 3339 UTC, ms). |
 | `machine` | string | yes | The machine id from [identity.md](identity.md) (`m_` + ULID). |
 | `slot` | string | depends | The config folder the fact came from, written with `~` for the home folder and `/` as separator (`~/.claude`, `~/.claude-2`, `~/work/.claude-x`). Required for `hook_event`, `limit_sample`, `session_list`, `slot_info`; optional for `token_rows` and `history_import` (omitted when the transcripts folder is shared by several slots); absent for `web_usage`. |
@@ -654,6 +654,55 @@ untyped. A move of a session that another machine runs is stored with `typed = 0
 | `burn5` | number | no | The account's 5-hour points per hour. |
 | `cross_org` | boolean | no | True when the destination is another organisation. |
 | `error` | string | no | At most 1000 bytes: why the move failed. Absent when the session was resumed on the new account. |
+
+### 4.14 `provider_usage`
+
+Written by `wy tick` on a machine with a hub (`hub.url` set), at most once per 5 minutes, for
+each signed-in account of an enabled, installed agent CLI other than Claude (Grok, agy; see
+[providers.md](../providers.md)). A reading is sent again only when it changed or 30 minutes
+passed (sent state in `<state>/provider-upload.json`). Claude's usage is never sent this way:
+it stays `limit_sample` and `web_usage`.
+
+The `seat` is the account's, keyed so it never collides with a Claude seat: `account` is
+`<provider>:<stable id>`, `org` is `<provider>` and the seat's extra field `provider` names the
+provider. The stable id is a hash: `u` + 16 hex of the provider user id, `e` + 16 hex of the
+lower-cased email, or `m` + 16 hex of the machine and account key when neither is known. No
+email is sent. A seat without `provider` (every older record) is Claude's. No `slot`.
+
+The hub makes or updates the seat (`seat.provider`, label, colour; the plan is not stored) and keeps the newest
+reading on it (`seat.reading_json`, `reading_at`, `open_url`, `models_json`); an older reading
+than the stored one changes nothing. It writes no `limit_sample` or `usage_window` row, so
+Claude alerts and calibration never see it. A record whose seat is not keyed for its
+`provider`, or whose payload fails the checks below, is stored with `typed = 0` and a
+`type_error` (section 5). A hub that does not know the kind stores it untyped.
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `provider` | string | yes | `^[a-z][a-z0-9_-]{0,31}$`, not `claude`: `grok` or `agy`. |
+| `account` | string | yes | The machine's key for the account (`default`), at most 200 bytes. |
+| `label`, `colour`, `plan` | string | no | Display label, `#rrggbb` colour and plan name, at most 200 bytes each. |
+| `open_url` | string | no | The account's browser link. The hub keeps it only when it is an absolute `https` URL with a host and no user info, at most 500 bytes. |
+| `reading` | object | no | The plan reading: `known`, `source`, `at` (RFC 3339), `windows` (at most 64: `key`, `group`, `span`, `used_pct`, `resets_at`, `estimate`, `spend_usd`, `tokens`), `credits`, `raw` and `note` (at most 4000 bytes each). |
+| `models` | array | no | At most 200: `id`, `name`, `efforts`, `context_tokens`, `quota_group`, `default`, `hidden`. |
+
+### 4.15 `job_outcome`
+
+Written by `wy tick` on a machine with a hub (`hub.url` set), at most once per 5 minutes, for
+each job in `<state>/jobs/outcomes.jsonl` whose `updated_at` is newer than the copy last sent
+(at most 500 a run; sent state in `<state>/provider-upload.json`). No `seat`, no `slot`. The
+payload is the whole job outcome as `wy job list --json` prints it (providers.md, Jobs):
+`schema`, `record_id`, `machine`, `provider` (`claude`, `grok` or `agy`), `account`, `model`,
+`effort`, `task_kind`, `source` (`lane` or `bench`), `job_ref`, `bench_task`, the token counts,
+`cost_usd`, `quota_pct`, `quota_est`, `duration_ms`, `started_at`, `updated_at`, `verdicts`
+(`by`, `verdict`, `at`) and `verdict`.
+
+The hub keeps one `job_outcome` row per `record_id`. A copy with a newer `updated_at` replaces
+it (a new verdict entry is an update); the same or an older one changes nothing, so a resend
+is a no-op. The hub folds the effective verdict from `verdicts` itself (the owner overrides;
+`self` never counts) and records who decided it. Rows are never pruned. A stored or changed
+row sends the `fit` event (api.yaml), and `GET /v1/fit` measures them. An outcome that fails
+the checks of `wy job record` is stored with `typed = 0` and a `type_error`; a hub that does
+not know the kind stores it untyped.
 
 ## 5. Validation on the hub
 

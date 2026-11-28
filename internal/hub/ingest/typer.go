@@ -52,7 +52,7 @@ func known(kind string) bool {
 	case record.KindHookEvent, record.KindLimitSample, record.KindWebUsage, record.KindTokenRows,
 		record.KindSessionList, record.KindHistoryImport, record.KindSlotInfo,
 		record.KindMachineInfo, record.KindDirectPush, record.KindAccountLease, record.KindAccountVerdicts,
-		record.KindSwitchNotice, record.KindSwitchMove:
+		record.KindSwitchNotice, record.KindSwitchMove, record.KindProviderUsage, record.KindJobOutcome:
 		return true
 	}
 	return false
@@ -70,11 +70,12 @@ type chSnap struct {
 	seats    map[string]bool
 	prev     map[string]string
 	notices  int
+	fit      bool
 }
 
 func (t *typer) snapshot() chSnap {
 	s := chSnap{sessions: map[string]SessionChange{}, seats: map[string]bool{}, prev: map[string]string{},
-		notices: len(t.ch.Notices)}
+		notices: len(t.ch.Notices), fit: t.ch.Fit}
 	for k, v := range t.ch.Sessions {
 		s.sessions[k] = v
 	}
@@ -90,6 +91,7 @@ func (t *typer) snapshot() chSnap {
 func (t *typer) restore(s chSnap) {
 	t.ch.Sessions, t.ch.Seats, t.prev = s.sessions, s.seats, s.prev
 	t.ch.Notices = t.ch.Notices[:s.notices]
+	t.ch.Fit = s.fit
 }
 
 func (t *typer) dispatch(r *record.Record, ts time.Time) error {
@@ -134,6 +136,10 @@ func (t *typer) dispatch(r *record.Record, ts time.Time) error {
 		return t.switchNotice(c)
 	case record.KindSwitchMove:
 		return t.switchMove(c)
+	case record.KindProviderUsage:
+		return t.providerUsage(c)
+	case record.KindJobOutcome:
+		return t.jobOutcome(c)
 	}
 	return nil
 }
@@ -155,8 +161,16 @@ func (t *typer) seatOf(r *record.Record, slotID, at int64) (string, error) {
 	if s := r.Seat; s != nil {
 		switch {
 		case s.Account != "" && s.Org != "":
-			id, err := t.tx.UpsertSeat(store.SeatKey{Account: s.Account, Org: s.Org, Email: s.Email}, at)
+			email := s.Email
+			p := record.SeatProvider(s)
+			if p != store.ProviderClaude {
+				email = "" // a non-Claude login's email never names a Claude account
+			}
+			id, err := t.tx.UpsertSeat(store.SeatKey{Account: s.Account, Org: s.Org, Email: email}, at)
 			if err != nil {
+				return "", err
+			}
+			if err := t.tx.SetSeatProvider(id, p); err != nil {
 				return "", err
 			}
 			seat = id

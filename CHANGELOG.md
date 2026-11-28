@@ -8,6 +8,15 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Added
 
+- **Hub: provider accounts and job outcomes** (docs/providers.md, Hub; record.md 4.14, 4.15).
+  Hub migration 0026 adds `seat.provider`, `open_url`, `models_json`, `reading_json` and
+  `reading_at`, and a `job_outcome` table. New record kinds `provider_usage` (one per Grok or
+  agy account, seat `<provider>:<stable id>`, org `<provider>`) and `job_outcome` (same
+  `record_id` with a newer `updated_at` replaces it; resends are no-ops); `wy tick` sends both
+  when `hub.url` is set, at most every 5 minutes. API additions: `Seat.provider`, `open_url`,
+  `models`, `reading_note`; `Window.group` and `estimate`; `provider` and `?provider=` on
+  `GET /v1/usage`; new `GET /v1/fit`; new `fit` stream event. Existing fields are unchanged,
+  older seat records ingest as Claude, and an older hub stores the new kinds untyped.
 - **Jobs: `wy job`, `wy agy run` and job recording in `wy grok run`** (docs/providers.md,
   Jobs, Capability). `wy job record|verdict|list|measure|facts` keeps one record per job in
   `<state>/jobs/outcomes.jsonl` (tokens, cost, plan quota used, duration, task kind, lane or
