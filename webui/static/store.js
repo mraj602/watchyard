@@ -22,6 +22,7 @@ export const store = {
   everLive: false,     // the stream has connected at least once
   offline: null,       // {since: ms} while the service worker answers from its copy
   updatedAt: 0,
+  fitAt: null,
   error: null,
   unauthorized: false, // the last start() ended in a 401
 };
@@ -218,6 +219,7 @@ function onEvent(type, data) {
     case 'usage': applyUsage(data); break;
     case 'machine': applyMachine(data); break;
     case 'seats': applySeatOrder(data); break;
+    case 'fit': store.fitAt = data.at || String(Date.now()); break;
     case 'alert': if (data.session && data.alert) patchSessionAlert(data.session, data.alert); break;
     default: return; // hello, ping: nothing to draw
   }

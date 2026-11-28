@@ -342,8 +342,8 @@ func (m *model) rune(r rune) effect {
 		if !ok {
 			return effect{}
 		}
-		if !strings.HasPrefix(row.RemoteURL, "https://claude.ai/") {
-			m.note = "no claude.ai link for this session"
+		if !board.IsRemoteURL(row.RemoteURL) {
+			m.note = "no web link for this session"
 			return effect{}
 		}
 		m.note = "opening " + row.RemoteURL

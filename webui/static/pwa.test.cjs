@@ -40,6 +40,11 @@ test('parseRoute covers every screen', async () => {
   assert.deepEqual(r('#/sessions/abc%20d?alert=al_1'), ['session', 'sessions', 'abc d']);
   assert.equal(parseRoute('#/sessions/abc?alert=al_1').query.get('alert'), 'al_1');
   assert.deepEqual(r('#/accounts?seat=s1'), ['accounts', 'accounts', '']);
+  assert.deepEqual(r('#/accounts/grok'), ['accounts', 'accounts', '']);
+  assert.equal(parseRoute('#/accounts/grok').tab, 'grok');
+  assert.deepEqual(r('#/fit?kind=db'), ['fit', 'fit', '']);
+  assert.equal(parseRoute('#/fit?kind=db').query.get('kind'), 'db');
+  assert.equal(parseRoute('#/accounts/grok/x').view, 'notfound');
   assert.deepEqual(r('#/machines'), ['machines', 'machines', '']);
   assert.deepEqual(r('#/switches?machine=m_1&mode=auto'), ['switches', 'switches', '']);
   assert.equal(parseRoute('#/switches?machine=m_1&mode=auto').query.get('mode'), 'auto');

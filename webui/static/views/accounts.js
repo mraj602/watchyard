@@ -4,11 +4,12 @@
 
 import { h } from '../components/dom.js';
 import { seatIndex, seatName, namesCollide } from '../components/seat.js';
-import { windowRow, sortWindows } from '../components/windows.js';
+import { windowRow, windowLabel, sortWindows } from '../components/windows.js';
 import { kvList, usageMoney, noUsage, dot } from '../components/cards.js';
-import { mostRoom, tighter, attention, signedOutOn } from '../components/accounts-fmt.js';
+import { mostRoom, tighter, tighterAny, attention, signedOutOn } from '../components/accounts-fmt.js';
+import { providerTabs, seatsOf, providerOf, providerName, tabFromHash, tabHash, openLink } from '../components/providers-fmt.js';
 import { liveCounts } from '../components/state.js';
-import { agoLabel, pct, clock } from '../format.js';
+import { agoLabel, pct, clock, httpsUrl } from '../format.js';
 import { isOwner, ensureSessions, reorderSeats } from '../store.js';
 import { moveBy, dropTarget, dropOrder, moveSentence } from '../components/order.js';
 import { patchJSON, getRelation } from '../api.js';
@@ -183,9 +184,14 @@ export function render({ store, route, now }) {
   store0 = () => store;
   const o = store.overview;
   const idx = seatIndex(o.seats);
-  const seats = o.seats.filter((s) => !s.hidden);
-  const counts = liveCounts(store.sessions, now);
+  const all = o.seats.filter((s) => !s.hidden);
+  const tabs = providerTabs(o.seats);
   const want = route.query.get('seat');
+  // The tab is in the hash (#accounts/grok). A link to one seat (?seat=) opens that seat's tab.
+  const wanted = want && all.find((s) => s.id === want);
+  const tab = route.tab ? tabFromHash(`#accounts/${route.tab}`, tabs) : wanted ? providerOf(wanted) : 'claude';
+  const seats = seatsOf(all, tab);
+  const counts = liveCounts(store.sessions, now);
   if (want && focused !== want && seats.some((s) => s.id === want)) setOpen(want, true);
   const allOpen = seats.length > 0 && seats.every((s) => open.has(s.id));
 
@@ -194,17 +200,26 @@ export function render({ store, route, now }) {
       seats.length ? h('button', { type: 'button', class: 'linkish', 'data-key': 'accounts-expand-all', onclick: () => setAll(seats, !allOpen) },
         allOpen ? 'Collapse all' : 'Expand all') : null),
     namesCollide(seats) && isOwner() ? h('p', { class: 'calm small', 'data-key': 'label-hint' }, 'Some accounts have nearly the same name. Use Edit to give each one a short label.') : null,
-    roomLine(seats, now),
+    tabBar(tabs, tab),
+    tab === 'claude' ? roomLine(seats, now) : null,
     move.error ? h('p', { class: 'form-error', role: 'alert', 'data-key': 'order-error' }, move.error) : null,
     h('p', { class: 'sr-only', role: 'status', 'aria-live': 'polite', 'data-key': 'order-said' }, move.said),
-    seats.length === 0 ? h('p', { class: 'calm' }, 'No accounts yet.') : [
+    seats.length === 0 ? h('p', { class: 'calm', 'data-key': 'accounts-empty' }, tab === 'claude' ? 'No accounts yet.' : `No ${providerName(tab)} accounts yet.`) : [
       h('div', { class: 'acct-list', 'data-key': 'accounts-grid' }, seats.map((s) => accountRow(s, idx.get(s.id).colour, now, want === s.id, counts ? counts.seat.get(s.id) || 0 : s.live_sessions, isOwner() && seats.length > 1))),
-      h('p', { class: 'muted small', 'data-key': 'accounts-note' }, 'The bar shows the tighter of the 5 h and 7 d limits. Select an account for everything else.')]);
+      h('p', { class: 'muted small', 'data-key': 'accounts-note' }, tab === 'claude' ? 'The bar shows the tighter of the 5 h and 7 d limits. Select an account for everything else.'
+        : 'The bar shows the most used window. Select an account for everything else.')]);
   if (want && focused !== want) {
     focused = want;
     requestAnimationFrame(() => { const el = document.getElementById(`seat-${want}`); if (el) el.scrollIntoView({ block: 'center' }); });
   }
   return { title: 'Accounts · Watchyard', node };
+}
+
+// One tab per provider (Claude, Grok, Antigravity). Links, so the tab is in the address.
+function tabBar(tabs, active) {
+  return h('nav', { class: 'prov-tabs', 'aria-label': 'Provider', 'data-key': 'provider-tabs' },
+    tabs.map((t) => h('a', { href: tabHash(t.id), class: `prov-tab${t.id === active ? ' is-active' : ''}`, 'data-key': `ptab-${t.id}`,
+      'aria-current': t.id === active ? 'page' : undefined }, t.name, h('span', { class: 'muted small prov-count' }, ` ${t.count}`))));
 }
 
 function roomLine(seats, now) {
@@ -225,9 +240,24 @@ function issueText(i, now) {
   return i.text;
 }
 
+// The bar of a Grok or agy seat: its most used window, labelled by provider.
+function anyBar(seat, now) {
+  const b = tighterAny(seat, now);
+  if (!b) return null;
+  const resets = b.phase === 'idle' ? null : b.w.resets_at || null;
+  return { key: b.w.key, label: windowLabel(b.w), used: b.used, phase: b.phase, resets_at: resets };
+}
+
+// A seat with only estimate windows has no bar: say what Watchyard's own runs cost.
+function estimateWords(seat) {
+  const w = (seat.windows || []).find((x) => x.estimate === true && x.spend_usd != null);
+  return w ? `${windowLabel(w)}: $${Number(w.spend_usd).toFixed(2)}` : '';
+}
+
 function accountRow(seat, colour, now, highlight, live, canMove) {
   const name = seatName(seat);
-  const t = tighter(seat, now);
+  const pid = providerOf(seat);
+  const t = pid === 'claude' ? tighter(seat, now) : anyBar(seat, now);
   const issues = attention(seat, now);
   const isOpen = open.has(seat.id);
   const detailId = `seat-detail-${seat.id}`;
@@ -240,12 +270,14 @@ function accountRow(seat, colour, now, highlight, live, canMove) {
     h('span', { class: `mono acct-pct${hot ? ' hot' : ''}` }, pct(t.used)),
     t.phase === 'idle' ? h('span', { class: 'muted small acct-reset', 'data-key': `reset-${seat.id}` }, 'not started')
       : t.resets_at ? h('span', { class: 'muted small acct-reset', 'data-key': `reset-${seat.id}` }, `${t.phase === 'reset' ? 'reset at' : 'resets'} ${clock(t.resets_at, now)}`) : null)
-    : h('div', { class: 'acct-bar muted small' }, 'No usage yet');
+    : h('div', { class: 'acct-bar muted small', 'data-key': `nobar-${seat.id}` }, pid === 'claude' ? 'No usage yet' : estimateWords(seat) || 'No usage yet');
   return h('article', { class: `seat-card acct${isOpen ? ' is-open' : ''}${highlight ? ' highlight' : ''}${drag.id === seat.id ? ' seat-dragging' : ''}${dropClass}`, id: `seat-${seat.id}`, style: { '--seat': colour }, 'aria-label': name,
     onkeydown: canMove ? (e) => { if (e.altKey) keyMove(e, seat, true); } : undefined },
     h('div', { class: 'acct-row', onclick: (e) => { if (!e.target.closest('a, button, input, label, form')) toggle(seat.id); } },
       canMove ? grip(seat, name) : h('span', { class: 'acct-nogrip' }),
-      h('div', { class: 'acct-who' }, dot(colour), h('h2', { class: 'seat-name' }, name), h('span', { class: 'muted small acct-plan' }, seat.plan || '')),
+      h('div', { class: 'acct-who' }, dot(colour), h('h2', { class: 'seat-name' }, name),
+        pid === 'claude' ? null : h('span', { class: 'prov-badge', 'data-key': `badge-${seat.id}` }, providerName(pid)),
+        h('span', { class: 'muted small acct-plan' }, seat.plan || '')),
       bar,
       h('div', { class: 'acct-issue small', 'data-key': `issue-${seat.id}` },
         issues.length ? [h('span', { class: `acct-issue-text issue-${issues[0].kind}` }, issueText(issues[0], now)),
@@ -264,6 +296,11 @@ function accountDetail(seat, colour, now, live, name, detailId) {
   const spend = money.length ? null : kvList(seat.spend);
   const signedIn = [...new Set((seat.places || []).filter((p) => p.slot).map((p) => p.machine_name || p.machine))];
   const signedOut = signedOutOn(seat);
+  const pid = providerOf(seat);
+  const pname = providerName(pid);
+  const link = httpsUrl(openLink(seat));
+  const models = Array.isArray(seat.models) ? seat.models : [];
+  const unknown = seat.reading_note && !ws.some((w) => w.used_pct != null);
   const rows = [['Plan', seat.plan || '–'], ['Email', seat.email || '–']];
   if (seat.org_name) rows.splice(1, 0, ['Organisation', seat.org_name]);
   if (money.length) rows.push(['Extra usage', money.join(' ')]);
@@ -272,20 +309,25 @@ function accountDetail(seat, colour, now, live, name, detailId) {
     isOwner() && edit.id !== seat.id ? h('div', {}, h('button', { type: 'button', class: 'linkish', 'data-key': `seat-edit-${seat.id}`,
       'aria-label': `Edit label and colour for ${name}`, onclick: () => startEdit(seat, colour) }, 'Edit label and colour')) : null,
     edit.id === seat.id ? editForm(seat) : null,
+    link ? h('p', {}, h('a', { class: 'btn', href: link, target: '_blank', rel: 'noopener noreferrer', 'data-key': `open-${seat.id}` }, `Open ${pname}`)) : null,
     h('section', { class: 'acct-sec' }, h('h3', {}, 'Limits'),
-      ws.length ? ws.map((w) => windowRow(w, { seatName: name, full: true, now })) : noUsage()),
+      unknown ? h('p', { class: 'small reading-note', 'data-key': `note-${seat.id}` }, seat.reading_note) : null,
+      ws.length ? ws.map((w) => windowRow(w, { seatName: name, full: true, now })) : unknown ? null : noUsage()),
     h('section', { class: 'acct-sec', 'data-key': `where-${seat.id}` }, h('h3', {}, 'Signed in'),
       signedIn.length || signedOut.length ? h('ul', { class: 'acct-where' },
-        signedIn.map((m) => h('li', {}, h('b', {}, m), ' · Claude Code signed in')),
-        signedOut.map((m) => h('li', { class: 'issue-signed_out' }, h('b', {}, m), ' · Claude Code signed out')))
-        : h('p', { class: 'muted small' }, 'Claude Code is not signed in on any machine.')),
-    modeSection(seat),
+        signedIn.map((m) => h('li', {}, h('b', {}, m), ` · ${pname} signed in`)),
+        signedOut.map((m) => h('li', { class: 'issue-signed_out' }, h('b', {}, m), ` · ${pname} signed out`)))
+        : h('p', { class: 'muted small' }, `${pname} is not signed in on any machine.`)),
+    models.length ? h('section', { class: 'acct-sec', 'data-key': `models-${seat.id}` }, h('h3', {}, 'Models'),
+      h('ul', { class: 'acct-models small' }, models.map((m) => h('li', {}, h('span', { class: 'mono' }, m.id || ''), m.name && m.name !== m.id ? ` · ${m.name}` : '',
+        m.quota_group ? h('span', { class: 'muted' }, ` · ${m.quota_group}`) : null)))) : null,
+    pid === 'claude' ? modeSection(seat) : null,
     h('section', { class: 'acct-sec' }, h('h3', {}, 'Details'),
       h('dl', { class: 'kv' }, rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
       extra ? h('details', { class: 'extra', open: true }, h('summary', {}, 'Extra usage'), extra) : null,
       spend ? h('details', { class: 'extra' }, h('summary', {}, 'Spend'), spend) : null,
       seat.web_raw_at ? h('p', { class: 'muted small' }, `claude.ai usage read ${agoLabel(seat.web_raw_at, now)}`) : null,
-      relationBox(seat, now)));
+      pid === 'claude' ? relationBox(seat, now) : null));
 }
 
 // ---- usage and the picker (pwa.md 3.0a) -----------------------------------------------------

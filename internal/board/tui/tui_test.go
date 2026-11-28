@@ -360,7 +360,7 @@ func TestEnterFocusAndOpen(t *testing.T) {
 	// o on a row without a claude.ai link says so; with one it opens it
 	f = &fakeTerm{out: &syncBuf{}}
 	out := f.run(t, fixtureView(), "o")
-	if len(f.opened) != 0 || !strings.Contains(out, "no claude.ai link") {
+	if len(f.opened) != 0 || !strings.Contains(out, "no web link") {
 		t.Errorf("o without link: %v\n%s", f.opened, out)
 	}
 	f = &fakeTerm{out: &syncBuf{}}

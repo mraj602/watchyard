@@ -5,6 +5,7 @@ import { dot } from './cards.js';
 import { seatIndex, seatName } from './seat.js';
 import { pct, clock } from '../format.js';
 import { TAB_OF } from '../route.js';
+import { providerOf, providerName } from './providers-fmt.js';
 import { liveState, inApp } from '../store.js';
 
 const LIVE_TEXT = {
@@ -41,6 +42,7 @@ const ITEMS = [
   { id: 'alerts', href: '#/more/alerts', label: 'Alerts', icon: 'M6 9a6 6 0 0112 0c0 6 2 7 2 7H4s2-1 2-7zM10 20a2 2 0 004 0', where: 'desk' },
   { id: 'settings', href: '#/more/settings', label: 'Settings', icon: 'M12 15a3 3 0 100-6 3 3 0 000 6zM19 12l2-1-1-3-2 .5-1.5-1.5.5-2-3-1-1 2h-2l-1-2-3 1 .5 2L6.5 8.5 4.5 8l-1 3 2 1v2l-2 1 1 3 2-.5L8 19.5l-.5 2 3 1 1-2h2l1 2 3-1-.5-2 1.5-1.5 2 .5 1-3-2-1z', where: 'desk' },
   { id: 'analytics', href: '#/more/analytics', label: 'Analytics', icon: 'M5 20V10M12 20V4M19 20v-7', where: 'desk' },
+  { id: 'fit', href: '#/fit', label: 'Fit', icon: 'M4 6h16M4 12h10M4 18h6', where: 'desk' },
   { id: 'peers', href: '#/more/peers', label: 'Peers', icon: 'M4 7h12l-3-3M20 17H8l3 3', where: 'desk' },
   { id: 'keys', href: '#/more/keys', label: 'Keys', icon: 'M15 7a4 4 0 11-3.9 5H4v-2h2v2M6 12v2', where: 'desk' },
   { id: 'devices', href: '#/more/devices', label: 'Devices', icon: 'M8 3h8a1 1 0 011 1v16a1 1 0 01-1 1H8a1 1 0 01-1-1V4a1 1 0 011-1zM11 18h2', where: 'desk', owner: true },
@@ -97,6 +99,7 @@ export function renderNav(navEl, { page, store, onLogout }) {
         const used = five ? five.used_pct : null;
         return h('li', {}, h('a', { href: `#/accounts?seat=${encodeURIComponent(s.id)}`, 'data-key': `nav-seat-${s.id}`, title: seatName(s) },
           dot(idx.get(s.id).colour), h('span', { class: 'grow nav-seat-name' }, seatName(s)),
+          providerOf(s) === 'claude' ? null : h('span', { class: 'prov-badge', 'data-key': `nav-badge-${s.id}` }, providerName(providerOf(s))),
           h('span', { class: `mono small${used >= 90 ? ' hot' : ' muted'}` }, used == null ? '' : pct(used))));
       }))) : null,
     h('div', { class: 'nav-foot' },

@@ -209,3 +209,16 @@ func TestGoldenIsWithinCaps(t *testing.T) {
 		t.Fatal("golden exceeds the T2 caps")
 	}
 }
+
+func TestIsRemoteURL(t *testing.T) {
+	for _, u := range []string{"https://claude.ai/code/session_1", "https://antigravity.google.com/r/inst?p=c%2Fconv"} {
+		if !IsRemoteURL(u) {
+			t.Errorf("%q should be allowed", u)
+		}
+	}
+	for _, u := range []string{"", "http://claude.ai/x", "https://grok.com/", "https://antigravity.google.com.evil.example/", "https://evil.example/https://claude.ai/"} {
+		if IsRemoteURL(u) {
+			t.Errorf("%q should not be allowed", u)
+		}
+	}
+}

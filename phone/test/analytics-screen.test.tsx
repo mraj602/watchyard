@@ -155,6 +155,24 @@ describe('Analytics', () => {
     expect(screen.getByText('No limit windows in this range.')).toBeTruthy();
   });
 
+  it('lists fit per provider and model with n, rate only at min_samples', async () => {
+    const fit = jest.fn(async () => ({
+      window: '30d',
+      min_samples: 5,
+      groups: [
+        { provider: 'grok', model: 'grok-4.7', task_kind: 'bounded-fix', n: 6, pass_rate: 0.5, median_cost_usd: 1.25, median_duration_s: 600 },
+        { provider: 'agy', model: 'gemini-3.8-flash', task_kind: 'review', n: 2, pass_rate: null },
+      ],
+    }));
+    const client = await show(fakeClient({ analytics: analytics(), fit }));
+    await waitFor(() => expect(screen.getAllByTestId('fit-row')).toHaveLength(2));
+    expect(client.fit).toHaveBeenCalledWith({ window: '30d' });
+    const rates = screen.getAllByTestId('fit-rate').map((n) => (n.props.children ?? '') as string);
+    expect(rates.sort()).toEqual(['', '50%']);
+    await fireEvent.press(screen.getByTestId('fit-kind-review'));
+    await waitFor(() => expect(screen.getAllByTestId('fit-row')).toHaveLength(1));
+  });
+
   it('shows the error when the hub fails', async () => {
     await show(fakeClient({ analytics: jest.fn(async () => { throw new Error('Hub answered 503'); }) }));
     expect(await screen.findByText('Hub answered 503')).toBeTruthy();
