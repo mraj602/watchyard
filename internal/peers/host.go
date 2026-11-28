@@ -22,7 +22,10 @@ type HostedSession struct {
 	Account string // the pseudo-account the matrix names it by (e.g. "grok")
 	Label   string // its display label (e.g. "grok")
 	Bypass  bool   // its tools run without asking, like a bypassPermissions Claude session
-	Last    time.Time
+	// Provider and Model say which provider and model the session runs, when the host knows.
+	Provider string
+	Model    string
+	Last     time.Time
 }
 
 // hostSessions lists every host's sessions as directory entries.
@@ -39,7 +42,7 @@ func (e Env) hostSessions() []Session {
 			}
 			ent := RegistryEntry{SessionID: hs.ID, CWD: hs.Dir, Name: hs.Name, Status: hs.Status, Kind: "host"}
 			s := Session{Entry: ent, Account: hs.Account, AccountLabel: hs.Label, Project: e.tildeDir(hs.Dir),
-				MachineName: e.Machine.Name, Mode: mode, Host: h}
+				MachineName: e.Machine.Name, Mode: mode, Host: h, Provider: hs.Provider, Model: hs.Model}
 			s.Name = HandlePart(hs.Name)
 			if s.Name == "" {
 				s.Name = HandlePart(hs.Label) + "-" + hs.ID[:min(8, len(hs.ID))]

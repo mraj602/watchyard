@@ -46,3 +46,26 @@ func EffectiveVerdict(entries []VerdictEntry) string {
 	}
 	return Unknown
 }
+
+// EffectiveVerdictOf is EffectiveVerdict for a whole record. A benchmark job (source
+// bench) is judged by its task check alone, so a test pass is a pass there; lane jobs
+// still need a reviewer as well.
+func EffectiveVerdictOf(source string, entries []VerdictEntry) string {
+	v := EffectiveVerdict(entries)
+	if source == SourceBench && v == Partial {
+		var test string
+		var other bool
+		for _, e := range entries {
+			switch {
+			case e.By == ByTest:
+				test = e.Verdict
+			case e.By == ByOwner || strings.HasPrefix(e.By, ReviewerBy):
+				other = true
+			}
+		}
+		if test == Pass && !other {
+			return Pass
+		}
+	}
+	return v
+}

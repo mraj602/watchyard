@@ -51,6 +51,8 @@ func commands() map[string]command {
 		"providers":   {summary: "List the agent CLIs on this machine (claude, grok, agy) and their usage", run: runProviders},
 		"agy":         {summary: "Run Google's Antigravity CLI headlessly and record the job (run)", run: runAgy},
 		"job":         {summary: "Record jobs, verdicts and per-model outcomes (record, verdict, list, measure, facts)", run: runJob},
+		"fit":         {summary: "Measured jobs per provider, model and task kind (facts only)", run: runFit},
+		"bench":       {summary: "Run benchmark tasks against providers and record the jobs (run)", run: runBench},
 		"agent":       {summary: "The peers agent service (enable, disable, status, run)", run: runAgent},
 		"peers":       {summary: "Message sessions in other accounts (list, send, off, on)", run: runPeers},
 		"statusline":  {summary: "Status line wrapper that also records limits", run: runStatusline},

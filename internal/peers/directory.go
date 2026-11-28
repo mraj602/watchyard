@@ -41,6 +41,8 @@ type Session struct {
 	Blocked string
 	// Tags are the session's tags at the hub (peers.md 3.4), sorted; none without a hub.
 	Tags []string
+	// Provider and Model are set for a session of another agent when its host knows them.
+	Provider, Model string
 	// Host is set for a session of another agent (AgentHost); nil for a Claude Code session.
 	Host AgentHost
 }
@@ -73,6 +75,10 @@ type ListEntry struct {
 	Tags []string `json:"tags,omitempty"`
 	// SameHost: the session runs on this machine under this OS user (what --same-host keeps).
 	SameHost bool `json:"same_host,omitempty"`
+	// Provider and Model: for a session of another agent (grok), the provider and model it
+	// runs; omitted for Claude Code sessions.
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
 }
 
 // AccountLabel is the label shown for an account on this machine: the slots.labels entry for
@@ -388,7 +394,7 @@ func (e Env) Entries(dir []Session, from *Session, all bool) []ListEntry {
 			Session: s.Entry.SessionID, Handle: s.Handle, Aliases: s.Aliases, MovedFrom: s.MovedFrom, Name: s.Name, Account: s.Account,
 			AccountLabel: s.AccountLabel, Machine: s.MachineName, Project: s.Project,
 			State: s.Entry.Status, Local: !s.Remote && from != nil && from.Account != "" && from.Account == s.Account,
-			Can: "none", Tags: NormTags(s.Tags), SameHost: !s.Remote,
+			Can: "none", Tags: NormTags(s.Tags), SameHost: !s.Remote, Provider: s.Provider, Model: s.Model,
 		}
 		if s.Remote {
 			le.State, le.Blocked = s.State, s.Blocked
