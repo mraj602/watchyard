@@ -85,6 +85,7 @@ const enc = encodeURIComponent;
 export const getOverview = () => getJSON('/v1/overview');
 export const getSessions = () => getJSON('/v1/sessions', { include_ended: 'true', days: '2', limit: '500' });
 export const getSession = (id) => getJSON(`/v1/sessions/${enc(id)}`);
+export const getFit = (params) => getJSON('/v1/fit', params);
 export const getRelation = (seat) => getJSON(`/v1/accounts/${enc(seat)}/relation`);
 
 export const login = (token) => postJSON('/v1/session/login', { token }, { anon: true });
@@ -154,7 +155,7 @@ export async function getHealth() {
 
 // ---- the live stream ---------------------------------------------------------------------
 
-const EVENT_TYPES = ['hello', 'reset', 'ping', 'session', 'usage', 'machine', 'alert', 'seats'];
+const EVENT_TYPES = ['hello', 'reset', 'ping', 'session', 'usage', 'machine', 'alert', 'seats', 'fit'];
 
 // Opens /v1/stream with EventSource. The browser reconnects by itself and sends
 // Last-Event-ID. When it gives up (the connection was refused or closed for good) we

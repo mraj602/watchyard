@@ -306,7 +306,7 @@ func boardOnce(ctx context.Context, views <-chan board.View, f boardFlags, env t
 // <state>/logs/wy.log as for focus.
 func openRemoteURL(ctx context.Context, url string) error {
 	if !termctl.ValidRemoteURL(url) {
-		return errors.New("only https://claude.ai/ links are opened")
+		return errors.New("only provider https links (claude.ai, antigravity.google.com) are opened")
 	}
 	env := focusEnv()
 	log, closeLog := focusWyLog(env)

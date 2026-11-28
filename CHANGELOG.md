@@ -8,6 +8,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Added
 
+- **Board: provider tabs, open links and Fit** (docs/providers.md, Board). The web board and
+  phone app add an Accounts tab per provider (`#/accounts/<provider>`), provider sign-in state,
+  models and an https-only Open link, provider window labels (estimated windows as spend with a hatched bar),
+  "Open in <Provider>" on session cards, a provider badge in the nav, and a Fit view (`#/fit`;
+  phone Analytics) of n, pass rate, median cost and time per provider, model and task kind
+  from `GET /v1/fit`. `wy board` and the board TUI also open antigravity.google.com links.
 - **Hub: provider accounts and job outcomes** (docs/providers.md, Hub; record.md 4.14, 4.15).
   Hub migration 0026 adds `seat.provider`, `open_url`, `models_json`, `reading_json` and
   `reading_at`, and a `job_outcome` table. New record kinds `provider_usage` (one per Grok or

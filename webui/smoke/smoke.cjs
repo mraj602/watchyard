@@ -494,7 +494,7 @@ async function accountsFlow(page, sizeName) {
   if ((await page.$eval('[data-key=seat-toggle-seat_personal]', (e) => e.getAttribute('aria-expanded'))) !== 'true') fail(t('aria-expanded not true'));
   const det = await page.$eval('#seat-seat_personal .acct-detail', (e) => e.textContent);
   if ((det.match(/resets in [^()]+\(/g) || []).length < 4) fail(t(`detail shows few reset times: ${det.slice(0, 300)}`));
-  if (!/Claude Code signed in/.test(det) || !/Edit label and colour/.test(det) || !/claude\.ai usage read/.test(det)) fail(t('detail lacks sign-in, edit or usage-read lines'));
+  if (!/Claude signed in/.test(det) || !/Edit label and colour/.test(det) || !/claude\.ai usage read/.test(det)) fail(t('detail lacks sign-in, edit or usage-read lines'));
   // It stays open after a reload (localStorage), and a click on the row closes it.
   await page.reload({ waitUntil: 'networkidle2' });
   await page.waitForSelector('.acct');
@@ -515,7 +515,32 @@ async function accountsFlow(page, sizeName) {
   await shot(page, `${sizeName}-o-accounts-expanded`);
   await page.click('[data-key=accounts-expand-all]');
   await page.waitForFunction(() => document.querySelectorAll('.acct-detail').length === 0, { timeout: 3000 }).catch(() => fail(t('Collapse all did not close every row')));
+  await providerTabsFlow(page, sizeName, t);
   await usageFlow(page, sizeName);
+}
+
+// Provider tabs (providers.md): Grok shows an estimate and a note, Antigravity an open link.
+async function providerTabsFlow(page, sizeName, t) {
+  await page.click('[data-key=ptab-grok]');
+  await page.waitForSelector('[data-key=seat-toggle-seat_grok]');
+  await page.click('[data-key=seat-toggle-seat_grok]');
+  await page.waitForSelector('[data-key=note-seat_grok]');
+  const gnote = await page.$eval('[data-key=note-seat_grok]', (e) => e.textContent);
+  if (!/estimate/.test(gnote)) fail(t(`grok reading note says "${gnote}"`));
+  const gopen = await page.$eval('[data-key=open-seat_grok]', (e) => e.getAttribute('href'));
+  if (gopen !== 'https://grok.com') fail(t(`grok open link is "${gopen}"`));
+  if (!(await page.$('.meter-est'))) fail(t('no estimate meter on the grok tab'));
+  await shot(page, `${sizeName}-o-accounts-grok`);
+  await page.click('[data-key=ptab-agy]');
+  await page.waitForSelector('[data-key=seat-toggle-seat_agy]');
+  await page.click('[data-key=seat-toggle-seat_agy]');
+  await page.waitForSelector('[data-key=open-seat_agy]');
+  const aopen = await page.$eval('[data-key=open-seat_agy]', (e) => e.getAttribute('href'));
+  if (aopen !== 'https://antigravity.google.com') fail(t(`agy open link is "${aopen}"`));
+  if (await page.$('[data-key=seat-toggle-seat_grok]')) fail(t('a grok seat shows on the agy tab'));
+  await page.click('[data-key=ptab-claude]');
+  await page.waitForSelector('[data-key=seat-toggle-seat_personal]');
+  if (await page.$('[data-key=seat-toggle-seat_agy]')) fail(t('an agy seat shows on the claude tab'));
 }
 
 // "Usage and the picker" and the mode control (pwa.md 3.0a), with the owner's account (seat_personal).

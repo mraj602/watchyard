@@ -13,17 +13,20 @@ import { useRef, useState } from 'react';
 import { LayoutAnimation, Modal, Pressable, Text, View } from 'react-native';
 import type { Seat, SeatPatch, UsageRelation } from '../../contract/api';
 import {
-  agoLabel, mostRoom, paceInfo, pct, planLabel, plural, resetWords, seatIndex, seatName, shownUse, sortWindows, tighterWindow, windowLabel, windowPhase, worstPace,
+  agoLabel, mostRoom, paceInfo, pct, planLabel, plural, resetWords, seatIndex, seatName, shownUse, sortWindows, tighterAny, tighterWindow, windowLabel, windowPhase, worstPace,
 } from '../../lib/format';
 import { drainChoices, drainEnd, drainLine, drainPatch, localOverrideLine, MODE_OPTIONS, MODE_WORDS, modeChoice, modeOption, modePatch, type ModeChoice, type ModeValue } from '../../lib/format/pickMode';
 import {
   MODEL_COLOURS, NO_VERDICT, relationStale, GAP_MARK, TAP_HINT, usageModel, type Chart, type UsageModel,
 } from '../../lib/format/relation';
+import { providerName, providerOf, providerTabs, openLink, seatsOf } from '../../lib/format/providers';
 import { errorText } from '../../lib/hub';
 import {
   attention, codeLine, fixChoices, phoneTab, phoneTabLine, TAB_LOGIN, TAB_PRIVACY_NOTE, tabAction, type Line, type PhoneTab,
 } from '../../lib/tabs';
 import { useHubApi } from '../hub-api';
+import { openRemote } from '../links';
+import ProviderTabs from '../ProviderTabs';
 import { go } from '../nav';
 import { giveTab, profilesChanged, signOutTab, useTabMemos, useTabProfiles } from '../tab-memo';
 import { useTabsSupported } from '../tabs';
@@ -40,14 +43,21 @@ export default function AccountsScreen({ seat: focus }: { seat?: string }) {
   const memos = useTabMemos();
   const [fixing, setFixing] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(() => new Set(focus ? [focus] : []));
+  const [picked, setPicked] = useState<string | null>(null);
   const o = api.data.overview;
   const accounts = api.data.accounts.length ? api.data.accounts : o?.seats ?? [];
   if (!o && !accounts.length) {
     return <Page title="Accounts"><Calm>{api.data.offline ? 'Offline, and nothing is saved yet.' : 'Loading…'}</Calm></Page>;
   }
   const idx = seatIndex(accounts);
-  const seats = accounts.filter((s) => !s.hidden);
-  const best = mostRoom(seats, api.now);
+  const visible = accounts.filter((s) => !s.hidden);
+  const ptabs = providerTabs(visible);
+  const focusSeat = focus ? idx.get(focus)?.seat : undefined;
+  const wanted = picked ?? (focusSeat ? providerOf(focusSeat) : 'claude');
+  const active = ptabs.some((p) => p.id === wanted) ? wanted : 'claude';
+  const seats = seatsOf(visible, active);
+  // Most room compares Claude's 5 h and 7 d windows, so it shows on the Claude tab only.
+  const best = active === 'claude' ? mostRoom(seats, api.now) : null;
   const tabOf = (s: Seat) => phoneTab(s, accounts, { supported: tabs, profiles, memo: memos?.[s.id] });
   const fixSeat = fixing ? seats.find((s) => s.id === fixing) ?? null : null;
   const allOpen = seats.length > 0 && seats.every((s) => open.has(s.id));
@@ -69,6 +79,7 @@ export default function AccountsScreen({ seat: focus }: { seat?: string }) {
       toast={toast.node}
       right={tabs ? <AddAccount seats={seats} profiles={profiles} /> : undefined}
     >
+      <ProviderTabs tabs={ptabs} active={active} onSelect={setPicked} />
       {seats.length > 1 ? (
         <Pressable
           accessibilityRole="button"
@@ -87,7 +98,7 @@ export default function AccountsScreen({ seat: focus }: { seat?: string }) {
         </Text>
       ) : null}
       {seats.length === 0 ? (
-        <Calm>No accounts yet.</Calm>
+        <Calm>{active === 'claude' ? 'No accounts yet.' : `No ${providerName(active)} accounts yet.`}</Calm>
       ) : (
         <View style={{ borderTopWidth: 1, borderTopColor: t.line }}>
           {seats.map((s) => (
@@ -108,7 +119,13 @@ export default function AccountsScreen({ seat: focus }: { seat?: string }) {
           ))}
         </View>
       )}
-      {seats.length ? <Muted>The bar shows the tighter of the 5 h and 7 d limits. Tap an account for everything else.</Muted> : null}
+      {seats.length ? (
+        <Muted>
+          {active === 'claude'
+            ? 'The bar shows the tighter of the 5 h and 7 d limits. Tap an account for everything else.'
+            : 'The bar shows the most-used limit. Tap an account for everything else.'}
+        </Muted>
+      ) : null}
       {fixSeat ? (
         <FixSheet
           seat={fixSeat}
@@ -223,9 +240,12 @@ function AccountRow({ seat, colour, now, highlight, expanded, onToggle, canCount
   const ws = sortWindows(seat.windows ?? []);
   const name = seatName(seat);
   const worst = worstPace(ws, now);
-  const tight = tighterWindow(seat, now);
+  const pid = providerOf(seat);
+  const tight = pid === 'claude' ? tighterWindow(seat, now) : tighterAny(seat, now);
+  const link = pid === 'claude' ? null : openLink(seat);
+  const estimates = ws.filter((w) => w.estimate === true && w.used_pct == null);
   const resetLine = tight?.w ? resetWords(tight.w, now) : '';
-  const att = attention(seat, tab, now);
+  const att = pid === 'claude' ? attention(seat, tab, now) : null;
   const attColour = tab.kind === 'other' || tab.kind === 'stranger' ? t.needs : tight && tight.used >= 90 ? t.bad : t.needs;
   const webAt = seat.web_raw_at;
   const tabLine = phoneTabLine(tab);
@@ -289,7 +309,9 @@ function AccountRow({ seat, colour, now, highlight, expanded, onToggle, canCount
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                     <Text style={{ color: t.text }}>{windowLabel(w)}</Text>
                     <Text style={{ color: used != null && used >= 90 ? t.bad : t.text }}>
-                      {used == null ? 'no data' : `${pct(used)} used`}
+                      {w.estimate === true && w.used_pct == null
+                        ? w.spend_usd != null ? `$${w.spend_usd.toFixed(2)} est.` : 'estimate'
+                        : used == null ? 'no data' : `${pct(used)} used`}
                     </Text>
                   </View>
                   <Meter value={used} colour={colour} label={`${name} ${windowLabel(w)} used`} />
@@ -304,6 +326,21 @@ function AccountRow({ seat, colour, now, highlight, expanded, onToggle, canCount
             <Muted>No limit data yet.</Muted>
           )}
           {worst && worst.p.band === 'runaway' ? <Text style={{ color: t.bad, fontWeight: '600' }}>{worst.p.text}</Text> : null}
+          {pid !== 'claude' ? (
+            <View style={{ gap: 6 }}>
+              <Text testID={`signed-${seat.id}`} style={{ color: t.text, fontWeight: '700' }}>
+                {`${providerName(pid)} ${seat.signed_out?.length && !seat.places?.length ? 'signed out' : 'signed in'}`}
+              </Text>
+              {seat.reading_note ? <Text testID={`note-${seat.id}`} style={{ color: t.muted, fontSize: 13 }}>{seat.reading_note}</Text> : null}
+              {link ? <Btn label={`Open ${providerName(pid)}`} testID={`open-link-${seat.id}`} onPress={() => void openRemote(link)} /> : null}
+              {seat.models?.length ? (
+                <View testID={`models-${seat.id}`} style={{ gap: 2 }}>
+                  <Muted>Models</Muted>
+                  {seat.models.map((m) => <Text key={m} style={{ color: t.text, fontSize: 13 }}>{m}</Text>)}
+                </View>
+              ) : null}
+            </View>
+          ) : (
           <View style={{ gap: 6 }}>
             <Text style={{ color: t.text, fontWeight: '700' }}>Signed in</Text>
             <StatusLine line={codeLine(seat)} testID={`code-${seat.id}`} />
@@ -313,14 +350,15 @@ function AccountRow({ seat, colour, now, highlight, expanded, onToggle, canCount
             {action === 'sign_in' ? <Btn kind="primary" label="Sign in on this phone" testID={`tab-${seat.id}`} onPress={onTab} /> : null}
             {action === 'fix' ? <Btn kind="danger" label="Fix this tab" testID={`fix-${seat.id}`} onPress={onFix} /> : null}
           </View>
-          <ModeSection seat={seat} verdict={relation.state.rel?.verdict} />
+          )}
+          {pid === 'claude' ? <ModeSection seat={seat} verdict={relation.state.rel?.verdict} /> : null}
           <View style={{ gap: 2 }}>
             <Muted>{[planLabel(seat.plan), seat.org_name].filter(Boolean).join(' · ')}</Muted>
             {seat.email ? <Muted>{seat.email}</Muted> : null}
             <Muted>{seat.live_sessions ? plural(seat.live_sessions, 'live session') : 'No live sessions'}</Muted>
-            <Muted>{webAt ? `claude.ai usage read ${agoLabel(webAt, now)}` : 'No claude.ai web usage: figures come from the status line only.'}</Muted>
+            {pid === 'claude' ? <Muted>{webAt ? `claude.ai usage read ${agoLabel(webAt, now)}` : 'No claude.ai web usage: figures come from the status line only.'}</Muted> : null}
           </View>
-          <UsageDisclosure seat={seat.id} now={now} relation={relation} />
+          {pid === 'claude' ? <UsageDisclosure seat={seat.id} now={now} relation={relation} /> : null}
           {canCountdown ? <Btn label="Count down on Lock Screen" testID={`countdown-${seat.id}`} onPress={onCountdown} /> : null}
         </View>
       ) : null}

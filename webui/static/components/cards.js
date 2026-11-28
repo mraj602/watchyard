@@ -11,6 +11,7 @@ import { canSnoozeRow } from './alerts-fmt.js';
 import { swipeable } from './swipe.js';
 import { toast } from './ui.js';
 import { snooze } from '../store.js';
+import { sessionOpenLink, sessionProviderOf, providerName } from './providers-fmt.js';
 
 export const dot = (colour) => h('span', { class: 'dot', 'aria-hidden': 'true', style: { background: colour } });
 
@@ -62,6 +63,8 @@ export function needsCard(s, seatIdx, now) {
   const acts = canAct(s);
   const href = `#/sessions/${encodeURIComponent(s.id)}`;
   const open = ui.menu === s.id;
+  const pid = sessionProviderOf(s, seatIdx);
+  const remote = sessionOpenLink(s, pid) && httpsUrl(s.remote_url);
   const card = h('article', {
     class: `card needs-card needs-${info.cls}${a && a.status === 'seen' ? ' is-seen' : ''}${open ? ' menu-open' : ''}`,
     'data-session': s.id,
@@ -80,9 +83,9 @@ export function needsCard(s, seatIdx, now) {
     a ? h('div', { class: 'meta-line alert-meta' }, alertLine(a, now)) : null,
     acts ? alertButtons(s) : null,
     h('div', { class: 'actions card-links' },
-      httpsUrl(s.remote_url) ? h('a', { class: 'btn btn-primary', href: httpsUrl(s.remote_url), target: '_blank', rel: 'noopener noreferrer' }, 'Open in Claude') : null,
+      remote ? h('a', { class: 'btn btn-primary', href: remote, target: '_blank', rel: 'noopener noreferrer' }, `Open in ${providerName(pid)}`) : null,
       s.resume ? copyButton(s.resume, 'Copy resume command', `copy-${s.id}`) : null,
-      h('a', { class: httpsUrl(s.remote_url) || s.resume ? 'btn' : 'btn btn-primary', href, 'data-key': `view-${s.id}` }, 'View session')));
+      h('a', { class: remote || s.resume ? 'btn' : 'btn btn-primary', href, 'data-key': `view-${s.id}` }, 'View session')));
   if (!acts) return card;
   // Swipe right = Seen, left = Snooze, on touch screens; the buttons above do the same.
   // A row whose alert cannot push (skipped, or none) swipes to Seen only.
