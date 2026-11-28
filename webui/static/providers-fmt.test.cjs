@@ -214,10 +214,12 @@ test('fitRows filters by kind, sorts, and returns [] for a missing document', ()
   assert.deepEqual(plain(fitRows(undefined)), []);
   assert.deepEqual(plain(fitRows({})), []);
   assert.deepEqual(plain(fitRows({ groups: null })), []);
+  assert.deepEqual(plain(fitRows({ groups: [] })), []);
   assert.deepEqual(plain(fitRows({ window: '30d', min_samples: 5 })), []);
   assert.deepEqual(plain(fitKinds(null)), []);
   assert.deepEqual(plain(fitKinds(undefined)), []);
   assert.deepEqual(plain(fitKinds({})), []);
+  assert.deepEqual(plain(fitKinds({ groups: [] })), []);
 });
 
 test('sessionProviderOf: own provider, else the seat\'s, else claude', () => {

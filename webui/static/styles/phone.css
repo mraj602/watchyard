@@ -70,20 +70,20 @@ input.sw:disabled { cursor: default; }
 .chev { color: var(--muted); font-size: 22px; }
 
 /* ---- Now: rings, needs cards with Seen / Snooze --------------------------------------------- */
-.rings { display: flex; justify-content: space-between; background: var(--panel); border: 1px solid var(--hair); border-radius: 14px; padding: 12px 10px; }
-.ring { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 25%; min-width: 0; color: var(--ink); text-decoration: none; }
+.rings { display: grid; grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: 12px 4px; background: var(--panel); border: 1px solid var(--hair); border-radius: 14px; padding: 12px 10px; }
+.ring { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; color: var(--ink); text-decoration: none; }
+.ring svg { flex: none; }
 .ring-track { stroke: var(--track); }
 .ring-num { fill: var(--ink); font-family: var(--mono); }
 .ring-num.hot { fill: var(--failed); }
 /* At most two lines (a told-apart name like "alex.kim · mail" needs the second), then cut. */
-.ring-name { font-size: 12px; font-weight: 600; max-width: 100%; text-align: center; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
+.ring-name { font-size: 12px; font-weight: 600; max-width: 100%; text-align: center; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
 .ring-text { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; max-width: 100%; }
-.ring-reset { font-size: 11px; color: var(--muted); text-align: center; overflow-wrap: anywhere; line-height: 1.3; }
+.ring-reset { font-size: 11px; color: var(--muted); text-align: center; line-height: 1.3; }
 /* Narrow phones: two rings per row, the text beside the ring, so names and reset times never collide (R2). */
 @media (max-width: 380px) {
-  .rings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
-  .ring { width: auto; flex-direction: row; align-items: center; gap: 8px; }
-  .ring svg { flex: none; }
+  .rings { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
+  .ring { flex-direction: row; align-items: center; gap: 8px; }
   .ring-text { align-items: flex-start; flex: 1 1 0; }
   .ring-name, .ring-reset { text-align: left; }
 }
