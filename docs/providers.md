@@ -78,8 +78,10 @@ in `"errors"`. Window keys are `<provider>.<group>.<span>`: Claude `five_hour` /
 `open_url` on an account is the provider's web origin (`https://claude.ai`, `https://grok.com`,
 `https://antigravity.google.com`, or config `open_url`). An agy conversation links to
 `<open_url>/r/<instance>?p=c%2F<conversation id>` when `remote_control` is on and
-`agy remote-control status` names an instance. Watchyard never starts the remote-control
-daemon; with no instance there is no session link.
+`agy remote-control status` names an instance; with no instance there is no session link.
+`wy agy run` starts its runs with `--remote-control` while `remote_control` is true (the
+default), so they can be followed in the browser; set it to false to opt out. Watchyard never
+starts the standalone remote-control daemon.
 
 ## Config
 
@@ -92,7 +94,7 @@ bin = ""                  # path to the CLI; empty finds it on PATH, then ~/.loc
 default_model = ""        # marks the default in the model list (agy: else /model)
 open_url = ""             # account link; empty is the provider's site
 usage_poll = "5m"         # how long a plan reading is reused; "0" asks every time
-remote_control = true     # agy: build session links from remote-control status
+remote_control = true     # agy: session links, and `wy agy run` passes --remote-control
 
 [providers.agy.accounts.default]
 label = "gemini"
@@ -102,15 +104,89 @@ colour = "blue"
 Account keys are the folder for Claude (`providers.claude.accounts."~/.claude-2".label`) and
 `default` for grok and agy.
 
+## Jobs
+
+A job is one piece of work given to one provider and model. `wy job` keeps one record per
+job in `<state>/jobs/outcomes.jsonl` (append-only JSON lines, mode 0600, the last torn line
+skipped): an `{"kind":"outcome","outcome":{...}}` line when it is recorded or updated, and a
+`{"kind":"verdict","record_id":...,"verdict":{"by","verdict","at"}}` line per verdict.
+
+```sh
+wy job record --provider claude --model claude-opus-4-7 --task-kind db --job-ref PR-12 \
+  --tokens-in 1200 --tokens-out 300 --cost-usd 0.42 --duration 95s   # prints the id
+wy job verdict <id> pass --by test             # or --by self / --by reviewer:<handle>
+wy job verdict <id> --override fail            # the owner: pass or fail, beats the rest
+wy job list [--json]
+wy job measure [--window 30d] [--min-samples 5] [--json]
+wy job facts [--json]                          # the capability facts, with config overrides
+```
+
+A record holds `schema`, `record_id`, `machine`, `provider`, `account`, `model`, `effort`,
+`task_kind`, `source` (`lane` or `bench`), `job_ref`, `bench_task`, `tokens_in`,
+`tokens_out`, `tokens_cached`, `tokens_thinking`, `cost_usd` and `quota_pct` (null when
+unknown), `quota_est`, `duration_ms`, `started_at`, `updated_at`, `verdicts` and the
+effective `verdict`. Ids are ULIDs, or `$WY_JOB_ID`.
+
+**Task kinds** are config, not code: `tasks.kinds` (default camera, db, search, admin,
+bounded-fix, refactor, review). An unknown kind is refused with the list of configured ones.
+
+**Verdicts.** `self` is recorded but never counts. A job passes when the tests (`test`) and
+every reviewer (`reviewer:<handle>`) say pass; any fail makes it fail; only one of the two, or
+a `partial`, makes it partial; none is `unknown`. An owner `--override` replaces all of it.
+
+**Provider runs.** `wy agy run` always records its job: tokens from agy's run JSON, the
+duration agy reports, and `quota_pct` as the change of the model's quota group 5-hour bucket
+between `/usage` before and after the run (`quota_est: true`; other work on the account in
+the meantime counts too, and a reset in between leaves it null). agy prices are unknown, so
+`cost_usd` stays null. `wy grok run` records only with `--task-kind` or `$WY_JOB_ID` set
+(otherwise its output is unchanged): tokens and cost from `grok usage <session>`.
+With `$WY_JOB_ID`, a run adds its usage to that id's record of the same provider, creates the
+record under that id when there is none, and, when the id is another provider's job (a Claude
+job handing work on), records a new job whose `job_ref` is that id. A Claude session started
+with `$WY_JOB_ID` whose record exists (`wy job record --id "$WY_JOB_ID" --provider claude`)
+gets its `duration_ms` brought up to date on each Stop hook; its tokens are not filled in.
+A failure to record warns and never fails the run.
+
+**Measure.** `wy job measure` groups the jobs started in the window by provider, model and
+task kind: `jobs`, judged `n`, `pass`, `fail`, `partial`, `lane_n`, `bench_n`, and
+`pass_rate`, `median_cost_usd`, `median_quota_pct` and `median_duration_s`, which stay null
+below `tasks.min_samples` judged jobs (default 5) or with no values.
+
+## Capability
+
+`internal/provider/capability` holds the facts about each model that are known, not measured:
+efforts, context sizes, prices (USD per million tokens; agy prices unknown), quota group and
+plan notes, each with its source. Quality is never a fact: it is only measured. Config can
+override a price or turn a model off:
+
+```toml
+[tasks]
+kinds = ["camera", "db", "search", "admin", "bounded-fix", "refactor", "review"]
+min_samples = 5
+window = "30d"            # or a Go duration ("720h")
+defaults = { db = "grok/grok-4.7" }   # optional pins, kind -> provider/model
+
+[capability."agy/gemini-4-hydrogen-high"]
+price_input = 1.25
+price_output = 10
+price_cache_read = 0.31
+price_note = "owner estimate"
+source = "https://..."
+disabled = false
+```
+
 ## Safety
 
 Watchyard never reads `oauth_creds.json`, `auth.json`, `.credentials.json` or any other token
 file, never prints the `identity` field of Grok's models cache, never runs a prompt to read
-usage and never starts a daemon. Tests use fake binaries and fixtures only.
+usage and never starts the agy remote-control daemon on its own (`wy agy run` passes
+`--remote-control` to the run it starts, unless `remote_control = false`). Tests use fake
+binaries and fixtures only.
 
 ## Not built yet
 
 - Routing work by provider (`wy account next` still picks Claude folders only).
-- Per-job usage for claude and agy (`JobUsage` returns "unsupported"; `agycli.ParseRun`
-  already reads agy's run output for when Watchyard records it).
+- Per-job usage queries for claude and agy (`JobUsage` returns "unsupported"; `wy agy run`
+  records agy usage itself, and a Claude job's tokens are not filled in).
+- Uploading jobs and measurements to the hub.
 - Provider accounts on the hub and the board.

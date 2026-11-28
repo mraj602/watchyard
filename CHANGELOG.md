@@ -8,6 +8,19 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Added
 
+- **Jobs: `wy job`, `wy agy run` and job recording in `wy grok run`** (docs/providers.md,
+  Jobs, Capability). `wy job record|verdict|list|measure|facts` keeps one record per job in
+  `<state>/jobs/outcomes.jsonl` (tokens, cost, plan quota used, duration, task kind, lane or
+  bench, verdicts from `test`, `reviewer:<handle>` and an owner override; `self` never
+  counts). `wy job measure` gives pass rate and median cost, quota and duration per provider,
+  model and task kind, null below `tasks.min_samples`. New `wy agy run` runs agy headlessly and
+  records the job (quota from the 5-hour bucket change, an estimate); it passes
+  `--remote-control` while `[providers.agy] remote_control` is true (the default; false opts
+  out). `wy grok run` records only with the new `--task-kind` or `$WY_JOB_ID`; otherwise its
+  output is unchanged. The Stop hook brings a `$WY_JOB_ID` Claude record's duration up to date.
+  New config `[tasks]` (`kinds`, `min_samples`, `window`, `defaults.<kind>`) and
+  `[capability."<provider>/<model>"]` price and `disabled` overrides of the built-in
+  capability facts.
 - **Providers: `wy providers` and `wy account list --providers`** (docs/providers.md). Claude
   Code, Grok Build and Google's Antigravity CLI (`agy`) sit behind one provider interface
   (`internal/provider`): install, accounts, plan usage windows, models and browser links.

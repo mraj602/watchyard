@@ -1,7 +1,8 @@
 // Package agy is the provider adapter for Google's Antigravity CLI. It wraps agycli: plan
 // quota from /usage, credits from /credits, models from `agy models` and /model, the email
 // from agy's log, browser links from `agy remote-control status`. It never reads
-// oauth_creds.json and never starts the remote-control daemon.
+// oauth_creds.json and never starts the standalone remote-control daemon (`wy agy run` starts
+// runs with --remote-control when remote_control is true).
 package agy
 
 import (
@@ -231,8 +232,8 @@ func SessionURL(base, instance, conversation string) string {
 		url.QueryEscape("c/"+conversation))
 }
 
-// JobUsage implements provider.Provider. Watchyard does not record agy run output yet
-// (agycli.ParseRun reads it once it does).
+// JobUsage implements provider.Provider. agy has no per-conversation usage query: `wy agy
+// run` records each run's usage itself (agycli.ParseRun) in the job store.
 func (p *Provider) JobUsage(ctx context.Context, a provider.Account, jobRef string) (provider.JobUsage, error) {
 	return provider.JobUsage{}, provider.ErrUnsupported
 }

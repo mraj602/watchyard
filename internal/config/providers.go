@@ -18,8 +18,9 @@ type ProviderConfig struct {
 	OpenURL      string `toml:"open_url"`
 	// UsagePoll is how long a plan reading is reused, a Go duration ("5m"); "0" turns polling off.
 	UsagePoll string `toml:"usage_poll"`
-	// RemoteControl (agy): build browser links from `agy remote-control status`. Watchyard
-	// never starts the remote-control daemon itself.
+	// RemoteControl (agy): build browser links from `agy remote-control status`, and start
+	// `wy agy run` runs with --remote-control. false opts out of both; Watchyard never starts
+	// the standalone remote-control daemon.
 	RemoteControl *bool `toml:"remote_control"`
 	// Accounts are per-account display overrides keyed by the provider's account key
 	// (the folder for Claude, "default" for grok and agy).
