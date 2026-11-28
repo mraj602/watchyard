@@ -59,7 +59,7 @@ func TestMigrateFromV24SwitchMove(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if v, _ := s.SchemaVersion(ctx); v != 25 {
+	if v, _ := s.SchemaVersion(ctx); v != LatestVersion() {
 		t.Fatalf("version %d", v)
 	}
 	var applied, n int

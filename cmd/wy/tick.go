@@ -92,6 +92,7 @@ func runTick(args []string, stdout, stderr io.Writer) error {
 		keep("machine_info", err)
 	}
 	keep("direct-push policy", tickPolicy(ctx, d, cfg, time.Now()))
+	keep("provider upload", tickProviderUpload(ctx, d, cfg, time.Now()))
 	fa := []string{}
 	if *quiet {
 		fa = append(fa, "--quiet")

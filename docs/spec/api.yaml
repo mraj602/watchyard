@@ -650,12 +650,58 @@ paths:
           in: query
           description: "Oldest sample to return. Default 26 hours ago; at most 8 days back (an older value is clamped)."
           schema: {type: string, format: date-time}
+        - name: provider
+          in: query
+          description: >-
+            Only the seats of this agent CLI (claude, grok, agy; docs/providers.md). Default all.
+            `wy account next` keeps only Claude seats whatever is asked.
+          schema: {type: string}
       responses:
         "200":
           description: The seats, in display order.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/UsageDoc"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /v1/fit:
+    get:
+      tags: [read]
+      operationId: fit
+      summary: How well each provider model did each kind of job (wy job measure over every machine)
+      description: >-
+        record.md 4.15, docs/providers.md. Folds the job_outcome rows that started inside the
+        window into one group per provider, model and task kind, in the shape `wy job measure
+        --json` prints (jobs.Measurement). The verdict of each job is the hub's own fold of its
+        verdict entries (an owner pass or fail wins, then the newest test or reviewer entry).
+        `pass_rate` is null while a group has fewer than `min_samples` judged jobs. No prompt,
+        diff, file path or message text is ever stored or returned.
+      x-scopes: [read, write]
+      parameters:
+        - name: task_kind
+          in: query
+          description: Only this task kind. Default all.
+          schema: {type: string}
+        - name: provider
+          in: query
+          description: Only this provider. Default all.
+          schema: {type: string}
+        - name: window
+          in: query
+          description: "Jobs started this far back: a number of days (`30d`) or a Go duration. Default 30d, at most 366d."
+          schema: {type: string}
+        - name: min_samples
+          in: query
+          description: "Judged jobs a group needs before pass_rate is given (1..10000). Default 5."
+          schema: {type: integer, minimum: 1, maximum: 10000}
+      responses:
+        "200":
+          description: The groups.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FitDoc"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -724,6 +770,7 @@ paths:
                 machine: {$ref: "#/components/schemas/StreamMachine"}
                 alert: {$ref: "#/components/schemas/StreamAlert"}
                 seats: {$ref: "#/components/schemas/StreamSeats"}
+                fit: {$ref: "#/components/schemas/StreamFit"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
@@ -2478,6 +2525,24 @@ components:
               slot: {type: string}
               since: {type: string, format: date-time, description: When the folder was seen logged out.}
         live_sessions: {type: integer}
+        provider:
+          type: string
+          description: >-
+            The agent CLI this login belongs to (docs/providers.md): claude, or grok / agy for a
+            seat made by provider_usage (record.md 4.14). An older hub leaves it out: read that as
+            claude.
+        open_url:
+          type: [string, "null"]
+          description: "The provider's own usage page for this login (https only); null for Claude and when unknown."
+        models:
+          type: array
+          description: >-
+            The newest model list the provider reported for this login (provider.Model objects:
+            id, name, efforts…), whole; empty for Claude.
+          items: {type: object}
+        reading_note:
+          type: [string, "null"]
+          description: "The note of the newest provider reading (why it is partial or an estimate); null for Claude."
 
     Window:
       type: object
@@ -2505,8 +2570,22 @@ components:
             (record.md 4.3).
         started_at: {type: [string, "null"], format: date-time}
         unused_pct: {type: [number, "null"]}
-        source: {type: string, enum: [statusline, web, both]}
+        source:
+          type: string
+          description: >-
+            statusline, web or both for a Claude seat; for a Grok or agy seat the source of its
+            reading (cli, cache, api…).
         updated_at: {type: [string, "null"], format: date-time}
+        group:
+          type: [string, "null"]
+          description: >-
+            The provider's grouping of the window (an agy model family such as gemini or claude);
+            null for Claude windows.
+        estimate:
+          type: boolean
+          description: >-
+            The used_pct is the provider's estimate, not a reading (unused_pct is then null);
+            false for Claude windows.
         pace:
           type: [object, "null"]
           description: "Projection of where the window will be at its reset, from the last hour's rate when there are enough recent readings, else the window's average rate."
@@ -2631,6 +2710,36 @@ components:
           type: array
           items: {type: string}
 
+    FitDoc:
+      type: object
+      description: "GET /v1/fit (jobs.Measurement, as `wy job measure --json`)."
+      required: [window, since, until, min_samples, groups]
+      properties:
+        window: {type: string, description: "The window as asked (30d)."}
+        since: {type: string, format: date-time}
+        until: {type: string, format: date-time}
+        min_samples: {type: integer}
+        groups:
+          type: array
+          items:
+            type: object
+            required: [provider, model, task_kind, jobs, n, pass, fail, partial, pass_rate, lane_n, bench_n]
+            properties:
+              provider: {type: string}
+              model: {type: string}
+              task_kind: {type: string}
+              jobs: {type: integer, description: Every job of the group.}
+              n: {type: integer, description: The judged ones (verdict not unknown).}
+              pass: {type: integer}
+              fail: {type: integer}
+              partial: {type: integer}
+              pass_rate: {type: [number, "null"], description: "pass / n; null while n < min_samples."}
+              median_cost_usd: {type: [number, "null"]}
+              median_quota_pct: {type: [number, "null"]}
+              median_duration_s: {type: [number, "null"]}
+              lane_n: {type: integer}
+              bench_n: {type: integer}
+
     UsageDoc:
       type: object
       description: "GET /v1/usage (setup.md 8.5)."
@@ -2656,6 +2765,7 @@ components:
         label: {type: [string, "null"]}
         mode: {type: [string, "null"], enum: [protected, aggressive, "off", null], description: "The seat's hub setting for the picker (Seat.mode); null: not chosen."}
         drain_until: {type: [string, "null"], format: date-time, description: "Seat.drain_until."}
+        provider: {type: string, description: "Seat.provider: claude, grok or agy. An older hub leaves it out (claude)."}
         windows:
           type: array
           items: {$ref: "#/components/schemas/Window"}
@@ -3142,7 +3252,7 @@ components:
 
     StreamEventType:
       type: string
-      enum: [hello, reset, ping, session, usage, machine, alert, seats]
+      enum: [hello, reset, ping, session, usage, machine, alert, seats, fit]
 
     StreamHello:
       type: object
@@ -3197,6 +3307,15 @@ components:
           type: array
           description: Every seat id (hidden ones too) in the new display order.
           items: {type: string}
+
+    StreamFit:
+      type: object
+      description: >-
+        A job outcome was stored or its verdict changed (record.md 4.15); GET /v1/fit has the
+        new figures.
+      required: [at]
+      properties:
+        at: {type: integer, description: "Hub time of the change, Unix ms."}
 
     StreamAlert:
       type: object

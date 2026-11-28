@@ -16,7 +16,7 @@ slice only reports; nothing routes work by provider yet.
 | `wy account list` | as before; the lines after the Claude folders now come from every installed provider other than Claude (grok as before, agy added) |
 
 `wy account list --json` without `--providers` is unchanged: a bare array of folders.
-Everything is local; no hub is needed.
+Everything is local; no hub is needed (with one, see Hub).
 
 ## JSON
 
@@ -175,6 +175,31 @@ source = "https://..."
 disabled = false
 ```
 
+## Hub
+
+With `hub.url` set, `wy tick` sends the hub (at most once per 5 minutes) a `provider_usage`
+record for each signed-in Grok and agy account and a `job_outcome` record for each job outcome
+the hub has not seen in its newest form (record.md 4.14, 4.15). Claude's usage keeps flowing
+as before.
+
+On the hub each non-Claude account is a seat of its own: account `<provider>:<stable id>` (a
+hash of the provider user id or email; the email is not sent), org `<provider>`. The API adds,
+without changing any existing field:
+
+- `Seat` (`GET /v1/accounts`, overview): `provider` (`claude`, `grok`, `agy`), `open_url`
+  (https only, else null), `models` (the provider's model list, `[]` for Claude) and
+  `reading_note` (why a reading has no numbers, else null). A non-Claude seat's `windows` are
+  its newest reading.
+- `Window`: `group` (agy quota group, null for Claude) and `estimate` (numbers Watchyard summed
+  itself, such as Grok's own runs). A non-Claude window's `source` is the reading's source.
+- `GET /v1/usage`: each seat has `provider`; `?provider=grok` keeps one provider's seats.
+- `GET /v1/fit`: the `wy job measure` shape over every machine's outcomes; `?task_kind=`,
+  `?provider=`, `?window=` (`30d` by default, at most `366d`) and `?min_samples=` (5 by
+  default; `pass_rate` is null below it).
+- The `fit` stream event (`{"at": ...}`) when a job outcome is stored or its verdict changes.
+
+A hub before this release stores both kinds untyped and shows nothing new.
+
 ## Safety
 
 Watchyard never reads `oauth_creds.json`, `auth.json`, `.credentials.json` or any other token
@@ -188,5 +213,5 @@ binaries and fixtures only.
 - Routing work by provider (`wy account next` still picks Claude folders only).
 - Per-job usage queries for claude and agy (`JobUsage` returns "unsupported"; `wy agy run`
   records agy usage itself, and a Claude job's tokens are not filled in).
-- Uploading jobs and measurements to the hub.
-- Provider accounts on the hub and the board.
+- Provider accounts on the board (the hub API has them).
+- The picker still skips non-Claude seats.

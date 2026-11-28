@@ -53,6 +53,27 @@ type HubSeat struct {
 		Since   time.Time `json:"since"`
 	} `json:"signed_out"`
 	LiveSessions int `json:"live_sessions"`
+	// Provider is the agent CLI the seat is a login of; "" (an older hub) or "claude" for a
+	// Claude seat. The picker only picks Claude seats (docs/providers.md).
+	Provider string `json:"provider"`
+}
+
+// claudeSeats drops the seats of other agent CLIs: the picker picks Claude logins only.
+func claudeSeats(seats []HubSeat) []HubSeat {
+	keep := true
+	for _, s := range seats {
+		keep = keep && (s.Provider == "" || s.Provider == "claude")
+	}
+	if keep {
+		return seats
+	}
+	out := []HubSeat{}
+	for _, s := range seats {
+		if s.Provider == "" || s.Provider == "claude" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // HubSample is api.yaml LimitSample.
@@ -117,7 +138,7 @@ func (h HubClient) Fetch(ctx context.Context, now time.Time, want func(HubSeat) 
 	if err := h.get(ctx, "/v1/accounts", &acc); err != nil {
 		return HubData{}, err
 	}
-	d := HubData{Seats: acc.Accounts, Samples: map[string][]HubSample{}}
+	d := HubData{Seats: claudeSeats(acc.Accounts), Samples: map[string][]HubSample{}}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	since := now.Add(-HistoryFor).UTC().Format(time.RFC3339)
@@ -173,6 +194,7 @@ func (h HubClient) FetchUsage(ctx context.Context, now time.Time) (HubData, erro
 			OwnLeases    []HubLease      `json:"own_leases"`
 			Calibration  json.RawMessage `json:"calibration"`
 			LiveSessions int             `json:"live_sessions"`
+			Provider     string          `json:"provider"`
 			Places       []struct {
 				Slot string `json:"slot"`
 			} `json:"places"`
@@ -193,7 +215,10 @@ func (h HubClient) FetchUsage(ctx context.Context, now time.Time) (HubData, erro
 	d := HubData{Samples: map[string][]HubSample{}, Leases: map[string][]HubLease{}, OwnLeases: map[string][]HubLease{},
 		Calib: map[string]calib.Factors{}}
 	for _, x := range doc.Seats {
-		s := HubSeat{ID: x.ID, Account: x.Account, Org: x.Org, Label: x.Label, Mode: x.Mode, DrainUntil: x.DrainUntil, Windows: x.Windows, LiveSessions: x.LiveSessions}
+		if x.Provider != "" && x.Provider != "claude" {
+			continue
+		}
+		s := HubSeat{ID: x.ID, Account: x.Account, Org: x.Org, Label: x.Label, Mode: x.Mode, DrainUntil: x.DrainUntil, Windows: x.Windows, LiveSessions: x.LiveSessions, Provider: x.Provider}
 		for _, p := range x.Places {
 			slot := p.Slot
 			s.Places = append(s.Places, struct {

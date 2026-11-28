@@ -60,6 +60,8 @@ type UsageSeat struct {
 	// Calibration is the seat's calibration factors as the hub's calibration job stored them
 	// (api.yaml Calibration), null before its first run for the seat.
 	Calibration json.RawMessage `json:"calibration"`
+	// Provider is the agent CLI the seat is a login of ("claude", "grok", "agy").
+	Provider string `json:"provider"`
 }
 
 // UsageSlot is a folder of the calling machine: logged in to the seat (places) or signed
@@ -81,6 +83,8 @@ func (s *Server) machineUsage(w http.ResponseWriter, r *http.Request) {
 	if since.Before(now.Add(-usageMaxSince)) {
 		since = now.Add(-usageMaxSince)
 	}
+	// provider narrows the seats to one agent CLI's logins (docs/providers.md); empty: all.
+	prov := r.URL.Query().Get("provider")
 	caller, _ := auth.DeviceFrom(r.Context())
 	rows, err := s.store.Seats(r.Context(), true, now)
 	if err != nil {
@@ -99,7 +103,10 @@ func (s *Server) machineUsage(w http.ResponseWriter, r *http.Request) {
 	}
 	burns := store.BurnCache{}
 	for _, x := range rows {
-		ws, err := s.store.Windows(r.Context(), x.ID, nil, time.Time{}, true)
+		if prov != "" && providerOf(x.Provider) != prov {
+			continue
+		}
+		ws, _, err := s.seatWindows(r.Context(), x.ID, x.Provider, x.Reading, now)
 		if err != nil {
 			s.fail(w, err)
 			return
@@ -124,9 +131,9 @@ func (s *Server) machineUsage(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		seat := UsageSeat{ID: x.ID, Account: x.Account, Org: x.Org, Label: x.Label, Mode: x.Mode, DrainUntil: drainOf(x), Windows: windowsOf(ws, now),
+		seat := UsageSeat{ID: x.ID, Account: x.Account, Org: x.Org, Label: x.Label, Mode: x.Mode, DrainUntil: drainOf(x), Windows: ws,
 			Samples: sm, LiveSessions: x.LiveSessions, Places: []UsageSlot{}, SignedOut: []UsageSlot{}, Leases: ls,
-			OwnLeases: own, Calibration: cal[x.ID]}
+			OwnLeases: own, Calibration: cal[x.ID], Provider: providerOf(x.Provider)}
 		if seat.Samples == nil {
 			seat.Samples = []store.SampleRow{}
 		}
