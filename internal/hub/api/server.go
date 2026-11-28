@@ -83,6 +83,7 @@ type Server struct {
 	actionLim ipLimiter     // POST /v1/actions/{token}, per client IP
 	streams   streamSet     // open GET /v1/stream responses, so a revoke ends them at once
 	anaSlots  chan struct{} // analytics reports that may run at once (analyticsSlots)
+	anaScans  *anaScanCache // shared TokenBuckets and TokenSessions scans
 }
 
 // HTTPServer is the http.Server `wy hub serve` runs s.Handler() on. It sets no ReadTimeout
@@ -108,6 +109,7 @@ func New(cfg Config) *Server {
 		cfg.PingEvery = 25 * time.Second
 	}
 	s := &Server{cfg: cfg, store: cfg.Store, done: make(chan struct{}), anaSlots: make(chan struct{}, analyticsSlots)}
+	s.anaScans = newAnaScanCache(s.now)
 	if cfg.WebUI != nil {
 		s.uiBuild = webui.BuildHash(cfg.WebUI) // the same hash webui.Handler puts in sw.js
 	}
