@@ -12,6 +12,8 @@ import {
   CLAUDE_SESSION_LINK_PATTERN,
   SHELL_ORIGIN,
   TAB_FRAME_HOSTS,
+  GROK_HOSTS,
+  PROVIDER_FRAME_HOSTS,
   INERT_FRAME_URLS,
 } from './constants.js';
 
@@ -248,4 +250,38 @@ export function hubLinkAction(url, opts = {}) {
   if (isClaudeSessionLink(url)) return 'session';
   if (isHttps(url) && isExternalAllowed(url)) return 'external';
   return 'deny';
+}
+
+// ---- Grok tabs (a provider tab: grok.com and its x.ai sign-in, nothing else)
+
+const httpsHostIn = (url, hosts) => {
+  const u = parse(url);
+  return !!u && u.protocol === 'https:' && !u.username && !u.password && hosts.some((h) => hostIs(u.hostname, h));
+};
+
+/** True for a grok.com or x.ai page (https only; accounts.x.ai is a subdomain of x.ai). */
+export function isGrokUrl(url) {
+  return httpsHostIn(url, GROK_HOSTS);
+}
+
+/** True when a Grok tab may read usage on url: a grok.com page (not x.ai's sign-in pages). */
+export function isGrokReadable(url) {
+  return httpsHostIn(url, ['grok.com']);
+}
+
+/** What a Grok tab does with a link (as tabLinkAction): load it in the tab, the system browser, or drop it. */
+export function providerLinkAction(url) {
+  if (isGrokUrl(url)) return 'tab';
+  if (isExternalAllowed(url)) return 'external';
+  return 'deny';
+}
+
+/** May a subframe of a Grok tab load url? PROVIDER_FRAME_HOSTS over https, about:blank / srcdoc, or a blob: of those. */
+export function providerFrameAllowed(url) {
+  if (isInertFrameUrl(url)) return true;
+  const u = parse(url);
+  if (!u) return false;
+  const inner = blobOrigin(u);
+  if (inner) return providerFrameAllowed(inner.href);
+  return httpsHostIn(u, PROVIDER_FRAME_HOSTS);
 }

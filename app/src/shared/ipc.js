@@ -7,7 +7,7 @@
 // Adding or changing a channel is a contract change: desktop.md C3
 // first, then this table, then the preload.
 
-import { TAB_ID_PATTERN, TAB_NAME_MAX } from './constants.js';
+import { TAB_ID_PATTERN, TAB_KINDS, TAB_NAME_MAX } from './constants.js';
 
 export const INVOKE = 'invoke';
 export const PUSH = 'push';
@@ -56,7 +56,7 @@ export const CHANNELS = Object.freeze({
     args: obj({ route: { type: 'string', min: 2, max: 200, pattern: new RegExp(HUB_ROUTE_PATTERN) } }, ['route']),
   },
 
-  'tab:add': { kind: INVOKE, fn: 'addTab', handler: 'tabs', returns: '{id}', args: obj({ name: TAB_NAME, seat: { type: 'string', max: 31, pattern: new RegExp(SEAT_ID_PATTERN) } }, ['name']) },
+  'tab:add': { kind: INVOKE, fn: 'addTab', handler: 'tabs', returns: '{id}', args: obj({ name: TAB_NAME, seat: { type: 'string', max: 31, pattern: new RegExp(SEAT_ID_PATTERN) }, kind: { type: 'string', max: 6, enum: TAB_KINDS } }, []) },
   'tab:update': { kind: INVOKE, fn: 'updateTab', handler: 'tabs', returns: 'undefined', args: withId({ name: TAB_NAME }) },
   'tab:remove': { kind: INVOKE, fn: 'removeTab', handler: 'tabs', returns: 'undefined', args: withId() },
   'tab:reorder': {
@@ -235,7 +235,9 @@ function check(channel, path, s, v) {
  *
  * @typedef {object} TabState
  * @property {string} id
+ * @property {'claude'|'grok'|'agy'} kind  a Claude account tab (the default), a Grok web tab, or the native Antigravity panel
  * @property {string} name
+ * @property {string|null} note       a line about the reading ("grok.com limits…"), Grok and Antigravity tabs
  * @property {string|null} label      seat label from the hub when known
  * @property {string|null} colour     seat colour from the hub when known
  * @property {string|null} seat       hub seat id (seat_…) when known; seat:update needs it

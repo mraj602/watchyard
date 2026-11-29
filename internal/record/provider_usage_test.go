@@ -39,6 +39,9 @@ func TestProviderUsageValidate(t *testing.T) {
 		"no account": func(p *ProviderUsagePayload) { p.Account = "" },
 		"newline":    func(p *ProviderUsagePayload) { p.Label = "a\nb" },
 		"window key": func(p *ProviderUsagePayload) { p.Reading = &provider.Reading{Windows: []provider.Window{{}}} },
+		"label": func(p *ProviderUsagePayload) {
+			p.Reading = &provider.Reading{Windows: []provider.Window{{Key: "grok.web.a", Label: strings.Repeat("x", 201)}}}
+		},
 		"raw": func(p *ProviderUsagePayload) {
 			p.Reading = &provider.Reading{Raw: strings.Repeat("x", ProviderUsageMaxText+1)}
 		},

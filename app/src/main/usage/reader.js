@@ -210,3 +210,88 @@ export function stopMessage(status) {
   if (status === 403) return 'usage not available for this account';
   return `HTTP ${status}`;
 }
+
+// ---- Grok (grok.com): the rate limits the web app itself asks for
+
+/**
+ * The Grok script: the one request grok.com's own page makes to learn its limits
+ * (POST /rest/rate-limits), from inside the tab's session. Undocumented and unofficial: it may
+ * change without notice. It returns only the numeric fields named in GROK_LIMIT_KEYS, per model
+ * tried, or {__status} on an HTTP or network error. Never a cookie, a token or any other field.
+ */
+export const GROK_LIMIT_KEYS = Object.freeze(['windowSizeSeconds', 'remainingQueries', 'totalQueries', 'waitTimeSeconds', 'remainingTokens', 'totalTokens']);
+export const GROK_MODELS = Object.freeze(['grok-4', 'grok-3']);
+
+export const GROK_SCRIPT = `(async () => {
+  const KEYS = ${JSON.stringify(GROK_LIMIT_KEYS)};
+  const out = [];
+  let status = 0;
+  for (const modelName of ${JSON.stringify(GROK_MODELS)}) {
+    try {
+      const r = await fetch('/rest/rate-limits', {
+        method: 'POST', credentials: 'include',
+        headers: { accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({ requestKind: 'DEFAULT', modelName }),
+      });
+      status = r.status;
+      if (!r.ok) continue;
+      const b = await r.json();
+      const pick = {};
+      for (const k of KEYS) if (b && typeof b[k] === 'number' && Number.isFinite(b[k])) pick[k] = b[k];
+      if (Object.keys(pick).length) out.push({ model: modelName, ...pick });
+    } catch (e) {
+      status = 0;
+    }
+  }
+  return out.length ? { limits: out } : { __status: status };
+})()`;
+
+/** Run the Grok script in the tab's isolated world (never the page's own world: it could forge the numbers). */
+export async function readGrokTab(wc, opts = {}) {
+  return withTimeout(wc.executeJavaScriptInIsolatedWorld(READER_WORLD_ID, [{ code: GROK_SCRIPT }]), opts.timeoutMs ?? 60_000, 'grok reader');
+}
+
+const spanOf = (s) => {
+  if (!Number.isFinite(s) || s <= 0) return null;
+  if (s % 86400 === 0) return `${s / 86400}d`;
+  if (s % 3600 === 0) return `${s / 3600}h`;
+  if (s % 60 === 0) return `${s / 60}m`;
+  return `${Math.round(s)}s`;
+};
+
+/**
+ * What the Grok script returned, as a bounded reading for `wy providers web-reading`:
+ *   {kind: 'ok', reading: {at, windows[{key, label, span, used_pct, resets_at, remaining, total}], note}}
+ *   {kind: 'stop', status, message}   // signed out (401/403): reading stops until the person signs in
+ *   {kind: 'retry', message}          // anything else: back off
+ * Windows are labelled "grok.com limits": these are the web app's limits, which need not be Grok
+ * Build's quota. A model whose total is not a positive number has no percentage.
+ */
+export function checkGrokResult(raw, now = Date.now()) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { kind: 'retry', message: 'the Grok reader returned nothing usable' };
+  if (!Array.isArray(raw.limits)) {
+    const status = Number.isSafeInteger(raw.__status) ? raw.__status : 0;
+    if (status === 401 || status === 403) return { kind: 'stop', status, message: `grok.com refused the read (HTTP ${status}): sign in to grok.com in this tab` };
+    return { kind: 'retry', message: `grok.com limits not available (HTTP ${status})` };
+  }
+  const windows = [];
+  for (const l of raw.limits.slice(0, 4)) {
+    if (!l || typeof l !== 'object' || typeof l.model !== 'string' || !/^[A-Za-z0-9._-]{1,40}$/.test(l.model)) continue;
+    const total = Number.isFinite(l.totalQueries) && l.totalQueries > 0 ? l.totalQueries : null;
+    const remaining = Number.isFinite(l.remainingQueries) && l.remainingQueries >= 0 ? l.remainingQueries : null;
+    if (total === null || remaining === null) continue;
+    const used = Math.min(100, Math.max(0, ((total - remaining) / total) * 100));
+    const wait = Number.isFinite(l.waitTimeSeconds) && l.waitTimeSeconds > 0 && l.waitTimeSeconds < 366 * 86400 ? l.waitTimeSeconds : null;
+    windows.push({
+      key: `grok.web.${l.model}`,
+      label: `grok.com limits (${l.model})`,
+      span: spanOf(l.windowSizeSeconds) ?? '',
+      used_pct: Math.round(used * 10) / 10,
+      resets_at: wait ? new Date(now + wait * 1000).toISOString() : '',
+      remaining,
+      total,
+    });
+  }
+  if (!windows.length) return { kind: 'retry', message: 'grok.com limits had no query counts' };
+  return { kind: 'ok', reading: { at: new Date(now).toISOString(), windows, note: 'grok.com limits (the web app’s own rate limits, not Grok Build’s quota)' } };
+}

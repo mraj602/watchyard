@@ -12,7 +12,8 @@ import { CLAUDE_ORIGIN, READING_OFF, READING_ON, WARNING_VERSION } from '../../s
 import { cadenceFor } from '../../shared/backoff.js';
 import { buildErrorRecords, buildRecords, clientOf, seatsOf } from '../../shared/record.js';
 import { isReadableUrl, chooseOrgs } from '../../shared/usage.js';
-import { checkResult, readTab } from './reader.js';
+import { isGrokReadable } from '../../shared/urls.js';
+import { checkGrokResult, checkResult, readGrokTab, readTab } from './reader.js';
 import { createScheduler, KIND } from './scheduler.js';
 
 const realClock = {
@@ -44,7 +45,7 @@ export function create(deps) {
   const { cadence, backoff } = cadenceFor(deps.cadenceMs);
 
   /** In-memory facts per tab. */
-  /** @type {Map<string, {lastRead: string|null, windows: object[], windowsSource: 'local'|null, seats: object[]}>} */
+  /** @type {Map<string, {lastRead: string|null, windows: object[], windowsSource: 'local'|null, seats: object[], note?: string|null}>} */
   const facts = new Map();
   const attached = new WeakSet();
   const pending = new Set();
@@ -66,8 +67,16 @@ export function create(deps) {
   };
 
   /** C5 "readable": reading on, warning accepted, not stopped, a claude.ai URL that is not login or logout. */
-  const readable = (tab) =>
-    !!tab && tab.reading === READING_ON && (tab.warning_accepted ?? 0) >= WARNING_VERSION && !tab.stopped && isReadableUrl(liveUrl(tab.id), claudeOrigin);
+  const kindOf = (t) => (t?.kind === 'grok' || t?.kind === 'agy' ? t.kind : 'claude');
+  const readable = (tab) => {
+    if (!tab || tab.reading !== READING_ON || (tab.warning_accepted ?? 0) < WARNING_VERSION || tab.stopped) return false;
+    const kind = kindOf(tab);
+    if (kind === 'agy') return true; // no page: wy's own reading of the CLI, nothing of the web
+    if (kind === 'grok') return isGrokReadable(liveUrl(tab.id));
+    return isReadableUrl(liveUrl(tab.id), claudeOrigin);
+  };
+  /** Does this URL, loaded in this tab, mean the tab can be read now? */
+  const readableUrl = (tab, url) => (kindOf(tab) === 'grok' ? isGrokReadable(url) : kindOf(tab) === 'claude' && isReadableUrl(url, claudeOrigin));
 
   const emitTabs = () => bus.emit('tabs', { tabs: tabs.list() });
 
@@ -100,6 +109,7 @@ export function create(deps) {
       last_read: f.lastRead,
       windows: f.windows,
       windows_source: f.windowsSource,
+      note: f.note ?? null,
     });
   }
 
@@ -135,8 +145,10 @@ export function create(deps) {
   async function readOnce(id, ctx) {
     const tab = tabRec(id);
     if (!readable(tab)) return { type: 'skip', rearm: tab?.reading === READING_ON && !tab?.stopped };
+    if (kindOf(tab) === 'agy') return readAgy(id, tab, ctx);
     const wc = tabs.view(id)?.webContents;
     if (!wc) return { type: 'skip' };
+    if (kindOf(tab) === 'grok') return readGrok(id, tab, wc, ctx);
     const ts = iso(ctx.start);
     const m = await getMachine(); // before the read: nothing is awaited between the cancel check and the append
     let raw;
@@ -191,6 +203,76 @@ export function create(deps) {
     return { type: 'ok' };
   }
 
+  /** The windows a strip shows: key, label, used_pct, resets_at (never more). */
+  const stripWindows = (ws) =>
+    (Array.isArray(ws) ? ws : []).slice(0, 8).filter((w) => w && typeof w.key === 'string').map((w) => ({
+      key: w.key,
+      label: String(w.label || [w.group, w.span].filter(Boolean).join(' ') || w.key).slice(0, 60),
+      used_pct: Number.isFinite(w.used_pct) ? w.used_pct : null,
+      resets_at: typeof w.resets_at === 'string' && w.resets_at ? w.resets_at : null,
+    }));
+
+  /** Grok tab: grok.com's own limits, read in the tab, handed to wy (which shows them as "grok.com limits"). */
+  async function readGrok(id, tab, wc, ctx) {
+    const ts = iso(ctx.start);
+    let raw;
+    try {
+      raw = await readGrokTab(wc, { timeoutMs: deps.readerTimeoutMs });
+    } catch (err) {
+      if (ctx.cancelled()) return { type: 'dropped' };
+      log.warn?.(`usage: ${id}: grok read failed:`, err?.message ?? err);
+      return { type: 'retry', message: String(err?.message ?? err) };
+    }
+    if (ctx.cancelled()) return { type: 'dropped' };
+    const res = checkGrokResult(raw, ctx.start);
+    if (res.kind === 'stop') {
+      await patchTab(id, (t) => {
+        t.stopped = { status: res.status, at: iso(clock.now()) };
+      });
+      emitTabs();
+      return { type: 'stop', message: res.message };
+    }
+    if (res.kind === 'retry') {
+      log.warn?.(`usage: ${id}: bad grok read (${res.message}); backing off`);
+      return { type: 'retry', message: res.message };
+    }
+    const f = factsOf(id);
+    f.lastRead = ts;
+    f.windows = stripWindows(res.reading.windows);
+    f.windowsSource = 'local';
+    f.note = res.reading.note;
+    if (tabRec(id)?.send_to_hub !== false && wy.webReading) {
+      try {
+        const r = await wy.webReading(tab.account_key || 'default', res.reading);
+        if (!r?.ok) log.warn?.(`usage: ${id}: wy providers web-reading failed (${r?.error ?? 'no reply'})`);
+      } catch (err) {
+        log.warn?.(`usage: ${id}: wy providers web-reading failed:`, err?.message ?? err);
+      }
+    }
+    return { type: 'ok' };
+  }
+
+  /** Antigravity panel: the quota wy reads for the account (wy providers --json), no web page involved. */
+  async function readAgy(id, tab, ctx) {
+    let res;
+    try {
+      res = await wy.providers?.();
+    } catch (err) {
+      if (ctx.cancelled()) return { type: 'dropped' };
+      return { type: 'retry', message: String(err?.message ?? err) };
+    }
+    if (ctx.cancelled()) return { type: 'dropped' };
+    if (!res?.ok) return { type: 'retry', message: String(res?.error ?? 'wy providers failed') };
+    const accounts = (res.accounts ?? []).filter((p) => p?.id === 'agy').flatMap((p) => p.accounts ?? []);
+    const acct = accounts.find((a) => a.key === tab.account_key) ?? accounts[0] ?? null;
+    const f = factsOf(id);
+    f.lastRead = iso(ctx.start);
+    f.windows = stripWindows(acct?.reading?.windows);
+    f.windowsSource = 'local';
+    f.note = acct ? (acct.reading?.known ? (acct.reading?.note ?? null) : (acct.reading?.note ?? 'Antigravity quota is not known yet')) : 'no Antigravity account found by wy';
+    return { type: 'ok' };
+  }
+
   const track = (p) => {
     pending.add(p);
     p.finally(() => pending.delete(p));
@@ -228,10 +310,10 @@ export function create(deps) {
     if (!wc || attached.has(wc)) return;
     attached.add(wc);
     wc.on('did-finish-load', () => {
-      if (isReadableUrl(wc.getURL(), claudeOrigin) && tabRec(id)) void scheduler.trigger(id, KIND.OPEN);
+      if (readableUrl(tabRec(id), wc.getURL())) void scheduler.trigger(id, KIND.OPEN);
     });
     wc.on('did-navigate-in-page', (_e, url) => {
-      if (isReadableUrl(url ?? wc.getURL(), claudeOrigin) && tabRec(id)) void scheduler.trigger(id, KIND.NAV);
+      if (readableUrl(tabRec(id), url ?? wc.getURL())) void scheduler.trigger(id, KIND.NAV);
     });
   }
 
@@ -327,7 +409,7 @@ export function create(deps) {
       void getMachine();
       syncTabs();
       // A tab that loaded before we started.
-      for (const t of store.get().tabs ?? []) if (isReadableUrl(liveUrl(t.id), claudeOrigin)) void scheduler.trigger(t.id, KIND.OPEN);
+      for (const t of store.get().tabs ?? []) if (kindOf(t) === 'agy' || readableUrl(t, liveUrl(t.id))) void scheduler.trigger(t.id, KIND.OPEN);
     },
     refresh,
     pauseAll,

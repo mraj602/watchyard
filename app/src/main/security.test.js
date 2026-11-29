@@ -409,3 +409,30 @@ test('lint: the app source tree is clean', () => {
   assert.ok(files > 10);
   assert.deepEqual(findings, []);
 });
+
+test('provider tab: grok.com and x.ai navigate in the tab, claude.ai is not allowed, other https goes out', async () => {
+  const { sec, e, fake } = setup();
+  const wc = view(e, 'provider', sec, TAB);
+  for (const u of ['https://grok.com/chat', 'https://accounts.x.ai/sign-in']) {
+    assert.equal(wc._cancellable('will-navigate', u), false, u);
+  }
+  for (const u of ['https://claude.ai/new', 'http://grok.com/', 'javascript:alert(1)', 'file:///etc/passwd']) {
+    assert.equal(wc._cancellable('will-navigate', u), true, u);
+  }
+  await tick();
+  assert.deepEqual(fake.callsOf('shell.openExternal').map((c) => c[0]), ['https://claude.ai/new'], 'only the https one went to the system browser');
+});
+
+test('provider tab: the claude tab policy is untouched, and the provider sandbox preferences match the baseline', () => {
+  const { sec, e } = setup();
+  const p = sec.webPreferences('provider', TAB);
+  const t = sec.webPreferences('tab', TAB);
+  assert.equal(p.sandbox, true);
+  assert.equal(p.contextIsolation, true);
+  assert.equal(p.nodeIntegration, false);
+  assert.equal(p.partition, TAB.partition);
+  assert.equal(p.preload, undefined);
+  assert.deepEqual(Object.keys(p).sort(), Object.keys(t).sort());
+  const wc = view(e, 'tab', sec, TAB);
+  assert.equal(wc._cancellable('will-navigate', 'https://grok.com/chat'), true, 'a claude tab does not load grok.com');
+});

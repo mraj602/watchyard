@@ -682,7 +682,7 @@ Claude alerts and calibration never see it. A record whose seat is not keyed for
 | `account` | string | yes | The machine's key for the account (`default`), at most 200 bytes. |
 | `label`, `colour`, `plan` | string | no | Display label, `#rrggbb` colour and plan name, at most 200 bytes each. |
 | `open_url` | string | no | The account's browser link. The hub keeps it only when it is an absolute `https` URL with a host and no user info, at most 500 bytes. |
-| `reading` | object | no | The plan reading: `known`, `source`, `at` (RFC 3339), `windows` (at most 64: `key`, `group`, `span`, `used_pct`, `resets_at`, `estimate`, `spend_usd`, `tokens`), `credits`, `raw` and `note` (at most 4000 bytes each). |
+| `reading` | object | no | The plan reading: `known`, `source`, `at` (RFC 3339), `windows` (at most 64: `key`, `group`, `span`, `used_pct`, `resets_at`, `estimate`, `spend_usd`, `tokens`, `label` (display text, at most 200 bytes, no line breaks), `remaining`, `total`), `credits`, `raw` and `note` (at most 4000 bytes each). |
 | `models` | array | no | At most 200: `id`, `name`, `efforts`, `context_tokens`, `quota_group`, `default`, `hidden`. |
 
 ### 4.15 `job_outcome`

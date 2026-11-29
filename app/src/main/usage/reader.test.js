@@ -266,3 +266,33 @@ test('checkResult: a usage object outside the limits retries instead of being fo
   const clean = ok();
   assert.deepEqual(checkResult(clean).orgs[0].usage, { five_hour: null });
 });
+
+import { checkGrokResult } from './reader.js';
+
+test('checkGrokResult: query counts become honest grok.com windows', () => {
+  const now = Date.parse('2026-11-29T10:00:00Z');
+  const r = checkGrokResult({ limits: [
+    { model: 'grok-4', windowSizeSeconds: 7200, remainingQueries: 15, totalQueries: 20, waitTimeSeconds: 3600, cookie: 'secret' },
+    { model: 'grok-3', remainingQueries: 5, totalQueries: 0 },
+    { model: 'bad model!', remainingQueries: 1, totalQueries: 2 },
+  ] }, now);
+  assert.equal(r.kind, 'ok');
+  assert.equal(r.reading.windows.length, 1);
+  const w = r.reading.windows[0];
+  assert.equal(w.label, 'grok.com limits (grok-4)');
+  assert.equal(w.used_pct, 25);
+  assert.equal(w.resets_at, '2026-11-29T11:00:00.000Z');
+  assert.equal(w.remaining, 15);
+  assert.equal(w.total, 20);
+  assert.match(r.reading.note, /not Grok Build/);
+  assert.equal(JSON.stringify(r).includes('secret'), false);
+});
+
+test('checkGrokResult: sign-in problems stop, anything else retries', () => {
+  assert.equal(checkGrokResult({ __status: 401 }).kind, 'stop');
+  assert.equal(checkGrokResult({ __status: 403 }).status, 403);
+  assert.equal(checkGrokResult({ __status: 500 }).kind, 'retry');
+  assert.equal(checkGrokResult(null).kind, 'retry');
+  assert.equal(checkGrokResult([]).kind, 'retry');
+  assert.equal(checkGrokResult({ limits: [{ model: 'grok-4' }] }).kind, 'retry');
+});

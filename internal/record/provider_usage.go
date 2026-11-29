@@ -87,6 +87,9 @@ func (p ProviderUsagePayload) Validate() error {
 			if w.Key == "" || len(w.Key) > 100 {
 				return fmt.Errorf("provider_usage: bad window key")
 			}
+			if len(w.Label) > 200 || strings.ContainsAny(w.Label, "\r\n\x00") {
+				return fmt.Errorf("provider_usage: bad window label")
+			}
 		}
 	}
 	return nil

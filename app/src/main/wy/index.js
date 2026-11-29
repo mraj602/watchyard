@@ -31,6 +31,8 @@ const TOKEN_CODE_RE = /^[A-Za-z0-9_.-]{1,200}$/;
  *   service(action: 'status'|'start'|'stop'): Promise<object>,
  *   accountsList(): Promise<object>,
  *   share(folder: string, share: string): Promise<object>,
+ *   providers(): Promise<object>,                  // wy providers --json ({ok, accounts: [provider…]})
+ *   webReading(account: string, reading: object): Promise<object>,  // wy providers web-reading (grok.com limits, stdin)
  *   machineId(): Promise<string|null>,             // wy machine show --json, cached
  *   run(purpose: string, params?: object, stdin?: string): Promise<{ok: boolean, exit: number,
  *       stdout: string, error?: string}>,          // the one runner; purpose names a row of C11
@@ -160,6 +162,8 @@ export function create(deps) {
     service: (action) => json('service', { action }),
     accountsList: () => json('accounts'),
     share: (folder, share) => json('share', { folder, share }),
+    providers: () => json('providers'),
+    webReading: (account, reading) => json('webreading', { account }, `${JSON.stringify(reading)}\n`),
     async machineId() {
       if (cachedMachine) return cachedMachine;
       const r = await json('machine');

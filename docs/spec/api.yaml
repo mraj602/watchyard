@@ -2574,7 +2574,7 @@ components:
           type: string
           description: >-
             statusline, web or both for a Claude seat; for a Grok or agy seat the source of its
-            reading (cli, cache, api…).
+            reading (cli, cache, api, web…).
         updated_at: {type: [string, "null"], format: date-time}
         group:
           type: [string, "null"]
@@ -2592,6 +2592,12 @@ components:
         tokens:
           type: [integer, "null"]
           description: "Local token count for an estimate window (Grok); absent otherwise."
+        remaining:
+          type: [integer, "null"]
+          description: "Prompts or units left in a grok.com window (key `grok.web.*`); absent otherwise and from an older hub."
+        total:
+          type: [integer, "null"]
+          description: "The grok.com window's limit that `remaining` counts down from; absent otherwise."
         pace:
           type: [object, "null"]
           description: "Projection of where the window will be at its reset, from the last hour's rate when there are enough recent readings, else the window's average rate."

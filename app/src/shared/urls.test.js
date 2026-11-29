@@ -122,3 +122,22 @@ test('hostForLog keeps the host only', () => {
   assert.equal(urls.hostForLog('data:text/html,secret'), 'data:');
   assert.equal(urls.hostForLog('nope'), '(not a URL)');
 });
+
+test('grok tabs: grok.com and x.ai over https only; usage is read on grok.com pages only', () => {
+  assert.ok(urls.isGrokUrl('https://grok.com/'));
+  assert.ok(urls.isGrokUrl('https://accounts.x.ai/sign-in'));
+  assert.equal(urls.isGrokUrl('http://grok.com/'), false);
+  assert.equal(urls.isGrokUrl('https://grok.com.evil.test/'), false);
+  assert.equal(urls.isGrokUrl('https://user:pw@grok.com/'), false);
+  assert.equal(urls.isGrokUrl('https://claude.ai/'), false);
+  assert.ok(urls.isGrokReadable('https://grok.com/chat'));
+  assert.equal(urls.isGrokReadable('https://accounts.x.ai/sign-in'), false);
+});
+
+test('grok tabs: links load in the tab, open outside, or are dropped; frames stay narrow', () => {
+  assert.equal(urls.providerLinkAction('https://grok.com/chat'), 'tab');
+  assert.equal(urls.providerLinkAction('javascript:alert(1)'), 'deny');
+  assert.equal(urls.providerFrameAllowed('about:blank'), true);
+  assert.equal(urls.providerFrameAllowed('https://evil.test/'), false);
+  assert.equal(urls.providerFrameAllowed('http://grok.com/'), false);
+});

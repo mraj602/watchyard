@@ -159,3 +159,32 @@ func TestSummary(t *testing.T) {
 		}
 	}
 }
+
+func TestSummaryLabelledWindow(t *testing.T) {
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	reset := now.Add(80 * time.Minute)
+	past := now.Add(-time.Minute)
+	rem, tot := int64(3), int64(10)
+	cases := []struct {
+		name string
+		w    Window
+		want string
+	}{
+		{"pct and reset", Window{Key: "grok.web.a", Label: "grok.com limits · Grok 4 (2h)", UsedPct: Pct(12), ResetsAt: &reset}, "grok.com limits · Grok 4 (2h): 12% used, resets in 1h20m"},
+		{"counts only", Window{Key: "grok.web.a", Label: "Imagine", Remaining: &rem, Total: &tot}, "Imagine: 3 of 10 left"},
+		{"past reset", Window{Key: "grok.web.a", Label: "L", UsedPct: Pct(100), ResetsAt: &past}, "L: 100% used, reset"},
+		{"nothing", Window{Key: "grok.web.a", Label: "L"}, "L: no reading"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := Summary(&Reading{At: now, Known: true, Windows: []Window{c.w}}); got != c.want {
+				t.Fatalf("%q want %q", got, c.want)
+			}
+		})
+	}
+	for d, want := range map[time.Duration]string{30 * time.Second: "30s", 12 * time.Minute: "12m", 2 * time.Hour: "2h", 50 * time.Hour: "2d2h"} {
+		if got := FormatSpan(d); got != want {
+			t.Errorf("FormatSpan(%v)=%q want %q", d, got, want)
+		}
+	}
+}
