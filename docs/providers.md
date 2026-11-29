@@ -268,9 +268,11 @@ These read the job records described under Jobs. They give facts only; quality s
 - `wy account next --task-kind K` adds an `advice` block: per provider and model, the judged
   jobs of that kind, the pass rate (blank under `tasks.min_samples`), median cost and minutes,
   sorted by provider. The Claude pick is the same with or without it. `--provider P` is valid
-  only with `--task-kind`; with `--exec` and `grok` or `agy` it runs `wy grok run` or
+  alone it prints that provider's entry; with `--exec` (which needs `--task-kind`) and `grok` or `agy` it runs `wy grok run` or
   `wy agy run` with the task kind, and only when `next.may_launch = true` (default false). A
-  non-Claude provider is never picked automatically.
+  non-Claude provider is never picked automatically, but every `wy account next` output ends
+  with an "Also available for simpler work" section (JSON: `alternatives`) listing each
+  signed-in grok and agy account with limits, models and run commands.
 - `wy fit [--task-kind] [--provider] [--window] [--hub] [--json]` shows one row per provider,
   model and task kind from `<state>/jobs/outcomes.jsonl`, or from the hub's `GET /v1/fit` with
   `--hub`.

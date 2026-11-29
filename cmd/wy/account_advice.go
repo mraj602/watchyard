@@ -178,9 +178,6 @@ func checkNextAdviceFlags(cfg config.Config, kind, provider string) error {
 		if !ok {
 			return fmt.Errorf("unknown provider %q (want %s)", provider, strings.Join(config.ProviderIDs, ", "))
 		}
-		if kind == "" {
-			return fmt.Errorf("--provider needs --task-kind")
-		}
 	}
 	return nil
 }

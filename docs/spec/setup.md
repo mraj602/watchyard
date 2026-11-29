@@ -1764,6 +1764,22 @@ Unknown fields are reported by `wy doctor` as unknown keys.
 [--urgent] [--expect short|medium|long|<duration>] [--expect-minutes <N>] [--expect-tokens <N>]
 [--env | --json | --explain] [--no-reserve] [--no-hub] [--exec [-- <cmd> [args...]]]`
 
+- **Also available for simpler work.** Every output (plain, `--explain`, `--json`), with or
+  without `--task-kind`, whether or not Claude was placed, and with the exit code unchanged,
+  adds one entry per signed-in non-Claude account (grok, agy) from the `wy providers` data:
+  signed-in state, the plan limits that exist with room and reset (agy: Gemini and
+  Claude/GPT 5h and weekly; grok has none and says "limit information not available; try
+  running it to see", never Watchyard's spend estimate; an account with no room is marked
+  not usable now), the models lightest first with the default marked (or the command that
+  lists them when long), the exact `wy grok|agy run` command, `--task-kind` to record the job,
+  and one guidance line. The account's kind is worded as a Claude row's is (protected,
+  aggressive, off, not chosen; `next.accounts.<key>.mode`). They are never picked
+  automatically and never change the Claude pick. When no Claude account can take the
+  session (exit 4) the heading says "Claude is full until HH:MM; consider handing this to one
+  of these". JSON adds the top-level `alternatives` array; `advice` is unchanged.
+  `--provider grok|agy` prints only that provider's entry (no Claude table, no lease), says it
+  is never picked automatically and that `--exec` needs `next.may_launch`; it no longer needs
+  `--task-kind` (`--exec` with it still does).
 - `--n K` (1 to 50): picks for K sessions. Default: the number of `--session-id` values, else 1.
 - `--session-id <uuid>`, repeatable: the id each session will get (`claude --session-id`),
   in pick order; given at all, there must be exactly K. Each must be a UUID (exit 2).

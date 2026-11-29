@@ -20,6 +20,15 @@ owner's own measurements, and record the outcome afterwards.
 4. Task kinds come from `[tasks] kinds` in config. `wy job measure --json` and
    `wy fit --json` show the matrix alone.
 
+## Offers
+
+`wy account next` picks a Claude account. It always adds an "Also available for simpler work"
+section (JSON: `alternatives`) listing each signed-in grok and agy account with its limits,
+models (lightest first) and run command. They are never picked automatically. Prefer them
+for tasks that are simple, short, well-bounded or don't need Claude, pick a lighter model
+when the task is easy, review the result, and record the job with `--task-kind`.
+`wy account next --provider grok|agy` prints just that provider's entry.
+
 ## Launching
 
 `wy account next` launches a Grok or agy job itself only when the owner set
@@ -46,8 +55,8 @@ Only the owner uses `--override`. `self` verdicts never count.
 
 - Report measured numbers with their sample size. Never use words like "better" or
   "smarter". A blank pass rate means too few samples.
-- Do not move work to another provider or account to get around a usage limit. Advice
-  reports what each provider measured and how much room is left. It is not a reason to
-  move work off an account that is near its limit.
+- Do not move work to another provider or account to get around a usage limit on work that
+  needs Claude. Handing simple, short work to a listed grok or agy account is the point of
+  the offer; hand it over only when it is that kind of work.
 - Never read credential files.
 - If `wy` is not on PATH, say so and stop.

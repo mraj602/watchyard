@@ -266,6 +266,9 @@ func accountNext(e nextEnv, args []string) error {
 		if len(cmdArgs) == 0 {
 			return bad("--provider " + *provFlag + " --exec needs the prompt after --")
 		}
+		if *taskKind == "" {
+			return bad("--provider " + *provFlag + " --exec needs --task-kind (the job is recorded)")
+		}
 		run := []string{"--task-kind", *taskKind}
 		if *model != "" {
 			run = append(run, "--model", *model)
@@ -274,6 +277,9 @@ func accountNext(e nextEnv, args []string) error {
 	}
 	settings := picker.SettingsFrom(cfg.Next)
 	settings.Proposed = cfg.Slots.Modes
+	if *provFlag == "grok" || *provFlag == "agy" {
+		return nextProviderOffer(e, cfg, settings, *provFlag, *taskKind, *asJSON)
+	}
 	strat := *strategy
 	if strat == "" {
 		strat = settings.Strategy
@@ -452,10 +458,19 @@ func accountNext(e nextEnv, args []string) error {
 		}
 	}
 
+	var alts []picker.Alternative
+	if *asJSON || *explain || (!*envOut && !*doExec) {
+		alts = nextAlternatives(cfg, e.dirs, settings, *taskKind, "")
+	}
+	claudeNone := len(res.Picks) == 0 || res.Waiting > 0
 	switch {
 	case *asJSON:
 		doc := picker.NewDoc(res, data, hubErr, len(lines) > 0, skipped)
 		doc.Advice = advice
+		doc.Alternatives = alts
+		if doc.Alternatives == nil {
+			doc.Alternatives = []picker.Alternative{}
+		}
 		if err := picker.WriteJSON(e.stdout, doc); err != nil {
 			return err
 		}
@@ -464,7 +479,11 @@ func accountNext(e nextEnv, args []string) error {
 			return err
 		}
 	case len(res.Picks) == 0:
-		// below
+		// below: the none line goes to stderr; the alternatives and advice to stdout
+		if !*envOut && !*doExec {
+			picker.WriteAlternatives(e.stdout, alts, now, res.NextFree, true, false)
+			picker.WriteAdvice(e.stdout, advice)
+		}
 	case *envOut:
 		fmt.Fprintln(e.stdout, picker.EnvArgs(res.Picks[0].Ranked))
 	case *doExec:
@@ -484,9 +503,11 @@ func accountNext(e nextEnv, args []string) error {
 			}
 			fmt.Fprintln(e.stdout, line)
 		}
+		picker.WriteAlternatives(e.stdout, alts, now, res.NextFree, claudeNone, false)
 		picker.WriteAdvice(e.stdout, advice)
 	}
 	if *explain {
+		picker.WriteAlternatives(e.stdout, alts, now, res.NextFree, claudeNone, true)
 		picker.WriteAdvice(e.stdout, advice)
 	}
 	for _, p := range res.Picks {
