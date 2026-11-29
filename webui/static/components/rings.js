@@ -1,12 +1,12 @@
 // The phone's Now header: one ring per account (PhoneNow). A Claude account shows its 5-hour
 // window; a Grok or agy account its most used window, as the Accounts page does; an account
-// with only a Watchyard estimate shows that spend. No reading: a dash and "no data".
+// with no real limit window says its limit is not known. No reading: a dash and "no data".
 
 import { h } from './dom.js';
 import { svg } from './ui.js';
 import { seatName, seatIndex } from './seat.js';
 import { clock, pct } from '../format.js';
-import { seatReading } from './reading.js';
+import { seatReading, LIMIT_UNKNOWN, LIMIT_UNKNOWN_SHORT } from './reading.js';
 import { providerOf, providerShort } from './providers-fmt.js';
 
 const R = 18, C = 2 * Math.PI * R;
@@ -20,12 +20,13 @@ function ring(seat, colour, now) {
   const name = seatName(seat);
   const pid = providerOf(seat);
   const filled = used == null ? 0 : (Math.min(100, Math.max(0, used)) / 100) * C;
-  const centre = used != null ? `${Math.round(used)}%` : r ? r.amount : '–';
-  const small = used != null ? used >= 100 : centre.length > 4;
-  const what = pctKind ? `${pct(used)} of the ${r.label} window` : r ? `${r.label}: ${r.amount}, an estimate` : 'no data';
+  const unknown = !!r && r.kind === 'unknown';
+  const centre = used != null ? `${Math.round(used)}%` : '–';
+  const small = used != null && used >= 100;
+  const what = pctKind ? `${pct(used)} of the ${r.label} window` : unknown ? LIMIT_UNKNOWN : 'no data';
   const resetText = pctKind
     ? (phase === 'idle' ? 'not started' : r.resets_at ? `${phase === 'reset' ? 'reset' : 'resets'} ${clock(r.resets_at, now)}` : '')
-    : r ? 'Watchyard estimate' : 'no data';
+    : unknown ? LIMIT_UNKNOWN_SHORT : 'no data';
   // Claude's ring is always the 5-hour window; another provider names the window it shows.
   const win = pid === 'claude' || !pctKind ? null : r.label;
   return h('a', { class: 'ring', href: `#/accounts?seat=${encodeURIComponent(seat.id)}`, 'aria-label': `${name}, ${what}`, title: `${name}, ${what}` },

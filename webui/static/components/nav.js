@@ -6,7 +6,7 @@ import { seatIndex, seatName } from './seat.js';
 import { pct, clock } from '../format.js';
 import { TAB_OF } from '../route.js';
 import { providerOf, providerName, providerShort } from './providers-fmt.js';
-import { seatReading } from './reading.js';
+import { seatReading, LIMIT_UNKNOWN } from './reading.js';
 import { liveState, inApp } from '../store.js';
 
 const LIVE_TEXT = {
@@ -98,12 +98,12 @@ export function renderNav(navEl, { page, store, onLogout }) {
       h('ul', {}, o.seats.filter((s) => !s.hidden).map((s) => {
         const r = seatReading(s, Date.now());
         const used = r && r.kind === 'pct' ? r.used : null;
-        const tip = r ? (r.kind === 'pct' ? `${r.label} ${pct(r.used)}` : `${r.label}: ${r.amount}`) : '';
+        const tip = r ? (r.kind === 'pct' ? `${r.label} ${pct(r.used)}` : LIMIT_UNKNOWN) : '';
         return h('li', {}, h('a', { href: `#/accounts?seat=${encodeURIComponent(s.id)}`, 'data-key': `nav-seat-${s.id}`, title: tip ? `${seatName(s)} · ${tip}` : seatName(s) },
           dot(idx.get(s.id).colour), h('span', { class: 'grow nav-seat-name' }, seatName(s)),
           providerOf(s) === 'claude' ? null : h('span', { class: 'prov-badge', 'data-key': `nav-badge-${s.id}`, title: providerName(providerOf(s)) }, providerShort(providerOf(s))),
           h('span', { class: `mono small${used != null && used >= 90 ? ' hot' : ' muted'}`, 'data-key': `nav-fig-${s.id}` },
-            used != null ? pct(used) : r ? r.amount : '')));
+            used != null ? pct(used) : r ? '–' : '')));
       }))) : null,
     h('div', { class: 'nav-foot' },
       liveBadge(store),

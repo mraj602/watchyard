@@ -1,5 +1,5 @@
-// What one account reads right now, for any provider: one percentage window, a Watchyard
-// estimate, or nothing. Shared by the Accounts page, the Now rings and the sidebar.
+// What one account reads right now, for any provider: one percentage window, or
+// nothing known. Shared by the Accounts page, the Now rings and the sidebar.
 
 import { tighterAny, windowPhase } from './accounts-fmt.js';
 import { providerOf } from './providers-fmt.js';
@@ -13,21 +13,15 @@ export function anyBar(seat, now) {
   return { key: b.w.key, label: windowLabel(b.w), used: b.used, phase: b.phase, resets_at: resets };
 }
 
-// A seat with only estimate windows has no bar: what Watchyard's own runs cost.
-export function estimateOf(seat) {
-  const w = (seat.windows || []).find((x) => x.estimate === true && x.spend_usd != null);
-  return w ? { key: w.key, label: windowLabel(w), amount: `$${Number(w.spend_usd).toFixed(2)}` } : null;
-}
+// Said where a Grok or agy seat has no real limit window. Watchyard's own spend estimate is
+// never shown.
+export const LIMIT_UNKNOWN = 'limit information not available; try running it to see';
+export const LIMIT_UNKNOWN_SHORT = 'limit info not available';
 
-// "Local spend 5h (est.): $2.46" or ''.
-export function estimateWords(seat) {
-  const e = estimateOf(seat);
-  return e ? `${e.label}: ${e.amount}` : '';
-}
-
-// { kind: 'pct', used, phase, resets_at, label } | { kind: 'estimate', label, amount } | null.
+// { kind: 'pct', used, phase, resets_at, label } | { kind: 'unknown', label } | null.
 // Claude reads its 5-hour window (the rings' and sidebar's figure); every other provider its
-// most used window, as the Accounts page does. Nothing is made up: null means no reading.
+// most used real window, as the Accounts page does, else 'unknown'. Claude with no 5-hour
+// window is null (no data). Nothing is made up.
 export function seatReading(seat, now = Date.now()) {
   if (providerOf(seat) === 'claude') {
     const w = (seat.windows || []).find((x) => x.key === 'five_hour');
@@ -37,6 +31,5 @@ export function seatReading(seat, now = Date.now()) {
   }
   const b = anyBar(seat, now);
   if (b) return { kind: 'pct', ...b };
-  const e = estimateOf(seat);
-  return e ? { kind: 'estimate', ...e } : null;
+  return { kind: 'unknown', label: LIMIT_UNKNOWN };
 }

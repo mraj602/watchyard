@@ -15,7 +15,7 @@ const plain = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 const {
   PROVIDERS, providerOf, providerName, providerTabs, seatsOf, tabFromHash, tabHash,
   openLink, sessionProviderOf, sessionOpenLink, providerWindowLabel, fitRows, fitKinds,
-  PROVIDER_MODES, hasModes, providerShort, estimateLabel,
+  PROVIDER_MODES, hasModes, providerShort,
 } = raw;
 
 const seat = (id, provider, extra) => ({ id, provider, ...extra });
@@ -23,7 +23,7 @@ const seat = (id, provider, extra) => ({ id, provider, ...extra });
 test('exports are the provider helpers', () => {
   assert.deepEqual(names, [
     'PROVIDERS', 'PROVIDER_MODES', 'hasModes', 'providerShort', 'providerOf', 'providerName', 'providerTabs', 'seatsOf',
-    'tabFromHash', 'tabHash', 'openLink', 'sessionProviderOf', 'sessionOpenLink', 'providerWindowLabel', 'estimateLabel',
+    'tabFromHash', 'tabHash', 'openLink', 'sessionProviderOf', 'sessionOpenLink', 'providerWindowLabel',
     'fitRows', 'fitKinds',
   ]);
 });
@@ -145,13 +145,13 @@ test('providerWindowLabel uses the listed keys, then group and span, then the ke
   assert.equal(providerWindowLabel({ key: 'agy.3p.weekly' }), 'Claude/GPT weekly');
   assert.equal(providerWindowLabel({ key: 'grok.local.5h' }), 'Local spend 5h');
   assert.equal(providerWindowLabel({ key: 'grok.local.7d' }), 'Local spend 7d');
-  assert.equal(providerWindowLabel({ key: 'grok.local.5h', estimate: true }), 'Local spend 5h (est.)');
+  assert.ok(!providerWindowLabel({ key: 'grok.local.5h', estimate: true }).includes('est.'));
   assert.equal(providerWindowLabel({ key: 'grok.local.5h', estimate: false }), 'Local spend 5h');
   assert.equal(providerWindowLabel({ key: 'custom.key', group: 'Quota', span: '5h' }), 'Quota 5h');
   assert.equal(providerWindowLabel({ key: 'custom.key', span: 'weekly' }), 'weekly');
   assert.equal(providerWindowLabel({ key: 'custom.key', group: 'Quota' }), 'custom.key');
   assert.equal(providerWindowLabel({ key: 'custom.key' }), 'custom.key');
-  assert.equal(providerWindowLabel({ key: 'custom.key', group: 'Quota', span: '5h', estimate: true }), 'Quota 5h (est.)');
+  assert.equal(providerWindowLabel({ key: 'custom.key', group: 'Quota', span: '5h', estimate: true }), 'Quota 5h');
 });
 
 test('fitRows blanks a null pass_rate, formats cost and minutes, and greys that row', () => {
@@ -238,20 +238,16 @@ test('Claude seats get a plain claude.ai link; agy falls back to its site when o
   assert.equal(openLink(seat('agy-1', 'agy', { open_url: 'https://antigravity.google.com/r/inst' })), 'https://antigravity.google.com/r/inst');
 });
 
-test('hasModes is the one switch for the picker-mode section: claude only until PROVIDER_MODES is on', () => {
-  assert.equal(PROVIDER_MODES, false);
+test('hasModes: the picker honours modes for every provider, so every seat has the section', () => {
+  assert.equal(PROVIDER_MODES, true);
   assert.equal(hasModes(seat('claude-1', 'claude')), true);
   assert.equal(hasModes({ id: 'old' }), true);
-  assert.equal(hasModes(seat('grok-1', 'grok')), false);
-  assert.equal(hasModes(seat('agy-1', 'agy')), false);
+  assert.equal(hasModes(seat('grok-1', 'grok')), true);
+  assert.equal(hasModes(seat('agy-1', 'agy')), true);
 });
 
-test('providerShort keeps the sidebar badge short; estimateLabel names the estimate', () => {
+test('providerShort keeps the sidebar badge short', () => {
   assert.equal(providerShort('agy'), 'agy');
   assert.equal(providerShort('grok'), 'Grok');
   assert.equal(providerShort('zeta'), 'zeta');
-  assert.equal(estimateLabel({ key: 'grok.local.5h', estimate: true }), 'Watchyard estimate · 5h');
-  assert.equal(estimateLabel({ key: 'grok.local.7d', estimate: true }), 'Watchyard estimate · 7d');
-  assert.equal(estimateLabel({ key: 'x', estimate: true, span: '30d' }), 'Watchyard estimate · 30d');
-  assert.equal(estimateLabel({ key: 'x', estimate: true }), 'Watchyard estimate');
 });

@@ -16,10 +16,11 @@ ${read('components/accounts-fmt.js')}
 ${read('components/providers-fmt.js')}
 const windowLabel = providerWindowLabel;
 ${reading}
-return { seatReading, anyBar, estimateOf, estimateWords };
+return { seatReading, anyBar, LIMIT_UNKNOWN, LIMIT_UNKNOWN_SHORT };
 })()`, { Date, Number, Math, Set, Object });
 const plain = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
-const { seatReading, estimateWords } = raw;
+const { seatReading, LIMIT_UNKNOWN, LIMIT_UNKNOWN_SHORT } = raw;
+const SENTENCE = 'limit information not available; try running it to see';
 
 const NOW = Date.parse('2026-10-17T12:00:00Z');
 const at = (h) => new Date(NOW + h * 36e5).toISOString();
@@ -47,17 +48,32 @@ test('an agy seat shows its most used window like the Accounts page', () => {
   assert.equal(r.resets_at, at(90));
 });
 
-test('a grok seat with only estimate windows shows the spend, never a percentage', () => {
+test('a grok seat with only estimate windows reads unknown, never a spend or a percentage', () => {
   const s = { id: 'grok-1', provider: 'grok', windows: [{ key: 'grok.local.5h', estimate: true, spend_usd: 2.456 }, { key: 'grok.local.7d', estimate: true, spend_usd: 9 }] };
   const r = plain(seatReading(s, NOW));
-  assert.deepEqual(r, { kind: 'estimate', key: 'grok.local.5h', label: 'Local spend 5h (est.)', amount: '$2.46' });
-  assert.equal(estimateWords(s), 'Local spend 5h (est.): $2.46');
+  assert.deepEqual(r, { kind: 'unknown', label: SENTENCE });
+  assert.equal(LIMIT_UNKNOWN, SENTENCE);
+  assert.equal(LIMIT_UNKNOWN_SHORT, 'limit info not available');
+  assert.ok(!JSON.stringify(r).includes('$'));
 });
 
-test('a provider seat with no reading, or an estimate with no spend, is null', () => {
-  assert.equal(seatReading({ id: 'agy-1', provider: 'agy', windows: [] }, NOW), null);
-  assert.equal(seatReading({ id: 'g', provider: 'grok', windows: [{ key: 'grok.local.5h', estimate: true }] }, NOW), null);
-  assert.equal(seatReading({ id: 'a', provider: 'agy', reading_note: 'signed out' }, NOW), null);
+test('an estimate window never counts as a reading, even with a percentage', () => {
+  const s = { id: 'grok-1', provider: 'grok', windows: [{ key: 'grok.local.5h', estimate: true, used_pct: 40, spend_usd: 1 }] };
+  assert.equal(seatReading(s, NOW).kind, 'unknown');
+});
+
+test('a grok.com window with used_pct reads as a percentage beside estimates', () => {
+  const s = { id: 'grok-1', provider: 'grok', windows: [{ key: 'grok.local.5h', estimate: true, spend_usd: 2.4 }, win('grok.web.weekly', 12, 50)] };
+  const r = plain(seatReading(s, NOW));
+  assert.equal(r.kind, 'pct');
+  assert.equal(r.used, 12);
+});
+
+test('a provider seat with no window or no reading is unknown; Claude with none is null', () => {
+  for (const s of [{ id: 'agy-1', provider: 'agy', windows: [] }, { id: 'g', provider: 'grok', windows: [{ key: 'grok.local.5h', estimate: true }] }, { id: 'a', provider: 'agy', reading_note: 'signed out' }]) {
+    assert.deepEqual(plain(seatReading(s, NOW)), { kind: 'unknown', label: SENTENCE });
+  }
+  assert.equal(seatReading({ id: 'c', windows: [] }, NOW), null);
 });
 
 test('an idle provider window reads 0 and not started', () => {

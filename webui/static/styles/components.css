@@ -497,14 +497,12 @@ mark { background: var(--warn-bg); color: inherit; border-radius: 2px; box-shado
   .sw-row { padding: 12px; }
 }
 
-/* Provider tabs, badges, estimate bars and the Fit table (views/accounts.js, views/fit.js) */
+/* Provider tabs, badges and the Fit table (views/accounts.js, views/fit.js) */
 .prov-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin: 4px 0 12px; border-bottom: 1px solid var(--hair); }
 .prov-tab { padding: 8px 14px; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; min-height: 36px; box-sizing: border-box; }
 .prov-tab:hover { color: var(--ink); }
 .prov-tab.is-active { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
 .prov-badge { margin-left: 8px; font-size: 11px; line-height: 16px; padding: 0 6px; border: 1px solid var(--hair); border-radius: 8px; color: var(--muted); white-space: nowrap; }
-.meter-est { background: repeating-linear-gradient(135deg, var(--track) 0 4px, transparent 4px 8px); border: 1px dashed var(--hair); box-sizing: border-box; }
-.meter-est .meter-fill { background: repeating-linear-gradient(135deg, var(--seat, var(--muted)) 0 4px, transparent 4px 8px); }
 .reading-note { margin: 0 0 8px; }
 .acct-models { margin: 0; padding-left: 18px; }
 .fit-filters { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }

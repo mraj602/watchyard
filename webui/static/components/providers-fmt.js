@@ -18,7 +18,7 @@ const WINDOW_LABEL = {
 
 // The one switch for the picker-mode section (Accounts page, "How the picker uses this account").
 // Claude seats always have it; set this to true when the Go picker honours modes for grok and agy.
-export const PROVIDER_MODES = false;
+export const PROVIDER_MODES = true;
 
 // True when the board shows the picker-mode section for this seat.
 export function hasModes(seat) {
@@ -123,7 +123,7 @@ export function sessionOpenLink(session, providerId) {
   return null;
 }
 
-// Label for a provider window. estimate appends ' (est.)'.
+// Label for a provider window.
 export function providerWindowLabel(w) {
   let label = WINDOW_LABEL[w.key];
   if (!label) {
@@ -131,15 +131,7 @@ export function providerWindowLabel(w) {
     else if (w.span) label = w.span;
     else label = w.key;
   }
-  if (w.estimate === true) label += ' (est.)';
   return label;
-}
-
-// Label of an estimate window (Watchyard's own spend, no plan limit): 'Watchyard estimate · 5h'.
-export function estimateLabel(w) {
-  const m = /\.([0-9]+[hd])$/.exec(w.key || '');
-  const span = m ? m[1] : w.span || '';
-  return span ? `Watchyard estimate · ${span}` : 'Watchyard estimate';
 }
 
 // pass_rate stays null below min_samples: blank rate, row greyed.
