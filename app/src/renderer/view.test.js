@@ -4,7 +4,7 @@ import {
   tabTitle, tabColour, badgeText, nameError, labelError, viewOrder, cycleView, viewForDigit, movedIds, droppedIds,
   effectiveView, windowLabel, windowRows, readingStatus, hubBanner, hubSummary, hubChip, ownerPill, hubUsable, foldersOf,
   switchState, shareSpec, SHARE_SWITCHES, isPrimary, loginCommand, SHARE_FOLDER_RE, fitTabs, progressText, nameList, missingNotice, mismatchNotice, adoptLabel, signOutLabel, adoptConfirm, adoptToast,
-  INSECURE_TEXT, insecureAddress, fingerprintGroups, fingerprintCommand,
+  warnsOnSelect, INSECURE_TEXT, insecureAddress, fingerprintGroups, fingerprintCommand,
 } from './view.js';
 import { SHARE_SPEC_PATTERN } from '../shared/ipc.js';
 import { clock } from '../shared/format.js';
@@ -320,4 +320,12 @@ test('insecureAddress: plain http to another computer only', () => {
   assert.equal(insecureAddress(''), false);
   assert.equal(insecureAddress('http://'), false);
   assert.match(INSECURE_TEXT, /unencrypted/);
+});
+
+test('warnsOnSelect: a Claude tab opens the usage warning by itself, a Grok tab never hides its page for it', () => {
+  assert.equal(warnsOnSelect(tab({ needs_warning: true })), true);
+  assert.equal(warnsOnSelect(tab({ needs_warning: true, kind: 'claude' })), true);
+  assert.equal(warnsOnSelect(tab({ needs_warning: true, kind: 'grok' })), false);
+  assert.equal(warnsOnSelect(tab({ needs_warning: false })), false);
+  assert.equal(warnsOnSelect(null), false);
 });

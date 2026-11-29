@@ -288,8 +288,8 @@ test('checkGrokResult: query counts become honest grok.com windows', () => {
   assert.equal(JSON.stringify(r).includes('secret'), false);
 });
 
-test('checkGrokResult: sign-in problems stop, anything else retries', () => {
-  assert.equal(checkGrokResult({ __status: 401 }).kind, 'stop');
+test('checkGrokResult: sign-in problems wait (never stop), anything else retries', () => {
+  assert.equal(checkGrokResult({ __status: 401 }).kind, 'wait');
   assert.equal(checkGrokResult({ __status: 403 }).status, 403);
   assert.equal(checkGrokResult({ __status: 500 }).kind, 'retry');
   assert.equal(checkGrokResult(null).kind, 'retry');

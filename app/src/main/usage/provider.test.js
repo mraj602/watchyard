@@ -51,11 +51,12 @@ test('a grok tab: limits are read in the tab, shown as local, and handed to wy f
   assert.match(e.note, /not Grok Build/);
 });
 
-test('a grok tab signed out (401) stops reading and sends nothing to wy', async () => {
+test('a grok tab signed out (401) waits for the sign-in: never stopped, nothing sent to wy', async () => {
   const r = rig({ tabs: [tabRecord(GROK, { ...on, kind: 'grok', account_key: 'grok-1', last_url: 'https://grok.com/' })], grokReply: { __status: 401 } });
   await r.ipc.call('usage:refresh', { id: GROK });
-  await waitFor(() => r.store.get().tabs[0].stopped, 3000, 'stopped');
-  assert.equal(r.store.get().tabs[0].stopped.status, 401);
+  await new Promise((res) => setTimeout(res, 300));
+  assert.equal(r.store.get().tabs[0].stopped ?? null, null, 'signed out is not a stop');
+  assert.equal(r.store.get().tabs[0].reading, 'on');
   assert.equal(r.wy.webReadings.length, 0);
 });
 

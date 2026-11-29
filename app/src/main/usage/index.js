@@ -225,13 +225,7 @@ export function create(deps) {
     }
     if (ctx.cancelled()) return { type: 'dropped' };
     const res = checkGrokResult(raw, ctx.start);
-    if (res.kind === 'stop') {
-      await patchTab(id, (t) => {
-        t.stopped = { status: res.status, at: iso(clock.now()) };
-      });
-      emitTabs();
-      return { type: 'stop', message: res.message };
-    }
+    if (res.kind === 'wait') return { type: 'retry', message: res.message }; // signed out: wait for the sign-in, never stop
     if (res.kind === 'retry') {
       log.warn?.(`usage: ${id}: bad grok read (${res.message}); backing off`);
       return { type: 'retry', message: res.message };

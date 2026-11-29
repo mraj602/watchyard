@@ -261,6 +261,11 @@ export function create(deps) {
     const taken = new Set(records().filter((t) => kindOf(t) === kind).map((t) => t.account_key));
     const free = accounts.find((a) => !taken.has(a.key));
     if (free) return { accountKey: free.key, name: String(free.label || free.key) };
+    if (kind === 'grok') {
+      // One tab per Grok account: with every known account (or the default one) already open, "+ Grok" selects it.
+      const have = records().find((t) => kindOf(t) === 'grok');
+      if (have) return { existing: have.id };
+    }
     if (kind === 'agy') {
       // One panel per agy account: a second panel would show the same numbers.
       const have = records().find((t) => kindOf(t) === 'agy');

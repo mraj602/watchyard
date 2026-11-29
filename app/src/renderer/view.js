@@ -189,6 +189,15 @@ export function windowRows(tab, now = Date.now()) {
 }
 
 /**
+ * Does selecting this tab open the usage warning by itself? Only a Claude tab does: the dialog hides the
+ * tab's page, and a Grok tab must show grok.com so the person can sign in (and pass its Cloudflare check).
+ * A Grok tab's warning opens from Review or the Read usage switch.
+ */
+export function warnsOnSelect(tab) {
+  return !!tab && (tab.kind ?? 'claude') === 'claude' && !!tab.needs_warning;
+}
+
+/**
  * The reading state of a tab as one line and the action that goes with it.
  * kind: signed_out | never_asked | off | stopped | retrying | reading | idle | waiting.
  * action: 'review' (open the warning), 'resume', or null.

@@ -15,6 +15,7 @@ import {
   effectiveView, windowRows, readingStatus, lastReadTitle, hubBanner, hubUsable, hubSummary, hubChip, ownerPill, fitTabs, progressText,
   SHARE_SWITCHES, foldersOf, isPrimary, switchState, shareSpec, loginCommand, COLOUR_RE, PAIR_CODE_RE,
   INSECURE_TEXT, insecureAddress, fingerprintGroups, fingerprintCommand,
+  warnsOnSelect,
 } from './view.js';
 import { updateText } from '../shared/version.js';
 
@@ -1155,7 +1156,9 @@ export function start({ wy, root }) {
   function maybeWarn() {
     if (ui.dialog || document.visibilityState === 'hidden') return;
     const t = tabById(view());
-    if (t && t.needs_warning && !ui.dismissed.has(t.id)) openWarning(t, false);
+    // Only a Claude tab: the dialog hides the page, and a Grok tab must show grok.com so the person can sign in
+    // (its warning opens from Review / the Read usage switch).
+    if (t && warnsOnSelect(t) && !ui.dismissed.has(t.id)) openWarning(t, false);
   }
 
   /** "+": which kind of tab. Claude keeps its own dialog (name or hub account); Grok and Antigravity add at once. */

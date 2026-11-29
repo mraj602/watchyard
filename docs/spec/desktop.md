@@ -373,14 +373,20 @@ The **+** button opens a menu: **Claude account** (the flow above, unchanged), *
 account tab. A tab record gains `kind` (`"grok"` or `"agy"`; absent means Claude) and
 `account_key` (the provider account key from `wy providers --json`, such as `grok-1`, or
 `default`). The tab is named by the account's label (`grok-1`, `agy-1`): the first provider
-account with no tab, else an existing Antigravity tab, else `<kind>-N`. `wy providers` probes the
+account with no tab, else `<kind>-N`. **One tab per provider account:** when every known account
+(or, with no account list, the `default` one) of Grok already has a tab, **+ Grok** selects that
+tab instead of adding a duplicate; Antigravity likewise has one panel. `wy providers` probes the
 CLIs and can be slow, so the lookup waits at most 3 s; on timeout the tab is named `<kind>-N`
 with account key `default`.
 
 - **Grok tab.** A normal tab view in its own `persist:tab-<id>` partition, loading
   `https://grok.com/`, under the *provider* security kind (C2): grok.com and x.ai only, a
   narrower permission list (clipboard, fullscreen), no `notifications` or `media`. The
-  Claude-tab policy is not widened. The warning dialog applies, with Grok-specific text.
+  Claude-tab policy is not widened. The warning dialog applies, with Grok-specific text, but it
+  never opens by itself on selecting a Grok tab: it covers the page (the tab's view is hidden
+  while a dialog is open), and the person must see grok.com to sign in and pass its Cloudflare
+  check. It opens from **Review** and the **Read usage** switch. A selected tab's view is
+  always visible with non-zero bounds, after a restart as well.
 - **Reading Grok.** On the same scheduler as claude.ai, a Grok tab on a grok.com page is
   readable when reading is on, the warning is accepted and `stopped === null`. The reader
   (`usage/reader.js` `GROK_SCRIPT`, isolated world 1001) POSTs `/rest/rate-limits` with
@@ -388,7 +394,8 @@ with account key `default`.
   `grok-3`, and picks only the numbers `windowSizeSeconds`, `remainingQueries`,
   `totalQueries`, `waitTimeSeconds`, `remainingTokens`, `totalTokens`. **This endpoint is
   unofficial and not documented by xAI**; if it changes, the read fails and backs off. A 401
-  or 403 stops reading (as for claude.ai) until the person signs in. Cookies, tokens, headers
+  or 403 means "not signed in yet": the reader keeps waiting and trying again at its normal
+  pace and never stops with "signed out (401)" (unlike claude.ai). Cookies, tokens, headers
   and prompts are never read, logged or stored. The windows are labelled "grok.com limits
   (<model>)" with the note that they are the web app's limits, not Grok Build's quota.
 - **To wy.** Unless send-to-hub is off, the reading goes to `wy providers web-reading

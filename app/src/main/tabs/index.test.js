@@ -388,7 +388,7 @@ test('handlers are registered once for exactly the tab:* channels', async () => 
 });
 
 test('addTab kind grok: a provider tab on its own partition, named by the account label, loading grok.com', async () => {
-  const r = rig({ providerAccounts: async () => [{ provider: 'grok', key: 'grok-1', label: 'grok-1' }, { provider: 'agy', key: 'agy-1', label: 'agy-1' }] });
+  const r = rig({ providerAccounts: async () => [{ provider: 'grok', key: 'grok-1', label: 'grok-1' }, { provider: 'grok', key: 'grok-2', label: 'grok-2' }, { provider: 'agy', key: 'agy-1', label: 'agy-1' }] });
   await r.api.start();
   const { id } = await r.ipc.call('tab:add', { kind: 'grok' });
   const [t] = r.api.list();
@@ -400,7 +400,11 @@ test('addTab kind grok: a provider tab on its own partition, named by the accoun
   assert.equal(r.loads().at(-1)[1], 'https://grok.com/');
   // the next grok tab takes the next free name, not the same account twice
   const second = await r.ipc.call('tab:add', { kind: 'grok' });
-  assert.notEqual(r.api.list().find((x) => x.id === second.id).account_key, 'grok-1');
+  assert.equal(r.api.list().find((x) => x.id === second.id).account_key, 'grok-2');
+  // every account has a tab: "+ Grok" selects one instead of adding a duplicate
+  const third = await r.ipc.call('tab:add', { kind: 'grok' });
+  assert.ok([id, second.id].includes(third.id));
+  assert.equal(r.api.list().filter((x) => x.kind === 'grok').length, 2);
 });
 
 test('addTab kind agy: a native panel tab, no view, reading on, warning accepted; a second add reuses it', async () => {
@@ -431,4 +435,12 @@ test('addTab kind grok: a slow provider lookup falls back to grok-1 with the def
   const t = r.api.list().find((x) => x.id === id);
   assert.equal(t.name, 'grok-1');
   assert.equal(t.account_key, 'default');
+});
+
+test('addTab kind grok: a second add with no known account selects the default tab, no grok-2', async () => {
+  const r = rig({ providerAccounts: async () => [] });
+  await r.api.start();
+  const { id } = await r.ipc.call('tab:add', { kind: 'grok' });
+  assert.equal((await r.ipc.call('tab:add', { kind: 'grok' })).id, id);
+  assert.equal(r.api.list().length, 1);
 });

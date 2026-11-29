@@ -262,7 +262,7 @@ const spanOf = (s) => {
 /**
  * What the Grok script returned, as a bounded reading for `wy providers web-reading`:
  *   {kind: 'ok', reading: {at, windows[{key, label, span, used_pct, resets_at, remaining, total}], note}}
- *   {kind: 'stop', status, message}   // signed out (401/403): reading stops until the person signs in
+ *   {kind: 'wait', status, message}   // signed out (401/403): not an error, read again later until the person signs in
  *   {kind: 'retry', message}          // anything else: back off
  * Windows are labelled "grok.com limits": these are the web app's limits, which need not be Grok
  * Build's quota. A model whose total is not a positive number has no percentage.
@@ -271,7 +271,7 @@ export function checkGrokResult(raw, now = Date.now()) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { kind: 'retry', message: 'the Grok reader returned nothing usable' };
   if (!Array.isArray(raw.limits)) {
     const status = Number.isSafeInteger(raw.__status) ? raw.__status : 0;
-    if (status === 401 || status === 403) return { kind: 'stop', status, message: `grok.com refused the read (HTTP ${status}): sign in to grok.com in this tab` };
+    if (status === 401 || status === 403) return { kind: 'wait', status, message: `waiting for sign-in: sign in to grok.com in this tab (HTTP ${status})` };
     return { kind: 'retry', message: `grok.com limits not available (HTTP ${status})` };
   }
   const windows = [];
