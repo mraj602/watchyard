@@ -297,8 +297,9 @@ job's `quota_pct` (the points the 5h bucket moved around the job: an estimate, o
 it too), with its model's quota group. The offer uses it as a projection: the median `quota_pct`
 of the account's agy jobs of the last 7 days, per group, is what one more job is expected to
 use. A capped account (protected, or an explicit `cap_5h`) is **not offered** when
-`used + median job > cap` in every group, and each entry shows "cap Gemini Models 5h: 60% (55%
-used, 65% after one more job) (over)". The weekly window has no projection, only the cap.
+`used + median job > cap` in every group, and `wy account next --explain` shows "cap Gemini Models 5h: 60% (55%
+used, 65% after one more job) (over)" (the plain output shows only the mode in the header and
+"not usable now: <reason>"). The weekly window has no projection, only the cap.
 A `--resume` job runs on the same account (the session lives in its folder) and is a job like
 any other for this purpose; nothing is moved mid-job.
 

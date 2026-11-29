@@ -275,7 +275,7 @@ func WriteAlternatives(w io.Writer, alts []Alternative, now time.Time, claudeFul
 	}
 	fmt.Fprintln(w, "  "+OfferGuidance)
 	for _, a := range alts {
-		writeAlternative(w, a, now)
+		writeAlternative(w, a, now, definitions)
 	}
 	if definitions {
 		var rs []Ranked
@@ -288,7 +288,9 @@ func WriteAlternatives(w io.Writer, alts []Alternative, now time.Time, claudeFul
 	}
 }
 
-func writeAlternative(w io.Writer, a Alternative, now time.Time) {
+// writeAlternative prints one account. The mode and cap detail lines (draining, protected,
+// caps) are --explain only; the header's kind text and "not usable now" are always shown.
+func writeAlternative(w io.Writer, a Alternative, now time.Time, explain bool) {
 	state := "signed in"
 	if !a.Usable {
 		state += ", not usable now: " + a.NotUsable
@@ -297,13 +299,16 @@ func writeAlternative(w io.Writer, a Alternative, now time.Time) {
 	if a.off {
 		return
 	}
-	if a.DrainUntil != nil && a.DrainUntil.After(now) {
+	if explain && a.DrainUntil != nil && a.DrainUntil.After(now) {
 		fmt.Fprintf(w, "    draining until %s: preferred while it has room\n", when(*a.DrainUntil, now))
 	}
-	if a.protected {
+	if explain && a.protected {
 		fmt.Fprintln(w, "    protected: picked only when named (--account) or when no other "+a.Provider+" account fits")
 	}
 	for _, c := range a.Caps {
+		if !explain {
+			break
+		}
 		name := c.Span
 		if c.Group != "" {
 			name = c.Group + " " + c.Span
@@ -318,7 +323,7 @@ func writeAlternative(w io.Writer, a Alternative, now time.Time) {
 		}
 		fmt.Fprintln(w, s)
 	}
-	if a.CapNote != "" {
+	if explain && a.CapNote != "" {
 		fmt.Fprintf(w, "    caps: %s\n", a.CapNote)
 	}
 	if a.LimitNote != "" {
@@ -362,11 +367,11 @@ func writeAlternative(w io.Writer, a Alternative, now time.Time) {
 
 // WriteProviderOffer prints what `wy account next --provider grok|agy` shows: that
 // provider's entries only, and that it is never picked for you.
-func WriteProviderOffer(w io.Writer, provider string, alts []Alternative, now time.Time) {
+func WriteProviderOffer(w io.Writer, provider string, alts []Alternative, now time.Time, explain bool) {
 	if len(alts) == 0 {
 		fmt.Fprintf(w, "No signed-in %s account on this machine (wy providers shows the accounts).\n", provider)
 		return
 	}
-	WriteAlternatives(w, alts, now, nil, false, false)
+	WriteAlternatives(w, alts, now, nil, false, explain)
 	fmt.Fprintf(w, "%s is never picked for you: name it. `wy account next --provider %s --exec --task-kind <kind> [--model <id>] -- <prompt>` runs the job only when next.may_launch is true.\n", provider, provider)
 }

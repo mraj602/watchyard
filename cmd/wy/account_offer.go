@@ -116,7 +116,7 @@ func nextAlternatives(cfg config.Config, dirs paths.Dirs, s picker.Settings, kin
 
 // nextProviderOffer is `wy account next --provider grok|agy` without --exec: that provider's
 // entries, no Claude table, no lease.
-func nextProviderOffer(e nextEnv, cfg config.Config, s picker.Settings, prov, kind string, asJSON bool) error {
+func nextProviderOffer(e nextEnv, cfg config.Config, s picker.Settings, prov, kind string, asJSON, explain bool) error {
 	alts := nextAlternatives(cfg, e.dirs, s, kind, prov, e.now())
 	if asJSON {
 		b, err := json.MarshalIndent(struct {
@@ -130,7 +130,7 @@ func nextProviderOffer(e nextEnv, cfg config.Config, s picker.Settings, prov, ki
 		_, err = e.stdout.Write(append(b, '\n'))
 		return err
 	}
-	picker.WriteProviderOffer(e.stdout, prov, alts, e.now())
+	picker.WriteProviderOffer(e.stdout, prov, alts, e.now(), explain)
 	return nil
 }
 

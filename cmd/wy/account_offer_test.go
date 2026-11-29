@@ -185,8 +185,21 @@ func TestAccountNextProviderModes(t *testing.T) {
 	f.set("next.may_launch", "true")
 	f.set("next.accounts.agy-1.mode", "protected")
 	r := f.run("--no-reserve", "--provider", "agy", "--task-kind", "bounded-fix")
-	if r.code != 0 || !strings.Contains(r.out, "protected: picked only when named") || !strings.Contains(r.out, "5h: 60%") {
-		t.Fatalf("protected text: %d %q", r.code, r.out)
+	// plain: the header says "protected" and nothing else about the mode or caps
+	if r.code != 0 || !strings.Contains(r.out, "protected (set on this machine)") {
+		t.Fatalf("protected header: %d %q", r.code, r.out)
+	}
+	for _, no := range []string{"picked only when named", "cap Gemini", "cap Claude", "caps:", "preferred while it has room"} {
+		if strings.Contains(r.out, no) {
+			t.Errorf("plain output has %q:\n%s", no, r.out)
+		}
+	}
+	if !strings.Contains(r.out, "limit Gemini Models 5h: 90% left") {
+		t.Errorf("plain output lost the limit lines:\n%s", r.out)
+	}
+	r = f.run("--no-reserve", "--provider", "agy", "--task-kind", "bounded-fix", "--explain")
+	if r.code != 0 || !strings.Contains(r.out, "protected: picked only when named") || !strings.Contains(r.out, "cap Gemini Models 5h: 60% (10% used)") {
+		t.Fatalf("explain text: %d %q", r.code, r.out)
 	}
 	old := nextLaunchers["agy"]
 	t.Cleanup(func() { nextLaunchers["agy"] = old })
