@@ -245,6 +245,48 @@ func (h HubClient) FetchUsage(ctx context.Context, now time.Time) (HubData, erro
 	return d, nil
 }
 
+// ProviderSeat is a grok or agy seat's picker settings on the hub: the owner's mode (the
+// board's Mode control) and drain. It is all the CLI reads of a provider seat.
+type ProviderSeat struct {
+	ID, Account, Provider string
+	Label                 string
+	Mode                  string
+	DrainUntil            *time.Time
+}
+
+// FetchProviderSeats reads GET /v1/usage?provider=grok,agy for the seats' modes and drains.
+func (h HubClient) FetchProviderSeats(ctx context.Context, now time.Time) ([]ProviderSeat, error) {
+	var doc struct {
+		Seats []struct {
+			ID         string     `json:"id"`
+			Account    string     `json:"account"`
+			Provider   string     `json:"provider"`
+			Label      *string    `json:"label"`
+			Mode       *string    `json:"mode"`
+			DrainUntil *time.Time `json:"drain_until"`
+		} `json:"seats"`
+	}
+	q := url.Values{"since": {now.Add(-time.Minute).UTC().Format(time.RFC3339)}, "provider": {"grok,agy"}}
+	if err := h.get(ctx, "/v1/usage?"+q.Encode(), &doc); err != nil {
+		return nil, err
+	}
+	var out []ProviderSeat
+	for _, x := range doc.Seats {
+		if x.Provider != "grok" && x.Provider != "agy" {
+			continue
+		}
+		ps := ProviderSeat{ID: x.ID, Account: x.Account, Provider: x.Provider, DrainUntil: x.DrainUntil}
+		if x.Label != nil {
+			ps.Label = *x.Label
+		}
+		if x.Mode != nil {
+			ps.Mode = *x.Mode
+		}
+		out = append(out, ps)
+	}
+	return out, nil
+}
+
 func (h HubClient) get(ctx context.Context, path string, into any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(h.URL, "/")+path, nil)
 	if err != nil {

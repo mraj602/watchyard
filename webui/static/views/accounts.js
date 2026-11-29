@@ -321,7 +321,7 @@ function accountDetail(seat, colour, now, live, name, detailId) {
     models.length ? h('section', { class: 'acct-sec', 'data-key': `models-${seat.id}` }, h('h3', {}, 'Models'),
       h('ul', { class: 'acct-models small' }, models.map((m) => h('li', {}, h('span', { class: 'mono' }, m.id || ''), m.name && m.name !== m.id ? ` · ${m.name}` : '',
         m.quota_group ? h('span', { class: 'muted' }, ` · ${m.quota_group}`) : null)))) : null,
-    pid === 'claude' ? modeSection(seat) : null,
+    modeSection(seat),
     h('section', { class: 'acct-sec' }, h('h3', {}, 'Details'),
       h('dl', { class: 'kv' }, rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
       extra ? h('details', { class: 'extra', open: true }, h('summary', {}, 'Extra usage'), extra) : null,

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -175,5 +176,34 @@ func TestAccountNextProviderOffer(t *testing.T) {
 	}
 	if len(f.leaseFiles()) != 0 {
 		t.Errorf("--provider agy reserved a lease")
+	}
+}
+
+func TestAccountNextProviderModes(t *testing.T) {
+	f := offerFixture(t)
+	offerStub(t, 10)
+	f.set("next.may_launch", "true")
+	f.set("next.accounts.agy-1.mode", "protected")
+	r := f.run("--no-reserve", "--provider", "agy", "--task-kind", "bounded-fix")
+	if r.code != 0 || !strings.Contains(r.out, "protected: picked only when named") || !strings.Contains(r.out, "5h: 60%") {
+		t.Fatalf("protected text: %d %q", r.code, r.out)
+	}
+	old := nextLaunchers["agy"]
+	t.Cleanup(func() { nextLaunchers["agy"] = old })
+	var got []string
+	nextLaunchers["agy"] = func(args []string, _, _ io.Writer) error { got = args; return nil }
+	r = f.run("--no-reserve", "--provider", "agy", "--task-kind", "bounded-fix", "--exec", "--", "go")
+	if r.code != 0 || strings.Join(got, " ") != "--account agy-1 --task-kind bounded-fix go" {
+		t.Fatalf("only protected account still launches: %d %q %v", r.code, r.errOut, got)
+	}
+	f.set("next.accounts.agy-1.mode", "off")
+	got = nil
+	r = f.run("--no-reserve", "--provider", "agy", "--task-kind", "bounded-fix", "--exec", "--", "go")
+	if r.code != 2 || got != nil {
+		t.Fatalf("off account must not launch: %d %v %q", r.code, got, r.errOut)
+	}
+	r = f.run("--no-reserve", "--provider", "agy", "--task-kind", "bounded-fix", "--json")
+	if !strings.Contains(r.out, `"mode": "off"`) {
+		t.Errorf("json: %q", r.out)
 	}
 }
