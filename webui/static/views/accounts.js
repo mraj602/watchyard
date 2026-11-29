@@ -4,10 +4,11 @@
 
 import { h } from '../components/dom.js';
 import { seatIndex, seatName, namesCollide } from '../components/seat.js';
-import { windowRow, windowLabel, sortWindows } from '../components/windows.js';
+import { windowRow, sortWindows } from '../components/windows.js';
 import { kvList, usageMoney, noUsage, dot } from '../components/cards.js';
-import { mostRoom, tighter, tighterAny, attention, signedOutOn } from '../components/accounts-fmt.js';
-import { providerTabs, seatsOf, providerOf, providerName, tabFromHash, tabHash, openLink } from '../components/providers-fmt.js';
+import { mostRoom, tighter, attention, signedOutOn } from '../components/accounts-fmt.js';
+import { providerTabs, seatsOf, providerOf, providerName, tabFromHash, tabHash, openLink, hasModes } from '../components/providers-fmt.js';
+import { anyBar, estimateWords } from '../components/reading.js';
 import { liveCounts } from '../components/state.js';
 import { agoLabel, pct, clock, httpsUrl } from '../format.js';
 import { isOwner, ensureSessions, reorderSeats } from '../store.js';
@@ -238,20 +239,6 @@ function issueText(i, now) {
   }
   if (i.kind === 'signed_out') return `Signed out on ${i.machines.join(', ')}`;
   return i.text;
-}
-
-// The bar of a Grok or agy seat: its most used window, labelled by provider.
-function anyBar(seat, now) {
-  const b = tighterAny(seat, now);
-  if (!b) return null;
-  const resets = b.phase === 'idle' ? null : b.w.resets_at || null;
-  return { key: b.w.key, label: windowLabel(b.w), used: b.used, phase: b.phase, resets_at: resets };
-}
-
-// A seat with only estimate windows has no bar: say what Watchyard's own runs cost.
-function estimateWords(seat) {
-  const w = (seat.windows || []).find((x) => x.estimate === true && x.spend_usd != null);
-  return w ? `${windowLabel(w)}: $${Number(w.spend_usd).toFixed(2)}` : '';
 }
 
 function accountRow(seat, colour, now, highlight, live, canMove) {

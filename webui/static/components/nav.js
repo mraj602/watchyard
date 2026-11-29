@@ -5,7 +5,8 @@ import { dot } from './cards.js';
 import { seatIndex, seatName } from './seat.js';
 import { pct, clock } from '../format.js';
 import { TAB_OF } from '../route.js';
-import { providerOf, providerName } from './providers-fmt.js';
+import { providerOf, providerName, providerShort } from './providers-fmt.js';
+import { seatReading } from './reading.js';
 import { liveState, inApp } from '../store.js';
 
 const LIVE_TEXT = {
@@ -95,12 +96,14 @@ export function renderNav(navEl, { page, store, onLogout }) {
     o && o.seats.length ? h('div', { class: 'nav-accounts' },
       h('div', { class: 'nav-heading' }, 'Accounts'),
       h('ul', {}, o.seats.filter((s) => !s.hidden).map((s) => {
-        const five = (s.windows || []).find((w) => w.key === 'five_hour');
-        const used = five ? five.used_pct : null;
-        return h('li', {}, h('a', { href: `#/accounts?seat=${encodeURIComponent(s.id)}`, 'data-key': `nav-seat-${s.id}`, title: seatName(s) },
+        const r = seatReading(s, Date.now());
+        const used = r && r.kind === 'pct' ? r.used : null;
+        const tip = r ? (r.kind === 'pct' ? `${r.label} ${pct(r.used)}` : `${r.label}: ${r.amount}`) : '';
+        return h('li', {}, h('a', { href: `#/accounts?seat=${encodeURIComponent(s.id)}`, 'data-key': `nav-seat-${s.id}`, title: tip ? `${seatName(s)} · ${tip}` : seatName(s) },
           dot(idx.get(s.id).colour), h('span', { class: 'grow nav-seat-name' }, seatName(s)),
-          providerOf(s) === 'claude' ? null : h('span', { class: 'prov-badge', 'data-key': `nav-badge-${s.id}` }, providerName(providerOf(s))),
-          h('span', { class: `mono small${used >= 90 ? ' hot' : ' muted'}` }, used == null ? '' : pct(used))));
+          providerOf(s) === 'claude' ? null : h('span', { class: 'prov-badge', 'data-key': `nav-badge-${s.id}`, title: providerName(providerOf(s)) }, providerShort(providerOf(s))),
+          h('span', { class: `mono small${used != null && used >= 90 ? ' hot' : ' muted'}`, 'data-key': `nav-fig-${s.id}` },
+            used != null ? pct(used) : r ? r.amount : '')));
       }))) : null,
     h('div', { class: 'nav-foot' },
       liveBadge(store),

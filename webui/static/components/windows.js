@@ -3,7 +3,7 @@
 import { h } from './dom.js';
 import { clock, until, pct, humanKey } from '../format.js';
 import { windowPhase } from './accounts-fmt.js';
-import { providerWindowLabel } from './providers-fmt.js';
+import { providerWindowLabel, estimateLabel } from './providers-fmt.js';
 
 export { windowPhase };
 
@@ -95,7 +95,7 @@ export function resetWords(w, now = Date.now(), long = false) {
 // One meter row. `full` adds the reset countdown and pace line (Accounts page).
 // An estimate window has no plan limit: its spend and tokens, with an empty hatched bar.
 function estimateRow(w, { seatName, full }) {
-  const label = windowLabel(w);
+  const label = estimateLabel(w);
   const spend = w.spend_usd != null ? `$${Number(w.spend_usd).toFixed(2)}` : 'no data';
   const tokens = w.tokens ? ` · ${Number(w.tokens).toLocaleString('en-US')} tokens` : '';
   return h('div', { class: 'win win-est', 'data-key': `win-${w.key}` },

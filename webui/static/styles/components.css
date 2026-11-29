@@ -418,6 +418,7 @@ mark { background: var(--warn-bg); color: inherit; border-radius: 2px; box-shado
 /* Long account and machine names never widen the sidebar, a select or a table column. */
 @media (min-width: 821px) { .nav { min-width: 0; max-width: 232px; } }
 .nav-accounts a { min-width: 0; }
+.nav-accounts .prov-badge { margin-left: 0; flex: none; }
 .filters select { max-width: 14em; text-overflow: ellipsis; }
 .machine-chip { display: inline-block; max-width: 16em; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 

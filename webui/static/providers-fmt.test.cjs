@@ -15,14 +15,16 @@ const plain = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 const {
   PROVIDERS, providerOf, providerName, providerTabs, seatsOf, tabFromHash, tabHash,
   openLink, sessionProviderOf, sessionOpenLink, providerWindowLabel, fitRows, fitKinds,
+  PROVIDER_MODES, hasModes, providerShort, estimateLabel,
 } = raw;
 
 const seat = (id, provider, extra) => ({ id, provider, ...extra });
 
 test('exports are the provider helpers', () => {
   assert.deepEqual(names, [
-    'PROVIDERS', 'providerOf', 'providerName', 'providerTabs', 'seatsOf', 'tabFromHash', 'tabHash',
-    'openLink', 'sessionProviderOf', 'sessionOpenLink', 'providerWindowLabel', 'fitRows', 'fitKinds',
+    'PROVIDERS', 'PROVIDER_MODES', 'hasModes', 'providerShort', 'providerOf', 'providerName', 'providerTabs', 'seatsOf',
+    'tabFromHash', 'tabHash', 'openLink', 'sessionProviderOf', 'sessionOpenLink', 'providerWindowLabel', 'estimateLabel',
+    'fitRows', 'fitKinds',
   ]);
 });
 
@@ -116,12 +118,12 @@ test('openLink keeps an https open_url and drops http and javascript', () => {
   assert.equal(openLink({ provider: 'agy', open_url: 'javascript:alert(1)' }), 'https://antigravity.google.com');
   assert.equal(openLink({ provider: 'grok' }), 'https://grok.com');
   assert.equal(openLink({ provider: 'agy', open_url: '' }), 'https://antigravity.google.com');
-  assert.equal(openLink({ provider: 'claude' }), null);
-  assert.equal(openLink({ provider: 'claude', open_url: 'http://claude.ai' }), null);
-  assert.equal(openLink({ provider: 'claude', open_url: 'javascript:alert(1)' }), null);
+  assert.equal(openLink({ provider: 'claude' }), 'https://claude.ai');
+  assert.equal(openLink({ provider: 'claude', open_url: 'http://claude.ai' }), 'https://claude.ai');
+  assert.equal(openLink({ provider: 'claude', open_url: 'javascript:alert(1)' }), 'https://claude.ai');
   assert.equal(openLink({ provider: 'zeta' }), null);
   assert.equal(openLink({ provider: 'zeta', open_url: 'http://example.com' }), null);
-  assert.equal(openLink({}), null);
+  assert.equal(openLink({}), 'https://claude.ai');
 });
 
 test('sessionOpenLink is https for claude and agy, and null for grok', () => {
@@ -228,4 +230,28 @@ test('sessionProviderOf: own provider, else the seat\'s, else claude', () => {
   assert.equal(sessionProviderOf({ seat: 's1' }, idx), 'grok');
   assert.equal(sessionProviderOf({ seat: 'zz' }, idx), 'claude');
   assert.equal(sessionProviderOf(null, idx), 'claude');
+});
+
+test('Claude seats get a plain claude.ai link; agy falls back to its site when open_url is missing or not https', () => {
+  assert.equal(openLink(seat('claude-1', 'claude')), 'https://claude.ai');
+  assert.equal(openLink(seat('agy-1', 'agy', { open_url: null })), 'https://antigravity.google.com');
+  assert.equal(openLink(seat('agy-1', 'agy', { open_url: 'https://antigravity.google.com/r/inst' })), 'https://antigravity.google.com/r/inst');
+});
+
+test('hasModes is the one switch for the picker-mode section: claude only until PROVIDER_MODES is on', () => {
+  assert.equal(PROVIDER_MODES, false);
+  assert.equal(hasModes(seat('claude-1', 'claude')), true);
+  assert.equal(hasModes({ id: 'old' }), true);
+  assert.equal(hasModes(seat('grok-1', 'grok')), false);
+  assert.equal(hasModes(seat('agy-1', 'agy')), false);
+});
+
+test('providerShort keeps the sidebar badge short; estimateLabel names the estimate', () => {
+  assert.equal(providerShort('agy'), 'agy');
+  assert.equal(providerShort('grok'), 'Grok');
+  assert.equal(providerShort('zeta'), 'zeta');
+  assert.equal(estimateLabel({ key: 'grok.local.5h', estimate: true }), 'Watchyard estimate · 5h');
+  assert.equal(estimateLabel({ key: 'grok.local.7d', estimate: true }), 'Watchyard estimate · 7d');
+  assert.equal(estimateLabel({ key: 'x', estimate: true, span: '30d' }), 'Watchyard estimate · 30d');
+  assert.equal(estimateLabel({ key: 'x', estimate: true }), 'Watchyard estimate');
 });
