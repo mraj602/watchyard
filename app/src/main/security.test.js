@@ -423,6 +423,24 @@ test('provider tab: grok.com and x.ai navigate in the tab, claude.ai is not allo
   assert.deepEqual(fake.callsOf('shell.openExternal').map((c) => c[0]), ['https://claude.ai/new'], 'only the https one went to the system browser');
 });
 
+test('provider tab: Google and X sign-in hops load in the tab but get no permissions', async () => {
+  const { sec, e } = setup();
+  const wc = view(e, 'provider', sec, TAB);
+  for (const u of ['https://accounts.google.com/o/oauth2/v2/auth', 'https://x.com/i/oauth2/authorize', 'https://api.x.com/oauth/authorize']) {
+    assert.equal(wc._cancellable('will-navigate', u), false, u);
+  }
+  for (const u of ['http://accounts.google.com/', 'https://x.com.evil.test/', 'https://mail.google.com/']) {
+    assert.equal(wc._cancellable('will-navigate', u), true, u);
+  }
+  await tick();
+  const ps = e.session.fromPartition('persist:tab-prov');
+  sec.guardSession(ps, 'provider');
+  assert.equal(await ps.requestPermission('clipboard-sanitized-write', { requestingUrl: 'https://grok.com/chat' }), true, 'grok.com keeps its permissions');
+  for (const u of ['https://accounts.google.com/x', 'https://x.com/i/oauth2/authorize', 'https://api.x.com/x']) {
+    assert.equal(await ps.requestPermission('clipboard-sanitized-write', { requestingUrl: u }), false, `${u} gets none`);
+  }
+});
+
 test('provider tab: the claude tab policy is untouched, and the provider sandbox preferences match the baseline', () => {
   const { sec, e } = setup();
   const p = sec.webPreferences('provider', TAB);

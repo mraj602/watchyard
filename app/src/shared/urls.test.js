@@ -140,4 +140,14 @@ test('grok tabs: links load in the tab, open outside, or are dropped; frames sta
   assert.equal(urls.providerFrameAllowed('about:blank'), true);
   assert.equal(urls.providerFrameAllowed('https://evil.test/'), false);
   assert.equal(urls.providerFrameAllowed('http://grok.com/'), false);
+  for (const u of ['https://accounts.google.com/o/oauth2/v2/auth?x=1', 'https://x.com/i/oauth2/authorize', 'https://api.x.com/2/oauth2/token']) {
+    assert.equal(urls.providerLinkAction(u), 'tab', u);
+    assert.equal(urls.providerFrameAllowed(u), true, u);
+    assert.ok(urls.isGrokSignInHop(u), u);
+    assert.equal(urls.isGrokUrl(u), false, `${u} is not a grok page (permissions)`);
+    assert.equal(urls.isGrokReadable(u), false, `${u} is not readable`);
+  }
+  for (const u of ['http://accounts.google.com/', 'https://google.com/', 'https://x.com.evil.test/', 'https://evil-x.com/', 'https://u:p@x.com/', 'https://mail.google.com/']) {
+    assert.notEqual(urls.providerLinkAction(u), 'tab', u);
+  }
 });

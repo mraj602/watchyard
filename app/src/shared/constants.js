@@ -117,8 +117,14 @@ export const TAB_KINDS = Object.freeze(['claude', 'grok', 'agy']);
 /** The Grok web app and the hosts of its sign-in (x.ai, accounts.x.ai), main-frame navigation only. */
 export const GROK_ORIGIN = 'https://grok.com';
 export const GROK_HOSTS = Object.freeze(['grok.com', 'x.ai']); // and subdomains
-/** Subframes of a Grok tab: its own hosts and Cloudflare's challenge frame, nothing else. */
-export const PROVIDER_FRAME_HOSTS = Object.freeze([...GROK_HOSTS, 'challenges.cloudflare.com']);
+/**
+ * Sign-in hops a Grok tab may load itself or frame, beyond GROK_HOSTS: Google's account pages
+ * ("Sign in with Google") and X's OAuth pages ("Sign in with X"). Navigation and frames only:
+ * permissions and usage reading stay on grok.com / x.ai (isGrokUrl, isGrokReadable).
+ */
+export const GROK_SIGN_IN_HOSTS = Object.freeze(['accounts.google.com', 'x.com', 'api.x.com']);
+/** Subframes of a Grok tab: its own hosts, its sign-in hops and Cloudflare's challenge frame, nothing else. */
+export const PROVIDER_FRAME_HOSTS = Object.freeze([...GROK_HOSTS, ...GROK_SIGN_IN_HOSTS, 'challenges.cloudflare.com']);
 /** Where the Antigravity panel's link goes (the browser; Antigravity has no web quota page). */
 export const AGY_OPEN_URL = 'https://antigravity.google.com';
 /** Subframe URLs that load nothing from the network and are always allowed (C2). */

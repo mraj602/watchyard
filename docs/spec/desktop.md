@@ -68,7 +68,7 @@ both enforce it.
   | --- | --- | --- |
   | Shell (`app://shell/`) | nothing (any navigation is prevented) | denied |
   | Account tab | `https://claude.ai`, `https://*.claude.ai`, sign-in hops (`anthropic.com`, `claude.com`, `challenges.cloudflare.com` and their subdomains), `https:` only | Allowed hosts load in the same tab. `https:` and `mailto:` go to `shell.openExternal`. Anything else is dropped. |
-  | Provider tab (Grok) | `https://grok.com`, `https://x.ai` and their subdomains (the x.ai sign-in), `https:` only | Allowed hosts load in the same tab. Other `https:` and `mailto:` links go to `shell.openExternal`. Anything else is dropped. |
+  | Provider tab (Grok) | `https://grok.com`, `https://x.ai` and their subdomains (the x.ai sign-in), plus the sign-in hops `accounts.google.com`, `x.com` and `api.x.com` ("Sign in with Google" / "with X"), `https:` only | Allowed hosts load in the same tab. The sign-in hops get no permissions and no usage reading (grok.com / x.ai only). Other `https:` and `mailto:` links go to `shell.openExternal`. Anything else is dropped. |
   | Hub view | The hub origin only (scheme + host + port from `wy desktop info`) | `https://claude.ai/code/session_…` opens in the account tab of the session's account (see C7), else in a new tab for that account; with no known seat, the first signed-in tab, else the system browser. Other `https:` links go to the system browser. |
 
 - Subframes (`will-frame-navigate` with `isMainFrame` false, and `will-redirect` of a subframe):

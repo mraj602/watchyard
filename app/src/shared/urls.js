@@ -13,6 +13,7 @@ import {
   SHELL_ORIGIN,
   TAB_FRAME_HOSTS,
   GROK_HOSTS,
+  GROK_SIGN_IN_HOSTS,
   PROVIDER_FRAME_HOSTS,
   INERT_FRAME_URLS,
 } from './constants.js';
@@ -269,9 +270,14 @@ export function isGrokReadable(url) {
   return httpsHostIn(url, ['grok.com']);
 }
 
+/** True for a sign-in hop a Grok tab keeps inside itself (accounts.google.com, x.com, api.x.com; https only). */
+export function isGrokSignInHop(url) {
+  return httpsHostIn(url, GROK_SIGN_IN_HOSTS);
+}
+
 /** What a Grok tab does with a link (as tabLinkAction): load it in the tab, the system browser, or drop it. */
 export function providerLinkAction(url) {
-  if (isGrokUrl(url)) return 'tab';
+  if (isGrokUrl(url) || isGrokSignInHop(url)) return 'tab';
   if (isExternalAllowed(url)) return 'external';
   return 'deny';
 }
