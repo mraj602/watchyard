@@ -14,7 +14,7 @@ import { AGY_OPEN_URL, CLAUDE_ORIGIN, CLAUDE_SESSION_LINK_PATTERN, GROK_ORIGIN, 
 import { isGrokReadable, isGrokUrl } from '../../shared/urls.js';
 import { isClaudeUrl, isReadableUrl } from '../../shared/usage.js';
 import { createCookieFlusher } from './cookies.js';
-import { partitionFolder, partitionOf, userAgentFor } from './partition.js';
+import { clientHintsFor, partitionFolder, partitionOf, userAgentFor } from './partition.js';
 
 /** How long a new provider tab waits for `wy providers` before it falls back to a `<kind>-N` name. */
 const PROVIDER_LOOKUP_MS = 3000;
@@ -60,6 +60,7 @@ export function create(deps) {
   const platform = deps.platform ?? process.platform;
   const chrome = deps.chromeVersion ?? process.versions.chrome ?? '130.0.0.0';
   const ua = userAgentFor({ platform, chrome });
+  const hints = clientHintsFor({ platform, chrome });
   const homeUrl = `${claudeOrigin}/new`;
 
   /** @type {Map<string, {view: object, ses: object, loaded: boolean, cfRetries: number, cfTimer: any, loadTimer: any, urlTimer: any, pendingUrl: string|null}>} */
@@ -109,6 +110,12 @@ export function create(deps) {
     const kind = kindOf(t);
     const secKind = kind === 'claude' ? 'tab' : VIEW_PROVIDER;
     ses.setUserAgent(ua);
+    // Provider tabs: send the client hints Electron leaves out, so they match the UA and navigator.userAgentData.
+    if (kind !== 'claude') {
+      ses.webRequest?.onBeforeSendHeaders({ urls: ['https://*/*'] }, (details, cb) => {
+        cb({ requestHeaders: { ...details.requestHeaders, ...hints } });
+      });
+    }
     security.guardSession(ses, secKind);
     const view = new electron.WebContentsView({
       // The partition names the same session as `ses` (session.fromPartition is idempotent).

@@ -454,3 +454,14 @@ test('provider tab: the claude tab policy is untouched, and the provider sandbox
   const wc = view(e, 'tab', sec, TAB);
   assert.equal(wc._cancellable('will-navigate', 'https://grok.com/chat'), true, 'a claude tab does not load grok.com');
 });
+
+test('provider tab: the Cloudflare Turnstile challenge frame and its sub-frames are allowed, other hosts are not', () => {
+  const { sec, e } = setup();
+  const wc = view(e, 'provider', sec, TAB);
+  for (const u of ['https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/if/ov2/av0/rcv/0x4AAA/auto/fbE/normal/auto/', 'https://challenges.cloudflare.com/turnstile/v0/api.js', 'about:blank']) {
+    assert.equal(frameNav(wc, u), false, u);
+  }
+  for (const u of ['http://challenges.cloudflare.com/', 'https://challenges.cloudflare.com.evil.test/', 'https://evil.test/']) {
+    assert.equal(frameNav(wc, u), true, u);
+  }
+});

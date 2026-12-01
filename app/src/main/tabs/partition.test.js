@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { partitionFolder, partitionOf, userAgentFor } from './partition.js';
+import { brandsFor, clientHintsFor, partitionFolder, partitionOf, userAgentFor } from './partition.js';
 import { createCookieFlusher, FLUSH_INTERVAL_MS } from './cookies.js';
 
 test('partitionOf: persist:tab-<id>, for both id shapes, nothing else', () => {
@@ -22,6 +22,32 @@ test('userAgentFor: Chrome with the real platform, never the Electron token', ()
   assert.match(ua('win32'), /Windows NT 10\.0; Win64; x64/);
   assert.match(ua('freebsd'), /X11; Linux/);
   for (const p of ['linux', 'darwin', 'win32']) assert.doesNotMatch(ua(p), /Electron/);
+});
+
+test('user agent major equals the Chromium major and carries no Electron or app token', () => {
+  for (const chrome of ['152.0.7977.167', '130.0.6723.0', '99.0.1']) {
+    const major = chrome.split('.')[0];
+    for (const platform of ['linux', 'darwin', 'win32']) {
+      const ua = userAgentFor({ platform, chrome });
+      assert.equal(/Chrome\/(\d+)\./.exec(ua)[1], major);
+      assert.doesNotMatch(ua, /Electron|Watchyard/i);
+      // the hints' Chromium brand names the same major
+      assert.equal(brandsFor(chrome).find((b) => b.brand === 'Chromium').version, major);
+    }
+  }
+});
+
+test('client hints agree with the UA and with what Chromium 152 reports in navigator.userAgentData', () => {
+  // Captured from Electron 44.9.2 (Chromium 152.0.7977.167) on Linux: navigator.userAgentData.brands.
+  assert.deepEqual(brandsFor('152.0.7977.167'), [{ brand: 'Not?A_Brand', version: '24' }, { brand: 'Chromium', version: '152' }]);
+  assert.deepEqual(clientHintsFor({ platform: 'linux', chrome: '152.0.7977.167' }), {
+    'Sec-CH-UA': '"Not?A_Brand";v="24", "Chromium";v="152"',
+    'Sec-CH-UA-Mobile': '?0',
+    'Sec-CH-UA-Platform': '"Linux"',
+  });
+  assert.equal(clientHintsFor({ platform: 'darwin', chrome: '152.0.1' })['Sec-CH-UA-Platform'], '"macOS"');
+  assert.equal(clientHintsFor({ platform: 'win32', chrome: '152.0.1' })['Sec-CH-UA-Platform'], '"Windows"');
+  assert.doesNotMatch(JSON.stringify(clientHintsFor({ platform: 'linux', chrome: '152.0.1' })), /Electron/);
 });
 
 test('cookie flusher: every 30 s, stop, errors are contained', async () => {

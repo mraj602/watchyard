@@ -379,6 +379,14 @@ tab instead of adding a duplicate; Antigravity likewise has one panel. `wy provi
 CLIs and can be slow, so the lookup waits at most 3 s; on timeout the tab is named `<kind>-N`
 with account key `default`.
 
+**Client hints.** A provider tab's session sends the Chrome user agent of C1 (major version equal
+to Chromium's, real platform, no `Electron` token) and, on every https request, the low-entropy
+client hints Electron itself omits: `Sec-CH-UA` (the same brand list `navigator.userAgentData`
+reports: a greased brand and `Chromium`, at the same major), `Sec-CH-UA-Mobile: ?0` and
+`Sec-CH-UA-Platform` for the real OS. User agent, headers and `userAgentData` therefore agree;
+a bot check (Cloudflare Turnstile on grok.com) fails a page whose headers contradict its
+scripts. Claude tabs are unchanged. `challenges.cloudflare.com` frames are allowed in a provider tab.
+
 - **Grok tab.** A normal tab view in its own `persist:tab-<id>` partition, loading
   `https://grok.com/`, under the *provider* security kind (C2): grok.com and x.ai only, a
   narrower permission list (clipboard, fullscreen), no `notifications` or `media`. The

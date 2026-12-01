@@ -387,6 +387,21 @@ test('handlers are registered once for exactly the tab:* channels', async () => 
   assert.deepEqual([...r.ipc.handlers.keys()].sort(), ['tab:add', 'tab:adopt', 'tab:external', 'tab:home', 'tab:logout', 'tab:reload', 'tab:remove', 'tab:reorder', 'tab:update']);
 });
 
+test('provider tabs add the Sec-CH-UA client hints Electron omits; Claude tabs are unchanged', async () => {
+  const r = rig({ tabs: [tabRecord(A)], providerAccounts: async () => [{ provider: 'grok', key: 'grok-1', label: 'grok-1' }] });
+  await r.api.start();
+  const { id } = await r.ipc.call('tab:add', { kind: 'grok' });
+  const grok = r.f.electron.session._all.get(`persist:tab-${id}`);
+  const hdr = await grok.sendHeaders({ 'User-Agent': grok.userAgent, Accept: '*/*' });
+  assert.equal(hdr['Sec-CH-UA'], '"Not?A_Brand";v="99", "Chromium";v="130"');
+  assert.equal(hdr['Sec-CH-UA-Mobile'], '?0');
+  assert.equal(hdr['Sec-CH-UA-Platform'], '"Linux"');
+  assert.equal(hdr.Accept, '*/*');
+  assert.doesNotMatch(grok.userAgent, /Electron/);
+  const claude = r.f.electron.session._all.get(`persist:tab-${A}`);
+  assert.deepEqual(await claude.sendHeaders({ Accept: '*/*' }), { Accept: '*/*' });
+});
+
 test('addTab kind grok: a provider tab on its own partition, named by the account label, loading grok.com', async () => {
   const r = rig({ providerAccounts: async () => [{ provider: 'grok', key: 'grok-1', label: 'grok-1' }, { provider: 'grok', key: 'grok-2', label: 'grok-2' }, { provider: 'agy', key: 'agy-1', label: 'agy-1' }] });
   await r.api.start();

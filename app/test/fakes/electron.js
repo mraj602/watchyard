@@ -113,6 +113,19 @@ export function fakeElectron(opts = {}) {
       const fn = this.handlers.permissionCheck;
       return fn ? fn(webContents, permission, origin, details) : false;
     }
+    /** webRequest.onBeforeSendHeaders(filter, listener); sendHeaders(headers) is the test helper that runs it. */
+    get webRequest() {
+      return (this._webRequest ??= {
+        onBeforeSendHeaders: (filter, listener) => {
+          record('session.webRequest.onBeforeSendHeaders', [this.partition, filter]);
+          this.handlers.beforeSendHeaders = listener;
+        },
+      });
+    }
+    sendHeaders(requestHeaders) {
+      const fn = this.handlers.beforeSendHeaders;
+      return fn ? new Promise((resolve) => fn({ requestHeaders: { ...requestHeaders } }, (r) => resolve(r.requestHeaders))) : Promise.resolve(requestHeaders);
+    }
     setUserAgent(ua) {
       record('session.setUserAgent', [this.partition, ua]);
       this.userAgent = ua;
