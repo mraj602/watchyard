@@ -380,7 +380,12 @@ CLIs and can be slow, so the lookup waits at most 3 s; on timeout the tab is nam
 with account key `default`.
 
 **Client hints.** A provider tab's session sends the Chrome user agent of C1 (major version equal
-to Chromium's, real platform, no `Electron` token) and, on every https request, the low-entropy
+to Chromium's, real platform) **with Electron's ` Electron/<version>` token kept**: Cloudflare
+Turnstile on grok.com answers "Verification failed" to a plain Chrome string from a browser that has no
+`window.chrome`, and passes the same session once the token is present (measured: bare Electron
+and the token form pass, the plain string fails). Requests to `accounts.google.com` alone carry the
+plain Chrome string in the `User-Agent` header, because Google refuses Electron. Claude tabs keep the
+plain Chrome string. On every https request the tab also sends, the low-entropy
 client hints Electron itself omits: `Sec-CH-UA` (the same brand list `navigator.userAgentData`
 reports: a greased brand and `Chromium`, at the same major), `Sec-CH-UA-Mobile: ?0` and
 `Sec-CH-UA-Platform` for the real OS. User agent, headers and `userAgentData` therefore agree;

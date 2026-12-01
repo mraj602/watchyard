@@ -24,7 +24,7 @@ function rig({ tabs = [], userData = '/ud', platform = 'linux', fsOverride, seat
   let n = 0;
   const api = create({
     electron: f.electron, security, window, store, bus, ipc, log: silentLog, claudeOrigin: 'https://claude.ai', fs, userData, seats: () => seats, providerAccounts,
-    timers: { setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout }, platform, chromeVersion: '130.0.6723.0',
+    timers: { setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout }, platform, chromeVersion: '130.0.6723.0', electronVersion: '33.1.0',
     random: () => Buffer.from(String(++n).padStart(16, '0'), 'hex').subarray(0, 8),
   });
   const events = [];
@@ -397,9 +397,24 @@ test('provider tabs add the Sec-CH-UA client hints Electron omits; Claude tabs a
   assert.equal(hdr['Sec-CH-UA-Mobile'], '?0');
   assert.equal(hdr['Sec-CH-UA-Platform'], '"Linux"');
   assert.equal(hdr.Accept, '*/*');
-  assert.doesNotMatch(grok.userAgent, /Electron/);
   const claude = r.f.electron.session._all.get(`persist:tab-${A}`);
   assert.deepEqual(await claude.sendHeaders({ Accept: '*/*' }), { Accept: '*/*' });
+});
+
+test('provider tabs keep the Electron token in the UA (Turnstile rejects plain Chrome); Google sign-in gets plain Chrome; Claude tabs never carry the token', async () => {
+  const r = rig({ tabs: [tabRecord(A)], providerAccounts: async () => [{ provider: 'grok', key: 'grok-1', label: 'grok-1' }] });
+  await r.api.start();
+  const { id } = await r.ipc.call('tab:add', { kind: 'grok' });
+  const grok = r.f.electron.session._all.get(`persist:tab-${id}`);
+  assert.match(grok.userAgent, / Electron\/\d/);
+  assert.match(grok.userAgent, /Chrome\/130\.0\.0\.0 Safari\/537\.36 Electron\//);
+  assert.equal(r.api.view(id).webContents.userAgent, grok.userAgent);
+  const google = await grok.sendHeaders({ 'User-Agent': grok.userAgent }, 'https://accounts.google.com/o/oauth2/auth');
+  assert.doesNotMatch(google['User-Agent'], /Electron/);
+  assert.match(google['User-Agent'], /Chrome\/130\.0\.0\.0 Safari\/537\.36$/);
+  const other = await grok.sendHeaders({ 'User-Agent': grok.userAgent }, 'https://grok.com/');
+  assert.equal(other['User-Agent'], grok.userAgent);
+  assert.doesNotMatch(r.f.electron.session._all.get(`persist:tab-${A}`).userAgent, /Electron/);
 });
 
 test('addTab kind grok: a provider tab on its own partition, named by the account label, loading grok.com', async () => {

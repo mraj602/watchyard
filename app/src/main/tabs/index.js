@@ -51,6 +51,15 @@ export const hasView = (t) => kindOf(t) !== 'agy';
  *   stop(): Promise<void>,
  * }}
  */
+/** Google's sign-in pages refuse an Electron user agent, so the header carries the plain Chrome one there. */
+function isGoogleSignIn(url) {
+  try {
+    return new URL(url).hostname === 'accounts.google.com';
+  } catch {
+    return false;
+  }
+}
+
 export function create(deps) {
   const { electron, security, window, store, bus, ipc, log } = deps;
   const claudeOrigin = deps.claudeOrigin ?? CLAUDE_ORIGIN;
@@ -60,6 +69,9 @@ export function create(deps) {
   const platform = deps.platform ?? process.platform;
   const chrome = deps.chromeVersion ?? process.versions.chrome ?? '130.0.0.0';
   const ua = userAgentFor({ platform, chrome });
+  // Provider tabs keep the Electron token (Turnstile on grok.com rejects a plain Chrome string); only Google's own
+  // sign-in pages get the plain Chrome header, because Google refuses Electron there.
+  const providerUa = userAgentFor({ platform, chrome, electron: deps.electronVersion ?? process.versions.electron });
   const hints = clientHintsFor({ platform, chrome });
   const homeUrl = `${claudeOrigin}/new`;
 
@@ -109,11 +121,14 @@ export function create(deps) {
     const ses = electron.session.fromPartition(partitionOf(id));
     const kind = kindOf(t);
     const secKind = kind === 'claude' ? 'tab' : VIEW_PROVIDER;
-    ses.setUserAgent(ua);
-    // Provider tabs: send the client hints Electron leaves out, so they match the UA and navigator.userAgentData.
+    const tabUa = kind === 'claude' ? ua : providerUa;
+    ses.setUserAgent(tabUa);
+    // Provider tabs: send the client hints Electron leaves out, so they match navigator.userAgentData.
     if (kind !== 'claude') {
       ses.webRequest?.onBeforeSendHeaders({ urls: ['https://*/*'] }, (details, cb) => {
-        cb({ requestHeaders: { ...details.requestHeaders, ...hints } });
+        const out = { ...details.requestHeaders, ...hints };
+        if (isGoogleSignIn(details.url)) out['User-Agent'] = ua;
+        cb({ requestHeaders: out });
       });
     }
     security.guardSession(ses, secKind);
@@ -123,7 +138,7 @@ export function create(deps) {
     });
     view.setBackgroundColor?.('#0F1115');
     const wc = view.webContents;
-    wc.setUserAgent?.(ua);
+    wc.setUserAgent?.(tabUa);
     security.guardView(wc, secKind, {});
     const v = { view, ses, loaded: false, cfRetries: 0, cfTimer: null, loadTimer: null, urlTimer: null, pendingUrl: null };
     views.set(id, v);

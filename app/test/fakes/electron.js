@@ -122,9 +122,9 @@ export function fakeElectron(opts = {}) {
         },
       });
     }
-    sendHeaders(requestHeaders) {
+    sendHeaders(requestHeaders, url = 'https://example.test/') {
       const fn = this.handlers.beforeSendHeaders;
-      return fn ? new Promise((resolve) => fn({ requestHeaders: { ...requestHeaders } }, (r) => resolve(r.requestHeaders))) : Promise.resolve(requestHeaders);
+      return fn ? new Promise((resolve) => fn({ url, requestHeaders: { ...requestHeaders } }, (r) => resolve(r.requestHeaders))) : Promise.resolve(requestHeaders);
     }
     setUserAgent(ua) {
       record('session.setUserAgent', [this.partition, ua]);

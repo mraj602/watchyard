@@ -76,3 +76,8 @@ test('cookie flusher: every 30 s, stop, errors are contained', async () => {
   f.stop();
   assert.equal(cleared, true);
 });
+
+test('userAgentFor with electron appends the Electron token and nothing else changes', () => {
+  const plain = userAgentFor({ platform: 'linux', chrome: '152.0.7977.167' });
+  assert.equal(userAgentFor({ platform: 'linux', chrome: '152.0.7977.167', electron: '44.9.2' }), `${plain} Electron/44.9.2`);
+});
