@@ -441,6 +441,24 @@ test('provider tab: Google and X sign-in hops load in the tab but get no permiss
   }
 });
 
+test('provider tab: grok sign-in finish (auth.x.ai -> auth.grokusercontent.com -> grok.com) stays in the tab for navigate, redirect and window.open', async () => {
+  const { sec, e, fake } = setup();
+  const wc = view(e, 'provider', sec, TAB);
+  const chain = ['https://auth.x.ai/set-cookie?q=1', 'https://auth.grokusercontent.com/set-cookie?q=1', 'https://grok.com/', 'https://appleid.apple.com/auth/authorize', 'https://accounts.google.com/o/oauth2/v2/auth'];
+  for (const u of chain) {
+    assert.equal(wc._cancellable('will-navigate', u), false, `navigate ${u}`);
+    assert.equal(wc._cancellable('will-redirect', u, false, true), false, `redirect ${u}`);
+  }
+  for (const u of chain.slice(0, 2)) assert.notDeepEqual(wc._windowOpen(u), { action: 'allow' });
+  await tick();
+  assert.deepEqual(fake.callsOf('shell.openExternal'), [], 'nothing reached the system browser');
+  // unrelated links still go out
+  assert.equal(wc._cancellable('will-navigate', 'https://example.com/'), true);
+  wc._windowOpen('https://example.com/page');
+  await tick();
+  assert.deepEqual(fake.callsOf('shell.openExternal').map((c) => c[0]), ['https://example.com/', 'https://example.com/page']);
+});
+
 test('provider tab: the claude tab policy is untouched, and the provider sandbox preferences match the baseline', () => {
   const { sec, e } = setup();
   const p = sec.webPreferences('provider', TAB);
