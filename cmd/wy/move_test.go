@@ -111,6 +111,9 @@ func moveFixture(t *testing.T, five float64, status string) (*nextFixture, *recH
 	if err := os.WriteFile(reg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// These tests pass a frozen clock through several passes: the far-hit hold (minutes) is
+	// off here and covered by the mover package's tests; the pass counts are what they check.
+	f.set("account.move_spike_far_hold_min", "0")
 	h := &recHost{}
 	run := func(args ...string) (string, string, int) {
 		var out, errOut bytes.Buffer
