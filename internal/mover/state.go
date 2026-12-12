@@ -347,6 +347,8 @@ type SwitchState struct {
 	// ReadStreak: per account, on how many passes in a row its readings rose over twice its
 	// meter (the readings are used from the second).
 	ReadStreak map[string]int `json:"read_streak,omitempty"`
+	// Since: when each streak's trigger began (the far-hit hold).
+	Since map[string]time.Time `json:"since,omitempty"`
 }
 
 // LoadSwitch reads the switch state at now. Streaks older than three passes are dropped (the
@@ -357,7 +359,7 @@ func (s State) LoadSwitch(now time.Time, pass time.Duration) SwitchState {
 		_ = json.Unmarshal(b, &x)
 	}
 	if x.Streak == nil || now.Sub(x.At) > 3*max(pass, time.Minute) {
-		x.Streak, x.ReadStreak = map[string]int{}, nil
+		x.Streak, x.ReadStreak, x.Since = map[string]int{}, nil, nil
 	}
 	if x.ReadStreak == nil {
 		x.ReadStreak = map[string]int{}

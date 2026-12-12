@@ -594,7 +594,7 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 	w.sw = st.LoadSwitch(now, params.Pass)
 	w.input.Now, w.input.Params, w.input.Recent = now, params, mover.Records(log)
 	w.input.LaneRate = w.laneRate
-	w.input.Streak = w.sw.Streak
+	w.input.Streak, w.input.StreakSince = w.sw.Streak, w.sw.Since
 	for _, l := range w.launches {
 		key := w.keyOfDir[l.Slot]
 		if key == "" {
@@ -685,6 +685,7 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 		if !ok {
 			continue
 		}
+		a.Readings, a.ReadingsKnown = rd, true
 		switch {
 		case rd > 2*a.Rate && rd > 1:
 			readStreak[a.Key] = w.sw.ReadStreak[a.Key] + 1
@@ -786,6 +787,7 @@ func moveParams(cfg config.Config) mover.Params {
 	p.DrainDestMargin, p.ResetSkip = math.Max(0, a.MoveDrainDestMargin), mins(math.Max(0, a.MoveResetSkipMin))
 	p.DrainAim7, p.DrainCapMax7 = drainKeys(a.DrainAim7d, a.DrainCapMax7d)
 	p.SpikePasses, p.SpikeNear = int(a.MoveSpikePasses), mins(a.MoveSpikeNearMin)
+	p.FarHold = mins(math.Max(0, a.MoveSpikeFarHoldMin))
 	p.Cooldown, p.NoReturn = mins(a.MoveCooldownMin), mins(a.MoveNoReturnMin)
 	p.AccountMoves, p.AccountWindow = int(a.MoveAccountMoves), mins(a.MoveAccountWindowMin)
 	p.AccountBurn = math.Max(0, a.MoveAccountBurn)
@@ -1116,7 +1118,7 @@ func (w *moveWorld) autoPass(e moveEnv, cfg config.Config, st mover.State, relea
 	w.pinAlerts(e.stdout, st, r, e.now())
 	w.staleAlert(e, cfg, st, r)
 	w.recordPass(st, r, e.now())
-	w.sw.At, w.sw.Streak = e.now(), r.Streak
+	w.sw.At, w.sw.Streak, w.sw.Since = e.now(), r.Streak, r.StreakSince
 	if err := st.SaveSwitch(w.sw); err != nil {
 		first = err
 	}

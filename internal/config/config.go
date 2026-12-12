@@ -173,6 +173,7 @@ type Config struct {
 		MoveResetSkipMin    float64 `toml:"move_reset_skip_min"`
 		MoveSpikePasses     float64 `toml:"move_spike_passes"`
 		MoveSpikeNearMin    float64 `toml:"move_spike_near_min"`
+		MoveSpikeFarHoldMin float64 `toml:"move_spike_far_hold_min"`
 		MoveCooldownMin     float64 `toml:"move_cooldown_min"`
 		MoveNoReturnMin     float64 `toml:"move_no_return_min"`
 		MoveAccountMoves    float64 `toml:"move_account_moves"`
@@ -359,7 +360,7 @@ var known = map[string]spec{
 // moveDefaults are the defaults of the account.move_* numbers (setup.md 8.6, Decision).
 var moveDefaults = map[string]float64{
 	"move_cap_5h": 95, "move_cap_7d": 98, "move_cap_5h_protected": 80, "move_cap_7d_protected": 80,
-	"move_hysteresis": 5, "move_burn_min": 10, "move_week_span_h": 5, "move_spike_passes": 2, "move_spike_near_min": 30,
+	"move_hysteresis": 5, "move_burn_min": 10, "move_week_span_h": 5, "move_spike_passes": 2, "move_spike_near_min": 30, "move_spike_far_hold_min": 10,
 	"move_cooldown_min": 20, "move_no_return_min": 60, "move_account_moves": 5, "move_account_burn": 40, "move_expiring_h": 3, "move_stale_min": 10, "move_account_window_min": 15,
 	"move_stopped_wait_min": 20, "move_owner_grace_min": 0, "move_step_wait_min": 3, "move_pass_wait_s": 90,
 	"pin_reserve_5h": 10, "pin_reserve_7d": 5, "move_dest_horizon_min": 0,
@@ -419,6 +420,8 @@ func (c *Config) moveField(k string) *float64 {
 		return &a.MoveSpikePasses
 	case "move_spike_near_min":
 		return &a.MoveSpikeNearMin
+	case "move_spike_far_hold_min":
+		return &a.MoveSpikeFarHoldMin
 	case "move_cooldown_min":
 		return &a.MoveCooldownMin
 	case "move_no_return_min":
