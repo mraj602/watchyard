@@ -46,6 +46,11 @@ type Params struct {
 	// ReadingPasses: the passes a trigger needs when only the readings' rate makes it.
 	ReadingPasses int
 	SpikeNear     time.Duration
+	// FarHold: a 5-hour trigger whose projected hit of 100 is farther than SpikeNear (and not
+	// hard now) must also have held this long (twice as long when the meter's burn is over
+	// twice the readings' slope). Right after a refill the horizon is the whole window, so a
+	// few minutes of a hot meter project 200-400% (0: no hold).
+	FarHold time.Duration
 	// UrgentWithin: a source that will hit 100% within this (or has reached a cap, or whose
 	// session is stopped at a limit) is urgent: the account rate limit does not hold its moves
 	// back and its highest burner goes first. 0: never urgent.
@@ -192,7 +197,7 @@ var DefaultParams = Params{
 	Cap5: 95, Cap7: 98, Cap5Protected: 80, Cap7Protected: 80, ExpiringRoom: 3 * time.Hour,
 	StaleAfter: 10 * time.Minute, StaleAlert: 30 * time.Minute,
 	Hysteresis: 5, BurnWindow: 10 * time.Minute, Pass: time.Minute, WeekSpan: 5 * time.Hour,
-	SpikePasses: 2, ReadingPasses: 3, SpikeNear: 30 * time.Minute, UrgentWithin: time.Hour,
+	SpikePasses: 2, ReadingPasses: 3, SpikeNear: 30 * time.Minute, FarHold: 10 * time.Minute, UrgentWithin: time.Hour,
 	Cooldown: 20 * time.Minute, NoReturn: time.Hour, AccountMoves: 5, AccountBurn: 40, AccountWindow: 15 * time.Minute,
 	StoppedWait: 20 * time.Minute, StepWait: 3 * time.Minute, PassWait: 90 * time.Second, Orgs: OrgsAny,
 	PinReserve5: 10, PinReserve7: 5, PinAlertWithin: 2 * time.Hour,
@@ -235,6 +240,10 @@ type Account struct {
 	// trigger that only the readings make needs ReadingPasses passes (they are noisy).
 	Meter        float64
 	FromReadings bool
+	// Readings: the readings' slope in points/h (ReadingsKnown: there were enough readings to
+	// have one). A far 5-hour trigger whose meter burn is over twice it waits twice FarHold.
+	Readings      float64
+	ReadingsKnown bool
 	// LoggedIn: logged in on this machine (the folder exists and `wy account next` does not
 	// call it "not logged in on this machine"). Only such an account is a destination.
 	LoggedIn bool
@@ -353,6 +362,8 @@ type Input struct {
 	// Streak: per account, on how many consecutive passes before this one it triggered (the
 	// spike filter).
 	Streak map[string]int
+	// StreakSince: when each streak's trigger began (FarHold).
+	StreakSince map[string]time.Time
 	// LaneRate: the burn the picker counts a new lane at (points per hour; its switch check,
 	// setup.md 8.5). The destination check counts each lane under YoungGate (its burn left
 	// out of the trigger's projection) at it, not 0: in a few minutes it will count. 0: at
@@ -393,6 +404,11 @@ type Projection struct {
 	Held      bool
 	// ReadingsOnly: over the caps only at the readings' rate (ReadingPasses passes needed).
 	ReadingsOnly bool `json:",omitempty"`
+	// MeterOnly: the meter's burn is over twice the readings' slope (a far 5-hour trigger then
+	// waits 2 x FarHold). HoldNeed: how long a far trigger must hold; HeldFor: how long it has.
+	MeterOnly bool          `json:",omitempty"`
+	HoldNeed  time.Duration `json:",omitempty"`
+	HeldFor   time.Duration `json:",omitempty"`
 	// Expiring: protected, within ExpiringRoom of its weekly reset: Cap7 is the aggressive cap.
 	Expiring bool `json:",omitempty"`
 	// Draining: an aggressive account drained (Account.Drain or an owner drain): its caps are
@@ -420,6 +436,8 @@ type Move struct {
 	P       float64
 	HitAt   time.Time
 	ResetAt time.Time
+	// AccountRate: the account burn (points/h) that drove the trigger; Rate is the session's.
+	AccountRate float64
 	// MidTurn: the session is in the middle of a turn (it resumes with a prompt to go on).
 	MidTurn bool
 	// Stopped: a limit ended its last turn.
@@ -482,6 +500,8 @@ type Result struct {
 	StaleBlocks []StaleBlock
 	// Streak is the spike filter's state after this pass (keep it for the next one).
 	Streak map[string]int
+	// StreakSince: when each of those streaks began.
+	StreakSince map[string]time.Time
 }
 
 // StaleBlock is an account whose stale data held back a move: a source over its cap with
@@ -611,7 +631,7 @@ func Plan(in Input) Result {
 	in = GateYoung(in)
 	p := in.Params
 	now := in.Now
-	res := Result{Streak: map[string]int{}}
+	res := Result{Streak: map[string]int{}, StreakSince: map[string]time.Time{}}
 	byAcc := map[string][]Session{}
 	for _, s := range in.Sessions {
 		byAcc[s.Account] = append(byAcc[s.Account], s)
@@ -628,6 +648,15 @@ func Plan(in Input) Result {
 			k := a.Key + " " + pr.Window
 			pr.Streak = in.Streak[k] + 1
 			res.Streak[k] = pr.Streak
+			since := in.StreakSince[k]
+			switch {
+			case in.Streak[k] == 0 || since.After(now):
+				since = now
+			case since.IsZero():
+				since = now.Add(-p.FarHold) // a streak from before the hold was kept: no wait
+			}
+			res.StreakSince[k] = since
+			pr.HeldFor = now.Sub(since)
 		}
 		near := pr.Hit >= 0 && pr.Hit <= p.SpikeNear
 		passes := p.SpikePasses
@@ -640,7 +669,18 @@ func Plan(in Input) Result {
 				pr.ReadingsOnly = true
 			}
 		}
-		pr.Triggered = over && (passes <= 1 || pr.Streak >= passes || pr.Hard || near)
+		holdOK := true
+		if over && passes > 1 && p.FarHold > 0 && pr.Window == Win5h && !pr.Hard && !near {
+			// A far hit: a hot meter for a few minutes is not a burn that lasts (live
+			// 2026-12-12: 5h "projected 397%" and "222%" a minute after a refill, the burn
+			// gone in 10 and 3 minutes).
+			pr.HoldNeed = p.FarHold
+			if a.ReadingsKnown && !a.FromReadings && a.Rate > 2*a.Readings && a.Rate > 1 {
+				pr.MeterOnly, pr.HoldNeed = true, 2*p.FarHold
+			}
+			holdOK = pr.HeldFor >= pr.HoldNeed
+		}
+		pr.Triggered = over && holdOK && (passes <= 1 || pr.Streak >= passes || pr.Hard || near)
 		pr.Held = over && !pr.Triggered
 		if pr.Triggered && p.nearReset(pr) {
 			// The stall would last at most ResetSkip; a mid-turn move costs more.
@@ -658,6 +698,11 @@ func Plan(in Input) Result {
 		}
 		proj[a.Key] = pr
 		res.Accounts = append(res.Accounts, pr)
+	}
+	for k := range res.StreakSince {
+		if _, ok := res.Streak[k]; !ok {
+			delete(res.StreakSince, k)
+		}
 	}
 	res.Alerts = p.pinAlerts(in, byAcc)
 	if p.Off {
@@ -725,6 +770,12 @@ func Plan(in Input) Result {
 						need, by := p.SpikePasses, "spike filter"
 						if pr.ReadingsOnly {
 							need, by = max(need, p.ReadingPasses), "spike filter; only the readings' rate is over"
+						}
+						if pr.HoldNeed > 0 && pr.HeldFor < pr.HoldNeed {
+							by = fmt.Sprintf("spike filter; 100%% is far off, so it must hold %d min, held %d", int(pr.HoldNeed.Minutes()), int(pr.HeldFor.Minutes()))
+							if pr.MeterOnly {
+								by += "; the meter's burn is over twice the readings' slope"
+							}
 						}
 						skip(s, fmt.Sprintf("%s over its cap on %d of %d passes (%s)", pr.Window, pr.Streak, need, by))
 					}
@@ -870,6 +921,7 @@ func Plan(in Input) Result {
 				mv.Window, mv.P, mv.ResetAt = pr.Window, pr.pOf(pr.Window), now.Add(pr.resetOf(pr.Window))
 			}
 			mv.HitAt = cur.HitAt(now)
+			mv.AccountRate = pr.R5
 			u := *srcUrg
 			if u.near && u.hit > 0 {
 				// The best-available check weighs the source as this pass's moves leave it.
@@ -1815,7 +1867,11 @@ func (p Params) reason(a Account, mv Move, why string, now time.Time) string {
 	case mv.Stopped:
 		fmt.Fprintf(&b, "stopped at the %s limit (resets %s)", mv.Window, Clock(mv.ResetAt, now))
 	default:
-		fmt.Fprintf(&b, "%s projected %.0f%% (cap %.0f%%) at %.1f points/h of burn", mv.Window, mv.P, p.capOf(a, mv.Window, now), mv.Rate)
+		if mv.AccountRate > 0 && math.Abs(mv.AccountRate-mv.Rate) >= 0.05 {
+			fmt.Fprintf(&b, "%s projected %.0f%% (cap %.0f%%) at %.1f points/h of account burn (this session %.1f)", mv.Window, mv.P, p.capOf(a, mv.Window, now), mv.AccountRate, mv.Rate)
+		} else {
+			fmt.Fprintf(&b, "%s projected %.0f%% (cap %.0f%%) at %.1f points/h of burn", mv.Window, mv.P, p.capOf(a, mv.Window, now), mv.Rate)
+		}
 		if mv.HitAt.After(now) {
 			fmt.Fprintf(&b, ", 100%% at %s", Clock(mv.HitAt, now))
 		}
