@@ -2033,6 +2033,7 @@ weekly cap; **hard now** when its 5-hour or weekly level already is at its cap.
 | Trigger | P5 > `move_cap_5h` (95; protected 80) or P7 > `move_cap_7d` (98; protected 80) | owner rule 1: the projected 5-hour level must stay at 95-98 or under; rule 2: the weekly 98 (aggressive) or 80 (protected); a protected account's 5-hour level never over 80 |
 | Hard now | the level is at its cap now: trigger at once | the projection cannot be under the cap any more |
 | Spike filter | a trigger must hold on `move_spike_passes` = 2 passes in a row, counted per account and window (a 5-hour trigger and a weekly one are two streaks), unless the projected hit of 100 is within `move_spike_near_min` = 30 min or it is hard now | one hot minute (a helper panel) should not move anything; a near hit cannot wait a minute |
+| Far hit | a 5-hour trigger that is not hard now and whose projected hit of 100 is farther than `move_spike_near_min` must also have held `move_spike_far_hold_min` = 10 min (since its first pass; 0 turns it off), twice that when the meter's burn is over twice the readings' slope (readings known and low) | right after a refill the horizon is the whole window, so a few minutes of a hot meter (a heavy turn, a fresh lane) project 200-400%: live 2026-12-12 "5h projected 397%" on claude-3 (readings rising ~10 points/h) and "222%" on claude-4 a minute after its reset, both gone within 10 minutes; just before a refill the same burn projects nothing |
 | Readings only | a trigger that only the readings' slope makes (at the measured burn the account is under its caps, and it is not hard now) must hold on 3 passes, near hit or not | readings are whole percents and lag; the measured burn is exact |
 | Candidates | every session on a triggered account that **burned** in the burn window (busy, or tokens in it), whatever its turn state: **mid-turn moves are allowed** | owner: "we move the agent that is working, not the agent that is paused"; moving an idle session frees nothing |
 | Never moved | idle sessions with no burn; pinned in Claude Code or outside the scope; claude.ai `--sdk-url` sessions | |
@@ -2625,7 +2626,7 @@ move_orgs = "any"           # any | same-first | same: may a session move to ano
 move_cap_5h = 95            # every number of the decision (8.6, "Decision table") is a key:
 move_cap_7d = 98            #   move_cap_5h_protected 80, move_cap_7d_protected 80, move_hysteresis 5,
                             #   move_burn_min 10, move_week_span_h 5, move_spike_passes 2,
-                            #   move_spike_near_min 30, move_cooldown_min 20, move_no_return_min 60,
+                            #   move_spike_near_min 30, move_spike_far_hold_min 10, move_cooldown_min 20, move_no_return_min 60,
                             #   move_account_moves 5, move_account_burn 40, move_account_window_min 15,
                             #   move_stopped_wait_min 20, move_owner_grace_min 0,
                             #   move_step_wait_min 3, move_pass_wait_s 90
