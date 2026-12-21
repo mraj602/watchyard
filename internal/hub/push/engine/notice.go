@@ -10,7 +10,8 @@ import (
 
 // noticeTriggers are the usage notices (push.md 3.9).
 var noticeTriggers = []model.Trigger{model.TriggerLimitChange, model.TriggerUsageReset, model.TriggerSeatChange,
-	model.TriggerWeeklyDrop, model.TriggerSessionMoved, model.TriggerSwitchDigest}
+	model.TriggerWeeklyDrop, model.TriggerSessionMoved, model.TriggerSwitchDigest,
+	model.TriggerDrainStarted, model.TriggerDrainEnded, model.TriggerDrainPulled}
 
 // Notices turns the calibration job's usage notices into alerts (push.md 3.9): each episode
 // once, pending and due now (the scheduler fires it in its next pass), or skipped when its
