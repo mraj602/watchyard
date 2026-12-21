@@ -45,6 +45,7 @@ All notable changes to Watchyard are recorded here. The format follows
 - **`wy account next --account <label>` and `--exclude <label,label>`** (setup.md 8.5, Flags).
   `--account` now places a Claude session on that account or on none (its reason, exit 4); it
   was ignored and another account was leased. `--exclude` leaves accounts out of the pick.
+- **Desktop app for Intel Macs** (#17): releases carry an x64 dmg next to the arm64 one.
 - **Light, dark or system theme** (#16): Settings → Appearance on the board and in the desktop
   app, kept per device, System by default.
 - **Desktop notification categories.** App settings → Notifications has the phone's kinds

@@ -25,7 +25,7 @@ The files are named `Watchyard-<version>-<os>-<arch>.<ext>`:
 | OS | Package |
 | --- | --- |
 | Linux | `.AppImage` (runs anywhere: `chmod +x` it, then run it), `.deb`, `.rpm` |
-| macOS | `.dmg` |
+| macOS | `.dmg`: `mac-arm64` for Apple silicon, `mac-x64` for an Intel Mac |
 | Windows | `.exe` (the installer) |
 
 Check a download against the sums, in the folder that holds it:

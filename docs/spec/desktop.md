@@ -717,15 +717,15 @@ the fakes of `app/test/fakes/electron.js`.
 
 ## C13. Packaging and release
 
-- Targets (`app/electron-builder.yml`): Linux AppImage, deb and rpm; macOS dmg; Windows NSIS
-  installer. File names are `Watchyard-<version>-<os>-<arch>.<ext>`. Nothing is signed or
+- Targets (`app/electron-builder.yml`): Linux AppImage, deb and rpm; macOS dmg (`arm64` and `x64`);
+  Windows NSIS installer. File names are `Watchyard-<version>-<os>-<arch>.<ext>`. Nothing is signed or
   notarized (no paid certificates), and the app has no updater.
 - The bundled `wy` is built, not downloaded: `scripts/fetch-wy.mjs <os> <arch>` runs
   `go build ./cmd/wy` on the checkout with `CGO_ENABLED=0`, `-trimpath` and the ldflags of
   `scripts/release/build.sh` (`Version` from `WY_VERSION`, else `app/package.json`; `Commit` is
   `git rev-parse --short HEAD`). It is placed in `resources/wy/<os>-<arch>/`.
 - A tag `v<semver>` (`.github/workflows/release.yml`) runs a `desktop` matrix job (ubuntu,
-  macos, windows) after `check`. Each job fails unless `app/package.json`'s version equals the
+  macos for arm64, macos-15-intel for x64, windows) after `check`. Each job fails unless `app/package.json`'s version equals the
   tag without `v`, bundles `wy` with `WY_VERSION=<tag>` and checks that `wy --version` reports
   that version, runs `npm run dist`, checks it produced exactly the expected package types for
   that OS, and uploads them as an artifact. `phone/package.json` is not checked: the Android
