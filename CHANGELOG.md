@@ -98,6 +98,9 @@ All notable changes to Watchyard are recorded here. The format follows
   installed unit is stopped (#20).
 - `wy agent enable` restarts an agent that is already running, so a link that stopped after three
   4401 closes connects with the newly registered keys (#25).
+- Headless sessions started with `-n`/`--name` could show in `wy peers` under their folder's
+  name until the hub got a session list: the hook now sends the name from Claude Code's
+  session registry, so the hub names them from their first event.
 - `wy peers send` to a session that is no longer under that address says what happened: a
   session id from before a move resumed it under a new one reaches it (on its own machine), an
   ended session is `target_gone` ("has ended"), and when the hub cannot be asked (also: the

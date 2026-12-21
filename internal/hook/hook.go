@@ -89,6 +89,7 @@ func Run(args []string, stdin io.Reader, getenv func(string) string) {
 		rec.Derived = record.Derived{}
 	}
 	peerDerived(env, in, rec.Derived, time.Now())
+	nameDerived(env, in, rec.Derived)
 	rec.Derived.Set("hook_ms", time.Since(start).Milliseconds())
 
 	ob := outbox.New(env.OutboxDir())
