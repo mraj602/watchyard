@@ -4,7 +4,7 @@
 // tokens cost at API list prices: a yardstick, not a bill.
 
 import { h } from '../components/dom.js';
-import { section, toast, moreTabs } from '../components/ui.js';
+import { section, moreTabs } from '../components/ui.js';
 import { isOwner } from '../store.js';
 import { getAnalytics } from '../api.js';
 import { seatIndex, seatName } from '../components/seat.js';
@@ -15,34 +15,58 @@ import {
 
 const RANGES = [7, 30, 90];
 const HITS_SHOWN = 5;
-const st = { days: 30, seat: '', data: null, error: null, loading: false, bar: null, allProjects: false, allHits: false };
+// A long range on a busy hub can take minutes (the hub waits up to 120 s for its turn and
+// works up to 45 s, analytics.md 2): say so after a few seconds, and give up after the sum.
+const SLOW_MS = 5000;
+const LIMIT_MS = 180000;
+const st = { days: 30, seat: '', data: null, shown: null, error: null, loading: false, slow: false, bar: null, allProjects: false, allHits: false };
 const again = () => window.dispatchEvent(new Event('wy-rerender'));
-let gen = 0;
+let run = null; // the AbortController of the load in progress
 
 export async function load() {
-  const my = ++gen;
+  if (run) run.abort();
+  const my = run = new AbortController();
+  const want = { days: st.days, seat: st.seat };
   st.loading = true;
+  st.slow = false;
   st.error = null;
   again();
-  const fetchAll = (q) => Promise.all(['daily', 'models', 'projects', 'heatmap', 'hits'].map((r) => getAnalytics(r, q)));
+  const slow = setTimeout(() => { if (my === run) { st.slow = true; again(); } }, SLOW_MS);
+  const limit = setTimeout(() => my.abort('limit'), LIMIT_MS);
+  const fetchAll = (q) => Promise.all(['daily', 'models', 'projects', 'heatmap', 'hits'].map((r) => getAnalytics(r, q, my.signal)));
   try {
     // The viewer's own zone, so the days and the heatmap read in local time (R8). An
     // unknown zone is a 400: ask again without it and the hub uses its own.
     const here = localTz();
     let all;
-    try { all = await fetchAll(params(st.days, st.seat, here)); } catch (e) {
-      if (here && e.status === 400) all = await fetchAll(params(st.days, st.seat)); else throw e;
+    try { all = await fetchAll(params(want.days, want.seat, here)); } catch (e) {
+      if (here && e.status === 400) all = await fetchAll(params(want.days, want.seat)); else throw e;
     }
     const [daily, models, projects, heatmap, hits] = all;
-    if (my !== gen) return; // a newer choice is on its way
+    if (my !== run) return; // a newer choice is on its way, or this one was cancelled
     st.data = { daily, models, projects, heatmap, hits };
+    st.shown = want;
     st.bar = null;
   } catch (e) {
-    if (my !== gen || e.name === 'AuthError') return;
-    st.error = e.message;
-    toast(e.message);
+    const late = my.signal.reason === 'limit';
+    my.abort(); // one report failed: stop asking for the others
+    if (my !== run || e.name === 'AuthError') return;
+    st.error = late ? 'The hub did not answer in 3 minutes.' : e.message;
+  } finally {
+    clearTimeout(slow);
+    clearTimeout(limit);
   }
+  run = null;
   st.loading = false;
+  again();
+}
+
+function cancel() {
+  if (!run) return;
+  run.abort();
+  run = null;
+  st.loading = false;
+  st.error = 'Cancelled.';
   again();
 }
 
@@ -51,6 +75,20 @@ const pick = (days, seat) => {
   st.seat = seat;
   load();
 };
+
+// What is going on: working (with Cancel), or why the report is not here (with Retry).
+function status() {
+  if (st.loading) {
+    return h('div', { class: 'ana-status', role: 'status', 'data-key': 'ana-loading' },
+      h('span', { class: 'calm' }, st.slow ? 'The hub is still working on this report. Long ranges can take a minute or two.' : 'Loading…'),
+      h('button', { type: 'button', class: 'btn btn-sm', 'data-key': 'ana-cancel', onclick: cancel }, 'Cancel'));
+  }
+  if (!st.error) return null;
+  const old = st.data && st.shown && (st.shown.days !== st.days || st.shown.seat !== st.seat);
+  return h('div', { class: 'ana-status', role: 'status', 'data-key': 'ana-error' },
+    h('span', { class: 'status-warn' }, st.error, old ? ` The figures below are still the ${st.shown.days}-day report${st.shown.seat === st.seat ? '' : ' for the earlier account choice'}.` : ''),
+    h('button', { type: 'button', class: 'btn btn-sm', 'data-key': 'ana-retry', onclick: () => load() }, 'Retry'));
+}
 
 function tile(label, value, sub) {
   return h('div', { class: 'ana-tile' },
@@ -165,8 +203,8 @@ export function render({ store }) {
     h('div', { class: 'chips ana-controls' },
       RANGES.map((n) => h('button', { type: 'button', class: 'chip-btn', 'aria-pressed': String(st.days === n), 'data-key': `ana-days-${n}`, onclick: () => pick(n, st.seat) }, `${n} days`)),
       seatSel),
-    st.error ? h('p', { class: 'status-warn', role: 'status' }, st.error) : null,
-    !d ? h('p', { class: 'calm' }, st.loading ? 'Loading…' : 'No data.') : h('div', { class: st.loading ? 'ana-body is-loading' : 'ana-body' },
+    status(),
+    !d ? null : h('div', { class: st.loading ? 'ana-body is-loading' : 'ana-body' },
       totals(d.daily),
       section('Cost per day', bars(d.daily)),
       section('By model', d.models.models.length

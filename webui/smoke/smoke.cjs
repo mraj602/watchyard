@@ -868,6 +868,29 @@ async function analyticsChecks(page, sizeName, who) {
   try { await page.waitForFunction(() => document.querySelector('[data-key=ana-seat]').value === 'seat_work', { timeout: 4000 }); } catch (e) { fail(t('seat choice did not stick')); }
   await sleep(400);
   await shot(page, `${sizeName}-${who}-analytics-7d`);
+  // A hub that fails or does not answer: the reason, Retry and Cancel, never a spinner for good.
+  const fake = (mode) => page.evaluate((m) => {
+    if (!window.__anaFetch) window.__anaFetch = window.fetch;
+    const real = window.__anaFetch;
+    window.fetch = m === 'real' ? real : (u, o) => {
+      if (!/\/v1\/analytics\//.test(String(u))) return real(u, o);
+      if (m === 'fail') return Promise.resolve(new Response(JSON.stringify({ error: 'the hub is busy with other reports; try again' }), { status: 503 }));
+      return new Promise((_, reject) => o.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+    };
+  }, mode);
+  await fake('fail');
+  await page.click('[data-key=ana-days-90]');
+  await page.waitForSelector('[data-key=ana-retry]', { timeout: 4000 }).catch(() => fail(t('a failed report offers no Retry')));
+  if (!/busy with other reports.*still the 7-day report/.test(await txt('[data-key=ana-error]'))) fail(t(`failure says "${await txt('[data-key=ana-error]')}"`));
+  await fake('hang');
+  await page.click('[data-key=ana-retry]');
+  await page.waitForSelector('[data-key=ana-cancel]', { timeout: 4000 }).catch(() => fail(t('a loading report offers no Cancel')));
+  await page.waitForFunction(() => /still working/.test((document.querySelector('[data-key=ana-loading]') || {}).textContent || ''), { timeout: 9000 }).catch(() => fail(t('a slow report does not say so')));
+  await page.click('[data-key=ana-cancel]');
+  if (!/^Cancelled\./.test(await txt('[data-key=ana-error]'))) fail(t('Cancel did not stop the report'));
+  await fake('real');
+  await page.click('[data-key=ana-retry]');
+  await page.waitForFunction(() => document.querySelectorAll('[data-key=ana-bars] .ana-bar').length === 90 && !document.querySelector('[data-key=ana-error], [data-key=ana-loading]'), { timeout: 4000 }).catch(() => fail(t('Retry did not load 90 days')));
   await page.evaluate(() => { location.hash = '#/more'; });
 }
 

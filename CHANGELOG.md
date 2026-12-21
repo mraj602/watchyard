@@ -132,6 +132,8 @@ All notable changes to Watchyard are recorded here. The format follows
 ### Fixed
 
 - `wy tick` removes temporary files older than a day that a killed write left in the state folder.
+- **Board analytics no longer sits on "Loading…"** when the hub is slow or fails: it says the hub
+  is still working, offers Cancel, and on failure shows the reason with Retry.
 - **Desktop: a confirm dialog could close as soon as it opened**, when a state update sent
   just before it arrived late.
 - **Peers: no rows for Grok and Antigravity accounts.** Settings → Peers listed them in the
