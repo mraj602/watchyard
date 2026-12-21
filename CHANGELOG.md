@@ -16,7 +16,8 @@ All notable changes to Watchyard are recorded here. The format follows
   provider, model and task kind (local or `--hub`). `wy bench run` runs a suite (format in
   `examples/bench`) on named providers in scratch repos, judges each run by its check script,
   records `source=bench` jobs and refuses plans over the suite's `spend_cap_usd`. New config
-  keys `next.may_launch` and `hook.providers_line` (both default false). Bench jobs are judged
+  keys `next.may_launch` (default false) and `hook.providers_line` (default true; silent on a
+  machine with Claude alone). Bench jobs are judged
   by their test verdict alone; lane jobs still need a test and a reviewer pass. Peers records
   carry `provider` and `model` for hosted sessions. `scripts/grok-lane` is now a shim over
   `wy grok run`, and the plugin adds a `providers` skill.

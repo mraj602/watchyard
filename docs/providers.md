@@ -354,7 +354,7 @@ These read the job records described under Jobs. They give facts only; quality s
 - Verdicts: a bench job is judged by its check alone; a lane job needs a test pass and a
   reviewer pass (`jobs.EffectiveVerdictOf`). An owner override still wins.
 - `hook.providers_line` (default true; set false to silence) adds one short line at session
-  start naming the enabled providers and pointing at `wy fit` and the providers skill.
+  start naming the providers that are enabled and installed (nothing when that is Claude alone) and pointing at `wy fit` and the providers skill.
 - Peers records carry `provider` and `model` for hosted (non-Claude) sessions.
 - `scripts/grok-lane` is a shim over `wy grok run`, and the plugin has a `providers` skill.
 
