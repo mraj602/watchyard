@@ -117,6 +117,7 @@ All notable changes to Watchyard are recorded here. The format follows
   0.48.0, modernc.org/sqlite 1.64.0.
 - Desktop app: Electron 45.4.1, electron-builder 26.18.0, playwright-core 1.65.1, cross-spawn
   7.1.2; the build tool's `tar` is held at 8.0.5, which fixes its published advisories.
+- CI: pinned actions and pyyaml 6.0.4 updated.
 
 ### Fixed
 
