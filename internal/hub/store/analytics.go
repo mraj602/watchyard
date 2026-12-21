@@ -6,9 +6,10 @@ import (
 )
 
 // Reads for GET /v1/analytics/{report} (docs/spec/analytics.md). Plain aggregates over
-// token_row and friends; the handler prices and shapes them. rollup_daily is not used: a
-// day depends on the hub's time zone, so the handler folds 15-minute buckets (every
-// real-world zone offset is a multiple of 15 minutes) into days itself.
+// token_rollup (token_row until that is built) and friends; the handler prices and shapes
+// them. rollup_daily is not used: a day depends on the viewer's time zone, so the handler
+// folds 15-minute buckets (every real-world zone offset is a multiple of 15 minutes) into
+// days itself.
 
 // SeatUnattributed is the seat filter value for rows with no seat.
 const SeatUnattributed = "unattributed"
@@ -34,6 +35,17 @@ func (f AnalyticsFilter) seatClause(col string) (string, []any) {
 	return " AND " + col + " = ?", []any{f.Seat}
 }
 
+// rollupSeatClause is seatClause for token_rollup, where no seat is the empty string.
+func (f AnalyticsFilter) rollupSeatClause() (string, []any) {
+	switch f.Seat {
+	case "":
+		return "", nil
+	case SeatUnattributed:
+		return " AND seat_id = ''", nil
+	}
+	return " AND seat_id = ?", []any{f.Seat}
+}
+
 // Counts are token counters (summed).
 type Counts struct {
 	Input, Output, Cache5m, Cache1h, CacheRead, Replies int64
@@ -47,13 +59,31 @@ type TokenBucket struct {
 	Counts
 }
 
+// useRollup says whether token_rollup answers a filter as token_row would: it is built, and
+// the range starts and ends on a bucket.
+func (s *Store) useRollup(ctx context.Context, f AnalyticsFilter) (bool, error) {
+	if f.FromMS%BucketMS != 0 || f.ToMS%BucketMS != 0 {
+		return false, nil
+	}
+	return s.RollupDone(ctx)
+}
+
 // TokenBuckets sums token_row per 15-minute bucket, seat and model.
 func (s *Store) TokenBuckets(ctx context.Context, f AnalyticsFilter) ([]TokenBucket, error) {
 	sc, args := f.seatClause("seat_id")
-	rows, err := s.r.QueryContext(ctx, `SELECT ts / ? * ?, coalesce(seat_id, ''), coalesce(model, ''),
+	q := `SELECT ts / ? * ?, coalesce(seat_id, ''), coalesce(model, ''),
 		sum(input), sum(output), sum(cache_5m), sum(cache_1h), sum(cache_read), count(*)
-		FROM token_row WHERE ts >= ? AND ts < ?`+sc+` GROUP BY 1, 2, 3`,
-		append([]any{int64(BucketMS), int64(BucketMS), f.FromMS, f.ToMS}, args...)...)
+		FROM token_row WHERE ts >= ? AND ts < ?` + sc + ` GROUP BY 1, 2, 3`
+	args = append([]any{int64(BucketMS), int64(BucketMS), f.FromMS, f.ToMS}, args...)
+	if ok, err := s.useRollup(ctx, f); err != nil {
+		return nil, err
+	} else if ok {
+		sc, sa := f.rollupSeatClause()
+		q = `SELECT bucket, seat_id, model, sum(input), sum(output), sum(cache_5m), sum(cache_1h), sum(cache_read), sum(replies)
+			FROM token_rollup WHERE bucket >= ? AND bucket < ?` + sc + ` GROUP BY 1, 2, 3`
+		args = append([]any{f.FromMS, f.ToMS}, sa...)
+	}
+	rows, err := s.r.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -84,10 +114,20 @@ type TokenSession struct {
 // TokenSessions sums token_row per session, seat, project and model.
 func (s *Store) TokenSessions(ctx context.Context, f AnalyticsFilter) ([]TokenSession, error) {
 	sc, args := f.seatClause("seat_id")
-	rows, err := s.r.QueryContext(ctx, `SELECT session_id, coalesce(seat_id, ''), coalesce(project, ''), coalesce(model, ''),
+	q := `SELECT session_id, coalesce(seat_id, ''), coalesce(project, ''), coalesce(model, ''),
 		min(ts), max(ts), sum(input), sum(output), sum(cache_5m), sum(cache_1h), sum(cache_read), count(*)
-		FROM token_row WHERE ts >= ? AND ts < ?`+sc+` GROUP BY 1, 2, 3, 4`,
-		append([]any{f.FromMS, f.ToMS}, args...)...)
+		FROM token_row WHERE ts >= ? AND ts < ?` + sc + ` GROUP BY 1, 2, 3, 4`
+	args = append([]any{f.FromMS, f.ToMS}, args...)
+	if ok, err := s.useRollup(ctx, f); err != nil {
+		return nil, err
+	} else if ok {
+		sc, sa := f.rollupSeatClause()
+		q = `SELECT session_id, seat_id, project, model, min(first_ts), max(last_ts), sum(input), sum(output),
+			sum(cache_5m), sum(cache_1h), sum(cache_read), sum(replies)
+			FROM token_rollup WHERE bucket >= ? AND bucket < ?` + sc + ` GROUP BY 1, 2, 3, 4`
+		args = append([]any{f.FromMS, f.ToMS}, sa...)
+	}
+	rows, err := s.r.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -105,10 +145,17 @@ func (s *Store) TokenSessions(ctx context.Context, f AnalyticsFilter) ([]TokenSe
 	return out, rows.Err()
 }
 
-// FirstTokenMS is the oldest token_row ts (all seats), 0 when there are none.
+// FirstTokenMS is the oldest reply's ts (all seats), 0 when there are none. With the rollup
+// built it also knows the replies whose rows were pruned.
 func (s *Store) FirstTokenMS(ctx context.Context) (int64, error) {
 	var ts sql.NullInt64
-	if err := s.r.QueryRowContext(ctx, `SELECT min(ts) FROM token_row`).Scan(&ts); err != nil {
+	q := `SELECT min(ts) FROM token_row`
+	if done, err := s.RollupDone(ctx); err != nil {
+		return 0, err
+	} else if done {
+		q = `SELECT min(first_ts) FROM token_rollup WHERE bucket = (SELECT min(bucket) FROM token_rollup)`
+	}
+	if err := s.r.QueryRowContext(ctx, q).Scan(&ts); err != nil {
 		return 0, err
 	}
 	return ts.Int64, nil

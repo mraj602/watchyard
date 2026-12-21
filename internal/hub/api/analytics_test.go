@@ -51,6 +51,20 @@ func (h *hub) exec(q string, args ...any) {
 	}
 }
 
+// rollup sums token rows a test wrote past MergeTokenRow, so the reports are answered from
+// token_rollup as on a real hub.
+func (h *hub) rollup() {
+	h.t.Helper()
+	h.exec(`DELETE FROM token_rollup`)
+	h.exec(`UPDATE token_rollup_state SET upto_ts = -9223372036854775807, upto_key = '', done = 0`)
+	for done := false; !done; {
+		var err error
+		if done, err = h.st.RollupStep(context.Background(), 2); err != nil {
+			h.t.Fatal(err)
+		}
+	}
+}
+
 func ms(s string) int64 {
 	t, err := time.Parse(time.RFC3339, s)
 	if err != nil {
@@ -96,6 +110,7 @@ func anaSeed(h *hub) {
 	h.exec(hit, "s1", ms("2026-10-14T10:00:00Z"), "five_hour", ms("2026-10-14T12:00:00Z"), "seat_a")
 	h.exec(hit, "s9", ms("2026-10-14T10:30:00Z"), "five_hour", ms("2026-10-14T12:00:00Z"), "seat_a") // same window: shown once
 	h.exec(hit, "s3", ms("2026-10-13T10:00:00Z"), "seven_day", nil, nil)
+	h.rollup()
 }
 
 func (h *hub) report(path, token string) (int, map[string]any) {
@@ -437,6 +452,7 @@ func TestAnalyticsCostMatchesPriceTable(t *testing.T) {
 	h, tok := anaHub(t, "UTC", false)
 	h.exec(`INSERT INTO token_row (key, session_id, ts, model, input, output, cache_5m, cache_1h, cache_read, record_id)
 		VALUES ('x', 's', ?, 'claude-opus-4-6', 1000000, 1000000, 1000000, 1000000, 1000000, 'r')`, ms("2026-10-14T10:00:00Z"))
+	h.rollup()
 	_, m := h.report("/v1/analytics/models", tok)
 	// opus 4.6: input 5, output 25, read 0.5, 5m write 6.25, 1h write 10 (USD per million).
 	if got := list(t, m, "models")[0]["api_usd"].(float64); !near(got, 5+25+0.5+6.25+10) {

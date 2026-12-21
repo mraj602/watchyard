@@ -433,6 +433,8 @@ func serve(args []string, stdout, stderr io.Writer) error {
 		notify = eng.Notices // the usage notices (push.md 3.9)
 	}
 	go func() { defer close(cdone); calibrate.Loop(mctx, st, clk.Now, notify, logger.Printf) }()
+	rdone := make(chan struct{})
+	go func() { defer close(rdone); buildRollup(mctx, st, logger) }()
 	errc := make(chan error, 1)
 	go func() { errc <- hs.Serve(ln) }()
 	var serveErr error
@@ -462,6 +464,7 @@ func serve(args []string, stdout, stderr io.Writer) error {
 	mcancel()
 	<-mdone
 	<-cdone
+	<-rdone
 	if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 		return serveErr
 	}
@@ -577,6 +580,41 @@ func pushSenders(ctx context.Context, st *store.Store, pub string, hooks serveHo
 	})
 	nf := ntfy.New(ntfy.Options{SnoozeMin: func() int { return settings().SnoozeMin }})
 	return []model.Sender{wp, nf}, nil
+}
+
+// rollupBatch is how many older token rows one write transaction sums into token_rollup.
+const rollupBatch = 2000
+
+// buildRollup sums the token rows that a migration found into token_rollup (analytics.md 3),
+// in small transactions with room between them, so ingest is never held up. Until it is done
+// the reports read token_row. A hub stopped half way goes on from there.
+func buildRollup(ctx context.Context, st *store.Store, logger *log.Logger) {
+	if done, err := st.RollupDone(ctx); err != nil || done {
+		return
+	}
+	logger.Printf("analytics: summing older token rows in the background")
+	for {
+		start := time.Now()
+		done, err := st.RollupStep(ctx, rollupBatch)
+		if ctx.Err() != nil {
+			return
+		}
+		// Idle four times as long as the step took: at most a fifth of the writer's time.
+		wait := max(4*time.Since(start), 200*time.Millisecond)
+		switch {
+		case err != nil:
+			logger.Printf("analytics: %v", err)
+			wait = time.Minute
+		case done:
+			logger.Printf("analytics: token rollup is complete")
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
 }
 
 // maintainEvery is how often the hub's own housekeeping runs.

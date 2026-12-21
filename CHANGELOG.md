@@ -81,6 +81,9 @@ All notable changes to Watchyard are recorded here. The format follows
 
 - **Peers: no rows for Grok and Antigravity accounts.** Settings → Peers listed them in the
   account matrix although they cannot be peers.
+- Long analytics ranges load on a large hub: token rows are also summed per 15 minutes,
+  session, seat, model and project (hub migration 0028), and the rows already there are summed
+  in small batches after the upgrade while ingest goes on.
 - A link left half-dead by a network change or a suspend is noticed: the agent pings at least
   every 60 s and reconnects when no pong comes in 30 s, and the hub drops a machine that does
   not answer its ping.

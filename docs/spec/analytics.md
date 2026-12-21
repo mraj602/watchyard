@@ -35,7 +35,7 @@ parameters are ignored.
 One report runs at a time. The others wait for their turn without holding a database connection, so
 auth, ingest and the board's own reads and settings changes never queue behind a report. The wait
 has its own limit: a report still waiting after 120 s answers `503 unavailable`. Once it holds the
-slot, its queries are cancelled after 45 s. daily and heatmap share one `token_row` scan, and
+slot, its queries are cancelled after 45 s. daily and heatmap share one token scan, and
 models, projects and sessions share the other; a shared scan is reused for 60 s.
 
 Every reply starts with `report`, `from`, `to`, `tz` and `seat` (the filter, null for all), so a
@@ -48,7 +48,15 @@ else UTC (the zone the alert rules use, push.md 2), or the zone the client names
 passes the viewer's, so "When you work" is in local hours). `tz` in the reply says which. Token rows are summed in 15-minute
 buckets and the buckets assigned to days and hours, so zones such as Asia/Kolkata (UTC+5:30) and
 daylight saving changes come out right. `rollup_daily` is not used: it fixes the zone when it is
-built, and the queries are cheap over `token_row`'s indexes.
+built.
+
+**Rollup.** A long range over `token_row` takes minutes on a small hub, so the hub also keeps
+`token_rollup`: the same sums per 15-minute bucket, session, seat, model and project, with the
+first and last reply time. Every write of a token row updates it in the same transaction. The
+rows already stored when a hub upgrades are summed after it starts, in small resumable batches
+that leave ingest its turn; until they all are, the reports read `token_row`. Both give the
+same figures. `wy hub prune` removes token rows and keeps their sums, so the reports still
+show pruned days.
 
 ## 4. Reports
 
