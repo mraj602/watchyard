@@ -45,6 +45,37 @@ func (s *Service) Stop(ctx context.Context, name string) error {
 	return s.control(ctx, name, false)
 }
 
+// Restart restarts the installed service so a running process is replaced by a new one:
+// `systemctl --user restart`, `launchctl kickstart -k` or `schtasks /End` then `/Run`.
+func (s *Service) Restart(ctx context.Context, name string) error {
+	spec, err := normalize(model.ServiceSpec{Name: name})
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	var cmds [][]string
+	switch e := s.Env; e.GOOS {
+	case "linux":
+		cmds = [][]string{{"systemctl", "--user", "restart", spec.Name + ".service"}}
+	case "darwin":
+		cmds = [][]string{{"launchctl", "kickstart", "-k", fmt.Sprintf("gui/%d/%s", e.UID, LaunchdLabel(spec.Name))}}
+	case "windows":
+		task := WindowsTask(spec.Name)
+		_, _ = s.run("schtasks", "/End", "/TN", task) // fails when it is not running
+		cmds = [][]string{{"schtasks", "/Run", "/TN", task}}
+	default:
+		return fmt.Errorf("service: no user service support for %s", e.GOOS)
+	}
+	for _, c := range cmds {
+		if out, err := s.run(c[0], c[1:]...); err != nil {
+			return fmt.Errorf("%s: %v: %s", strings.Join(c, " "), err, strings.TrimSpace(string(out)))
+		}
+	}
+	return nil
+}
+
 func (s *Service) control(ctx context.Context, name string, start bool) error {
 	spec, err := normalize(model.ServiceSpec{Name: name})
 	if err != nil {

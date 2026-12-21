@@ -81,6 +81,8 @@ All notable changes to Watchyard are recorded here. The format follows
 
 - **Peers: no rows for Grok and Antigravity accounts.** Settings → Peers listed them in the
   account matrix although they cannot be peers.
+- `wy agent enable` restarts an agent that is already running, so a link that stopped after three
+  4401 closes connects with the newly registered keys (#25).
 - **Smart Account Switch: no move onto an account just before its 5-hour reset that its next
   window cannot hold** (setup.md 8.6, Destination near its reset). A destination resetting
   within 30 minutes was judged only to its reset, so any burn fit (live: claude-7, resetting at

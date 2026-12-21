@@ -59,7 +59,9 @@ B or C reads it as a cross-session message and answers with wy peers send (or Se
   `reg = ssh` keys and both pins (machines.md 4.2 step 10), so this is a no-op for them. A
   `pull` machine (no route to the hub) gets no link keys and says so. Then it turns `[peers]
   enabled = true` in `config.toml`, then installs and
-  starts the service (hooks begin writing session files even if the service manager fails). `wy agent disable` stops and removes the service
+  starts the service (hooks begin writing session files even if the service manager fails). An
+  agent that was already running is restarted, so it logs in with the keys just registered (a
+  link stopped after three 4401 closes does not retry by itself). `wy agent disable` stops and removes the service
   and sets `enabled = false`; keys stay (`wy uninstall --purge` removes them). `wy uninstall`
   removes the unit too (found by its file, not the ledger: enabling is not a setup step) and
   leaves `enabled` and the keys; `wy update` rewrites and restarts it like the hub's.
