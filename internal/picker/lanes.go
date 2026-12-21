@@ -384,7 +384,10 @@ type LaneInput struct {
 	HubDown bool
 	// Mover: Smart Account Switch's caps while it is on (nil: off).
 	Mover *MoverView
-	cur   LaneExpect // the estimate of the lane being placed (RankLanes)
+	// Only and Exclude: --account and --exclude, by account key (leftOut).
+	Only    string
+	Exclude map[string]bool
+	cur     LaneExpect // the estimate of the lane being placed (RankLanes)
 	// prior are picks of the same batch already made by earlier calls (tests that rank a
 	// batch one pick at a time).
 	prior []LanePick
@@ -1151,6 +1154,11 @@ func RankLanes(in LaneInput) (LaneResult, error) {
 				skip, why, level, capped, soft, last, fwdFree, expiring = true, OffText, 9, false, false, true, nil, false
 				d = DrainInfo{}
 			}
+			left := leftOut(in.Only, in.Exclude, acc.Key)
+			if left != "" {
+				skip, why, level, capped, soft, last, fwdFree, expiring = true, left, 9, false, false, true, nil, false
+				d = DrainInfo{}
+			}
 			row := LaneRow{Key: acc.Key, Protected: prot, Score: sc, Skip: skip, Reason: why, Weekly: v.w, WeeklyM: v.wM, FiveHour: v.h,
 				Reserve: v.wRes, HoursToReset: v.hrs, Leases: v.leaseN, Burst: v.capN, BurstCap: cp, Capped: capped,
 				Added5: v.add5, Meter5: v.m5, Meter7: v.m7, Margin5: v.g5, Margin7: v.g7, WeeklyCap: cap7, FiveHourCap: cap5, SampleAgeMin: v.ageMin, FiveReset: v.fiveRst,
@@ -1163,7 +1171,7 @@ func RankLanes(in LaneInput) (LaneResult, error) {
 			if v.hasLease {
 				row.LastLease = v.lastLease
 			}
-			if skip && !acc.Off {
+			if skip && !acc.Off && left == "" {
 				if d.On {
 					row.ETA = d.FreeAt
 				} else {

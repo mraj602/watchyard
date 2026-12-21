@@ -1773,7 +1773,17 @@ Unknown fields are reported by `wy doctor` as unknown keys.
 
 `wy account next [--strategy <s>] [--model <m>] [--n <K>] [--session-id <uuid>]...
 [--urgent] [--expect short|medium|long|<duration>] [--expect-minutes <N>] [--expect-tokens <N>]
-[--env | --json | --explain] [--no-reserve] [--no-hub] [--exec [-- <cmd> [args...]]]`
+[--env | --json | --explain] [--no-reserve] [--no-hub] [--account <label>] [--exclude <label,label>]...
+[--exec [-- <cmd> [args...]]]`
+
+- `--account <label>` (a label or folder of this machine): the pick is that account or none.
+  It is judged as any account is; when it cannot take the session, its reason is printed
+  ("claude-6 cannot take it: …") and the exit code is 4. A named folder is the one printed even
+  when another folder shares its account. With `--provider grok|agy` it names that provider's
+  account.
+- `--exclude <label,label>` (repeatable): these accounts take no pick ("left out (--exclude)"
+  in `--explain` and `--json`), for example so a reviewer does not run on the author's account.
+  An unknown name in either flag places nothing (exit 4). With `--provider grok|agy`: exit 2.
 
 - **Also available for simpler work.** Every output (plain, `--explain`, `--json`), with or
   without `--task-kind`, whether or not Claude was placed, and with the exit code unchanged,
