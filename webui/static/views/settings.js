@@ -210,6 +210,19 @@ function advanced() {
   return h('section', { class: 'block', 'aria-label': 'Advanced' }, d);
 }
 
+// ---- theme ----------------------------------------------------------------------------------
+
+// Kept on this device (theme.js). In the desktop app the Hub view follows the app's own theme.
+function appearance() {
+  const theme = window.wyTheme;
+  if (inApp() || !theme) return null;
+  return section('Appearance',
+    h('div', { class: 'panel' },
+      h('div', { class: 'row row-ctl' }, h('span', { class: 'row-text' }, h('span', {}, 'Theme'), h('span', { class: 'muted small' }, 'For this device. System follows your light or dark setting.')),
+        select({ label: 'Theme', value: theme.get(), key: 'pref-theme', options: [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']],
+          onChange: (v) => { theme.set(v); again(); } }))));
+}
+
 // ---- install, version, sign out -----------------------------------------------------------
 
 function installBlock() {
@@ -300,6 +313,7 @@ export function render({ store: s }) {
     h('header', { class: 'page-head col' }, h('h1', {}, inApp() ? 'Hub settings' : 'Settings'), moreTabs('settings', { owner })),
     notifications(),
     prefs(),
+    appearance(),
     installBlock(),
     hubBlock(s),
     deviceBlock(),

@@ -42,6 +42,7 @@ import * as tabs from './tabs/index.js';
 import * as usage from './usage/index.js';
 import * as tray from './tray.js';
 import * as notify from './notify.js';
+import { THEMES } from '../shared/constants.js';
 import * as menu from './menu.js';
 import * as autostart from './autostart.js';
 import * as background from './background.js';
@@ -195,6 +196,9 @@ export async function boot(electron, opts = {}) {
 
   made.protocol.handle();
   await made.store.load();
+  // Before any window: every page (shell, Hub view, account tabs) reads it as prefers-color-scheme.
+  const theme = made.store.get().settings?.theme;
+  if (electron.nativeTheme && THEMES.includes(theme)) electron.nativeTheme.themeSource = theme;
 
   made.wy = m.wy.create({
     env, fs, path, log, platform, resourcesPath: process.resourcesPath ?? '',

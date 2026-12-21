@@ -119,7 +119,7 @@ const bad = {
   'hub:service': [{ action: 'restart' }, {}],
   'seat:update': [{ label: 'x' }, { seat: 'seat_x' }, { seat: SEAT, label: 'Work' }, { seat: SEAT, colour: '#FFF' }, { seat: SEAT, colour: 'red' }],
   'accounts:share': [{ folder: '~/.claude; rm -rf /', share: 'all' }, { folder: '~/x', share: 'ALL' }, { folder: '~/x' }],
-  'settings:set': [{ keep_running: 1 }, { theme: 'dark' }],
+  'settings:set': [{ keep_running: 1 }, { theme: 'sepia' }],
   'app:open-release': [{}],
   toast: [{ level: 'debug', text: 'x' }, { level: 'info', text: '' }],
 };

@@ -234,6 +234,8 @@ the Hub tab. It lasts 30 days. Keys and Peers are the board's own pages, shown i
 - **About:** the versions of this app, wy and the hub, and the update notice.
 - **Notifications** and **Background:** run at login, start hidden, keep running when the
   window is closed, tray.
+- **Appearance:** the theme, System (default), Light or Dark, for this computer. It applies to
+  the app, the Hub tab and the account tabs.
 - **Hub settings:** links to the board's Machines, Alerts and rules, Devices, Phone pairing
   and Settings pages.
 

@@ -17,7 +17,7 @@
 // - about: deps.about (app, Electron and Chromium versions, platform), when boot gives it.
 // - update: shared/version.js updateNotice of the app's version against the hub's and wy's.
 
-import { WARNING_VERSION, READING_ON, READING_OFF, READING_NEVER_ASKED, STATE_PUSH_DEBOUNCE_MS, TAB_ID_RE } from '../shared/constants.js';
+import { WARNING_VERSION, READING_ON, READING_OFF, READING_NEVER_ASKED, STATE_PUSH_DEBOUNCE_MS, TAB_ID_RE, THEMES } from '../shared/constants.js';
 import { TOAST_LEVELS, SEAT_ID_PATTERN } from '../shared/ipc.js';
 import { updateNotice } from '../shared/version.js';
 
@@ -203,6 +203,7 @@ function settingsState(s, stored, hubBackend) {
     start_hidden: bool(src.start_hidden),
     autostart: bool(src.autostart),
     close_notice_shown: bool(src.close_notice_shown),
+    theme: THEMES.includes(src.theme) ? src.theme : 'system',
   };
   if (typeof src.storage_backend === 'string') out.storage_backend = src.storage_backend.slice(0, 40);
   else if (typeof hubBackend === 'string') out.storage_backend = hubBackend.slice(0, 40); // the hub's token store knows it too

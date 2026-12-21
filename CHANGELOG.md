@@ -45,6 +45,9 @@ All notable changes to Watchyard are recorded here. The format follows
 - **`wy account next --account <label>` and `--exclude <label,label>`** (setup.md 8.5, Flags).
   `--account` now places a Claude session on that account or on none (its reason, exit 4); it
   was ignored and another account was leased. `--exclude` leaves accounts out of the pick.
+- **Light, dark or system theme** (#16): Settings → Appearance on the board and in the desktop
+  app, kept per device, System by default.
+
 - **Agents: task-kind advice, `wy fit`, `wy bench run` and a providers hook line**
   (docs/providers.md, Routing facts, fit and bench). `wy account next --task-kind <kind>` adds
   a facts-only `advice` block per provider and model; `--provider grok|agy --exec -- <prompt>`

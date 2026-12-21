@@ -402,6 +402,7 @@ async function ownerFlow(sizeName, w, hgt) {
   await visit(page, sizeName, 'o-alerts', '#/more/alerts', '[data-key=rule-asked]');
   await visit(page, sizeName, 'o-devices', '#/more/devices', '.dev-list');
   await accountsFlow(page, sizeName);
+  await themeFlow(page, sizeName);
   await orderFlow(page, sizeName);
   await machinesFlow(page, sizeName);
   // Owner switches edit the global rule.
@@ -524,6 +525,23 @@ async function accountsFlow(page, sizeName) {
   await page.waitForFunction(() => document.querySelectorAll('.acct-detail').length === 0, { timeout: 3000 }).catch(() => fail(t('Collapse all did not close every row')));
   await providerTabsFlow(page, sizeName, t);
   await usageFlow(page, sizeName);
+}
+
+// Settings → Appearance (pwa.md 6, Theme): the choice wins over the system, is there again on
+// the next load, and System follows the system.
+async function themeFlow(page, sizeName) {
+  const t = (m) => page.tag(`theme: ${m}`);
+  const state = () => page.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor]);
+  await visit(page, sizeName, 'o-theme', '#/more/settings', '[data-key=pref-theme]');
+  await page.select('[data-key=pref-theme]', 'dark');
+  const dark = await state();
+  if (dark[0] !== 'dark' || dark[1] !== 'rgb(18, 20, 22)') fail(t(`dark gives ${dark}`));
+  await page.reload();
+  await page.waitForSelector('[data-key=pref-theme]');
+  if ((await state())[0] !== 'dark') fail(t('the choice was lost on reload'));
+  await page.select('[data-key=pref-theme]', 'system');
+  const sys = await state();
+  if (sys[0] !== 'light' || sys[1] === dark[1]) fail(t(`system gives ${sys}`));
 }
 
 // Provider tabs (providers.md): Grok shows a note and no estimate, Antigravity an open link.

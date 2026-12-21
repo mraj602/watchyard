@@ -2,7 +2,7 @@
 // shows the window or applies --autostart=on|off, close-to-tray with the one-time notice, and the
 // before-quit flush. Also owns `settings:set` (settings(), setSettings(patch)) because it is
 // the module that holds the autostart, the store's `settings` and the `settings` bus event.
-import { FLAG_AUTOSTART, FLAG_BACKGROUND } from '../shared/constants.js';
+import { FLAG_AUTOSTART, FLAG_BACKGROUND, THEMES } from '../shared/constants.js';
 
 export const NOTICE_TITLE = 'Watchyard is still running';
 export const NOTICE_WITH_TRAY = 'Watchyard keeps running in the tray. Quit from the tray menu.';
@@ -73,6 +73,7 @@ export function create(deps) {
       start_hidden: s.start_hidden === true,
       autostart: on,
       close_notice_shown: s.close_notice_shown === true,
+      theme: THEMES.includes(s.theme) ? s.theme : 'system',
       storage_backend: backend,
     };
   }
@@ -85,12 +86,15 @@ export function create(deps) {
 
   async function setSettings(patch = {}) {
     const keys = BOOL_KEYS.filter((k) => typeof patch[k] === 'boolean');
-    if (keys.length > 0) {
+    const theme = THEMES.includes(patch.theme) ? patch.theme : null;
+    if (keys.length > 0 || theme) {
       await store.update((draft) => {
         draft.settings = draft.settings ?? {};
         for (const k of keys) draft.settings[k] = patch[k];
+        if (theme) draft.settings.theme = theme;
       });
     }
+    if (theme && electron.nativeTheme) electron.nativeTheme.themeSource = theme;
     if (typeof patch.autostart === 'boolean') await autostart.set(patch.autostart);
     return publish();
   }

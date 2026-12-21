@@ -664,6 +664,7 @@ export function start({ wy, root }) {
     ['tabs', 'Account tabs'],
     ['folders', 'Claude Code folders'],
     ['login', 'Start at login'],
+    ['appearance', 'Appearance'],
     ['about', 'About'],
   ];
 
@@ -685,7 +686,7 @@ export function start({ wy, root }) {
     const main = h('div', { class: 'page-main' },
       h('h1', { text: 'App settings' }),
       banners.length ? h('div', { class: 'banners' }, banners) : null,
-      sectionComputer(), sectionNotify(), sectionTabs(), sectionFolders(), sectionLogin(), sectionAbout());
+      sectionComputer(), sectionNotify(), sectionTabs(), sectionFolders(), sectionLogin(), sectionAppearance(), sectionAbout());
     return h('div', { class: 'page' }, nav, main);
   }
 
@@ -956,6 +957,17 @@ export function start({ wy, root }) {
       h('div', { class: 'card card-pad' },
         h('div', { class: 'switches' },
           sw('set-autostart', 'Start Watchyard when I log in', s.autostart, settingSwitch('autostart'), { hint: 'Off by default. A login start goes to the tray; any other start shows the window.' }))));
+  }
+
+  // -- appearance
+
+  function sectionAppearance() {
+    const current = state.settings.theme || 'system';
+    return section('appearance', 'Appearance', null,
+      h('div', { class: 'card card-pad' }, h('div', { class: 'fields' }, h('label', { class: 'field' }, 'Theme',
+        h('select', { fk: 'set-theme', disabled: busy('set-theme'), onchange: (e) => settingSwitch('theme')(e.target.value) },
+          [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, label]) => h('option', { value: v, text: label, selected: v === current })))))),
+      h('p', { class: 'hint small', text: 'For this computer: the app, the Hub view and the account tabs. System follows your light or dark setting.' }));
   }
 
   // -- about

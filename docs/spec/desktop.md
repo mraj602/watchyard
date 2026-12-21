@@ -30,7 +30,7 @@ pairing.md (desktop codes, owner links), machines.md 4.4 (admin channel).
              "seat": null,
              "expect": {"seat": "seat_01J…", "account": "5a2e…", "org": "c41b…", "label": "claude-6"}}],
    "settings": {"keep_running": true, "notifications": true, "start_hidden": false,
-                "close_notice_shown": false}}
+                "close_notice_shown": false, "theme": "system"}}
   ```
 
   `reading` is one of `"on"`, `"off"` or `"never_asked"`. `stopped` is `null` or
@@ -195,7 +195,7 @@ not used). Before calling a handler it checks the following.
 | `seat:update` | `{seat, label?, colour?}` (owner; `PATCH /v1/accounts/{seat}`) | `{ok, error?}` | C |
 | `accounts:local` | — | `wy account list --json` result | C |
 | `accounts:share` | `{folder, share: string}` | `{ok, error?}` | C |
-| `settings:set` | `{keep_running?, notifications?, autostart?, start_hidden?}` | `Settings` | E |
+| `settings:set` | `{keep_running?, notifications?, autostart?, start_hidden?, theme?}` | `Settings` | E |
 | `app:open-release` | — (opens the release page of the update notice, C8, through `openExternalSafe`) | `{ok}` | C |
 | push `state` | `ShellState` (debounced 100 ms) | | A (state is assembled from every module through `bus.js`) |
 | push `toast` | `{level, text}` | | A |
@@ -571,6 +571,11 @@ scripts. Claude tabs are unchanged. `challenges.cloudflare.com` frames are allow
     local hub the service state with Start and Stop.
   - **Notifications** and **Background:** run at login, start hidden, keep running when
     closed, tray.
+  - **Appearance:** Theme, **System** (default), **Light** or **Dark** (`settings.theme` in
+    `app-state.json`, per computer). It sets `nativeTheme.themeSource` before the window is
+    made, so the shell, the Hub view (which has no Theme control of its own, pwa.md 6) and the
+    account tabs start in that theme, and the window background follows it. The Windows tray
+    ink keeps following the system theme (C9).
   - **Hub settings** links: Machines, Alerts and rules, Devices, Phone pairing, the hub's own
     Settings. Each opens the Hub view at its route (pwa.md 3).
   - **About:** this app's version, wy's (`wy desktop info` → `wy`), the hub's, Electron,
@@ -606,7 +611,7 @@ scripts. Claude tabs are unchanged. `challenges.cloudflare.com` frames are allow
   (16, 22, 24, 32 px with `@2x`; the dark ink for light bars, the light ink for dark bars. Linux
   always uses the light ink: GNOME, KDE and most panels are dark even under a light system theme
   (black on black was invisible), and `WATCHYARD_TRAY_ICON=dark|light` overrides it for an odd
-  panel. Windows follows `nativeTheme.shouldUseDarkColors` and swaps on theme change; macOS uses
+  panel. Windows follows `nativeTheme.shouldUseDarkColorsForSystemIntegratedUI` (the taskbar, not the app's Theme) and swaps on theme change; macOS uses
   the `trayTemplate` template images). "Needs you" is a small dot at the top-right of the glyph; the
   count is in the tooltip ("2 sessions need you") and the first menu line. macOS also sets
   `app.dock.setBadge`; Windows uses `win.setOverlayIcon` (a dot); Linux uses `app.setBadgeCount`

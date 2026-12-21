@@ -7,7 +7,7 @@
 // Adding or changing a channel is a contract change: desktop.md C3
 // first, then this table, then the preload.
 
-import { TAB_ID_PATTERN, TAB_KINDS, TAB_NAME_MAX } from './constants.js';
+import { TAB_ID_PATTERN, TAB_KINDS, TAB_NAME_MAX, THEMES } from './constants.js';
 
 export const INVOKE = 'invoke';
 export const PUSH = 'push';
@@ -121,7 +121,7 @@ export const CHANNELS = Object.freeze({
 
   'settings:set': {
     kind: INVOKE, fn: 'setSettings', handler: 'settings', returns: 'Settings',
-    args: obj({ keep_running: BOOL, notifications: BOOL, autostart: BOOL, start_hidden: BOOL }),
+    args: obj({ keep_running: BOOL, notifications: BOOL, autostart: BOOL, start_hidden: BOOL, theme: { type: 'string', max: 6, enum: THEMES } }),
   },
   // The update notice's link (C8): main opens the release page itself, through openExternalSafe.
   'app:open-release': { kind: INVOKE, fn: 'openRelease', handler: 'hub', args: null, returns: '{ok}' },
@@ -307,5 +307,6 @@ function check(channel, path, s, v) {
  * @property {boolean} start_hidden
  * @property {boolean} autostart      read from the OS (autostart.js), not stored
  * @property {boolean} close_notice_shown
+ * @property {'system'|'light'|'dark'} theme
  * @property {'basic_text'|string|null} [storage_backend]  safeStorage backend; 'basic_text' shows a warning
  */

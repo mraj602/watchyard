@@ -527,6 +527,16 @@ Open windows get `postMessage({type: "push", payload})` so the Now screen refres
 `pushsubscriptionchange` (Chrome, Firefox; Safari does not fire it): subscribe again with the
 same VAPID key and `POST /v1/push/targets`.
 
+### Theme
+
+Settings → Appearance → **Theme** offers **System** (default), **Light** and **Dark**. The
+choice is kept per device in `localStorage` (`wy-theme`; System stores nothing). `theme.js`, a
+classic script in `<head>` (the CSP allows no inline script), sets
+`<html data-theme="light|dark">` before the first paint, so a page never shows the other theme
+first; on System it follows `prefers-color-scheme` as it changes. A forced theme also sets both
+`theme-color` metas. In the desktop app the Hub view has no Theme control: it follows the app's
+own theme (desktop.md C7).
+
 ## 6. Turning notifications on
 
 Settings → Notifications shows one of: "Not supported here", "Install first" (iOS, not
