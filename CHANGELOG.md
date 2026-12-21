@@ -81,6 +81,9 @@ All notable changes to Watchyard are recorded here. The format follows
 
 - **Peers: no rows for Grok and Antigravity accounts.** Settings → Peers listed them in the
   account matrix although they cannot be peers.
+- A link left half-dead by a network change or a suspend is noticed: the agent pings at least
+  every 60 s and reconnects when no pong comes in 30 s, and the hub drops a machine that does
+  not answer its ping.
 - `wy update` says the hub or agent service is not running instead of "restarted" when the
   installed unit is stopped (#20).
 - `wy agent enable` restarts an agent that is already running, so a link that stopped after three
