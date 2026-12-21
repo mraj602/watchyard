@@ -163,6 +163,9 @@ All notable changes to Watchyard are recorded here. The format follows
   optional `peers_list` field `find`; an older hub ignores it.
 - CI: the Windows setup end-to-end job no longer needs `unzip`, which the runner's Git Bash
   does not have.
+- **Two commands that change `config.toml` at the same moment no longer lose one change** (`wy
+  account mode`, `drain`, `wy config set` and the others): each loads, changes and saves it under
+  one lock.
 - **`wy account next`: no lane just before a 5-hour reset that it would outlive over the cap**
   (setup.md 8.5). A draining account's raised ceiling near its reset is now only for lanes
   that end before it.

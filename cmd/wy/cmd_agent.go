@@ -187,18 +187,14 @@ func setPeersEnabled(on bool) error {
 	if err != nil {
 		return err
 	}
-	f, err := config.Load(d.Config.Path)
-	if err != nil {
-		return err
-	}
 	v := "false"
 	if on {
 		v = "true"
 	}
-	if err := f.Set("peers.enabled", []string{v}); err != nil {
-		return err
-	}
-	return f.Save()
+	_, err = config.Update(d.Config.Path, d.State.Path, func(f *config.File) error {
+		return f.Set("peers.enabled", []string{v})
+	})
+	return err
 }
 
 // agentEnable is `wy agent enable [--repin-hub]` (peers.md 2.1): the keys step, then peers

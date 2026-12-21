@@ -58,7 +58,6 @@ func runDirectPush(args []string, stdout, stderr io.Writer) error {
 
 type directEnv struct {
 	dirs paths.Dirs
-	file *config.File
 	cfg  config.Config
 }
 
@@ -75,7 +74,7 @@ func loadDirectEnv() (directEnv, error) {
 	if err != nil {
 		return directEnv{}, err
 	}
-	return directEnv{dirs: d, file: f, cfg: cfg}, nil
+	return directEnv{dirs: d, cfg: cfg}, nil
 }
 
 func (e directEnv) options() (directpush.Options, error) {
@@ -149,21 +148,18 @@ func directPushOn(args []string, stdout, stderr io.Writer) error {
 		}
 	}
 
-	if err := e.file.Set("push.direct.enabled", []string{"true"}); err != nil {
-		return err
-	}
-	if err := e.file.Set("push.direct.server", []string{srv}); err != nil {
-		return err
-	}
-	if err := e.file.Set("push.direct.private", []string{strconv.FormatBool(priv)}); err != nil {
-		return err
-	}
-	if set["after"] {
-		if err := e.file.Set("push.direct.after_s", []string{strconv.Itoa(int(after.Seconds()))}); err != nil {
-			return err
+	if _, err := config.Update(e.dirs.Config.Path, e.dirs.State.Path, func(f *config.File) error {
+		kv := [][2]string{{"push.direct.enabled", "true"}, {"push.direct.server", srv}, {"push.direct.private", strconv.FormatBool(priv)}}
+		if set["after"] {
+			kv = append(kv, [2]string{"push.direct.after_s", strconv.Itoa(int(after.Seconds()))})
 		}
-	}
-	if err := e.file.Save(); err != nil {
+		for _, x := range kv {
+			if err := f.Set(x[0], []string{x[1]}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "Direct push is on: %s, private %v. The topic is in %s (never in config.toml).\n",
@@ -217,10 +213,9 @@ func directPushOff(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := e.file.Set("push.direct.enabled", []string{"false"}); err != nil {
-		return err
-	}
-	if err := e.file.Save(); err != nil {
+	if _, err := config.Update(e.dirs.Config.Path, e.dirs.State.Path, func(f *config.File) error {
+		return f.Set("push.direct.enabled", []string{"false"})
+	}); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "Direct push is off. The topic stays in %s; delete it if you no longer use it.\n", directpush.SecretPath(e.dirs.State.Path))

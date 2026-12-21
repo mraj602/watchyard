@@ -387,9 +387,9 @@ func machineAdd(ctx context.Context, e *machineEnv, args []string, stdout, stder
 		_ = enc.Encode(out)
 	}
 	if err == nil && *hubAdmin != "" && *hubAdmin != cfg.Machines.HubAdmin && file != nil && !o.DryRun {
-		if serr := file.Set("machines.hub_admin", []string{*hubAdmin}); serr == nil {
-			_ = file.Save()
-		}
+		_, _ = config.Update(e.dirs.Config.Path, e.dirs.State.Path, func(f *config.File) error {
+			return f.Set("machines.hub_admin", []string{*hubAdmin})
+		})
 	}
 	if err != nil {
 		var ee *machineadd.ExitError
