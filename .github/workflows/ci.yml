@@ -327,7 +327,9 @@ jobs:
           export USERPROFILE="$(cygpath -w "$home")" HOME="$home"
           export PATH="$out/bin:$PATH"
           mkdir -p "$home/.local/bin"
-          unzip -o -q "$out"/release/wy_*_windows_amd64.zip wy.exe -d "$home/.local/bin"
+          # Git Bash on the runner has no unzip, and its GNU tar cannot read a zip; Windows' own
+          # tar.exe (bsdtar) can.
+          "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$out"/release/wy_*_windows_amd64.zip -C "$home/.local/bin" wy.exe
           "$home/.local/bin/wy.exe" setup --yes --json --add work:amber,client --hub later --no-timer > "$RUNNER_TEMP/s1.json"
           test -f "$home/.local/bin/claude-2.cmd"
           test -f "$home/.local/bin/claude-3.cmd"

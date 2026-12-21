@@ -158,6 +158,8 @@ All notable changes to Watchyard are recorded here. The format follows
   ended session is `target_gone` ("has ended"), and when the hub cannot be asked (also: the
   agent is not running) it says so instead of "no session matches". The hub answers the new
   optional `peers_list` field `find`; an older hub ignores it.
+- CI: the Windows setup end-to-end job no longer needs `unzip`, which the runner's Git Bash
+  does not have.
 - **Smart Account Switch: no move onto an account just before its 5-hour reset that its next
   window cannot hold** (setup.md 8.6, Destination near its reset). A destination resetting
   within 30 minutes was judged only to its reset, so any burn fit (live: claude-7, resetting at
