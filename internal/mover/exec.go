@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -152,7 +153,7 @@ func Execute(h Host, l Launch, t Target, template, note, log string) ([]string, 
 			// takes the screen (its alternate screen), and again when it ends.
 			cmd = "printf '\\n%s\\n\\n' " + Shell([]string{l.Message}) + "; sleep 4; " + cmd
 		}
-		if err := h.Tmux("respawn-pane", "-k", "-t", l.Pane, "-c", l.CWD, "bash -ic "+Shell([]string{cmd})); err != nil {
+		if err := h.Tmux("respawn-pane", "-k", "-t", l.Pane, "-c", tmuxLiteral(l.CWD), "bash -ic "+Shell([]string{cmd})); err != nil {
 			return argv, fmt.Errorf("tmux respawn-pane: %w (start it by hand: cd %s && %s)", err, Shell([]string{l.CWD}), Shell(argv))
 		}
 		_ = h.Tmux("set-option", "-p", "-u", "-t", l.Pane, "remain-on-exit")
@@ -217,6 +218,10 @@ func Execute(h Host, l Launch, t Target, template, note, log string) ([]string, 
 	}
 	return argv, nil
 }
+
+// tmuxLiteral escapes s where tmux expands formats (respawn-pane -c): "#(cmd)" in a folder's
+// name would run cmd, and "#S" or "#{...}" would name another folder.
+func tmuxLiteral(s string) string { return strings.ReplaceAll(s, "#", "##") }
 
 // AwaitResumed looks for up to ResumeSeen for l's resumed session on t after a background
 // launch at since. id is its session id when it runs ("" when none was seen); a session id

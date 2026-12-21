@@ -501,3 +501,15 @@ func TestResumeArgsNamesRemoteControl(t *testing.T) {
 		t.Errorf("blank name: %v", a)
 	}
 }
+
+// tmux expands formats in respawn-pane -c: a folder named "#(cmd)" must not run cmd.
+func TestExecuteTmuxFolderIsLiteral(t *testing.T) {
+	h := &fakeHost{}
+	l := Launch{PID: 42, SessionID: "s1", Slot: "/h/.claude-4", CWD: "/w/#(touch x)/C#", Kind: KindTmux, Pane: "%5"}
+	if _, err := Execute(h, l, Target{Dir: "/h/.claude-2"}, "", "N", ""); err != nil {
+		t.Fatal(err)
+	}
+	if all := strings.Join(h.calls, "\n"); !strings.Contains(all, "-c /w/##(touch x)/C## bash -ic") {
+		t.Errorf("the folder is not escaped for tmux:\n%s", all)
+	}
+}
