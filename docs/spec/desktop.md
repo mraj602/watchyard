@@ -30,7 +30,7 @@ pairing.md (desktop codes, owner links), machines.md 4.4 (admin channel).
              "seat": null,
              "expect": {"seat": "seat_01J…", "account": "5a2e…", "org": "c41b…", "label": "claude-6"}}],
    "settings": {"keep_running": true, "notifications": true, "start_hidden": false,
-                "close_notice_shown": false, "theme": "system"}}
+                "close_notice_shown": false, "theme": "system", "mute_categories": []}}
   ```
 
   `reading` is one of `"on"`, `"off"` or `"never_asked"`. `stopped` is `null` or
@@ -195,7 +195,7 @@ not used). Before calling a handler it checks the following.
 | `seat:update` | `{seat, label?, colour?}` (owner; `PATCH /v1/accounts/{seat}`) | `{ok, error?}` | C |
 | `accounts:local` | — | `wy account list --json` result | C |
 | `accounts:share` | `{folder, share: string}` | `{ok, error?}` | C |
-| `settings:set` | `{keep_running?, notifications?, autostart?, start_hidden?, theme?}` | `Settings` | E |
+| `settings:set` | `{keep_running?, notifications?, autostart?, start_hidden?, theme?, mute_categories?}` | `Settings` | E |
 | `app:open-release` | — (opens the release page of the update notice, C8, through `openExternalSafe`) | `{ok}` | C |
 | push `state` | `ShellState` (debounced 100 ms) | | A (state is assembled from every module through `bus.js`) |
 | push `toast` | `{level, text}` | | A |
@@ -570,7 +570,7 @@ scripts. Claude tabs are unchanged. `challenges.cloudflare.com` frames are allow
   - **Hub:** URL, connected, version, owner yes/no ("Sign in as owner"), pairing, and for a
     local hub the service state with Start and Stop.
   - **Notifications** and **Background:** run at login, start hidden, keep running when
-    closed, tray.
+    closed, tray, and a switch per notification category (C9).
   - **Appearance:** Theme, **System** (default), **Light** or **Dark** (`settings.theme` in
     `app-state.json`, per computer). It sets `nativeTheme.themeSource` before the window is
     made, so the shell, the Hub view (which has no Theme control of its own, pwa.md 6) and the
@@ -603,8 +603,15 @@ scripts. Claude tabs are unchanged. `challenges.cloudflare.com` frames are allow
   ("7-day dropped 64% → 31%", without the leading account name the title already says)
   when the alert carries one, else its trigger in words ("usage reset", "changed account",
   "weekly use dropped: something changed, check", "limits changed"). An alert id is notified once per run. No notification is shown when
-  `settings.notifications` is false, or when the window is focused and showing the Hub view
+  `settings.notifications` is false, when the alert's category is in
+  `settings.mute_categories`, or when the window is focused and showing the Hub view
   on that session.
+- Categories (push.md 5.5): **Sessions**, **Limits**, **Account switch**, **Drain**, **Usage
+  notices** and **Machines**, the same names, texts and triggers as the board and the phone
+  (`shared/notify-categories.js`); all on by default. The app is not a push target, so the
+  choice is kept on this computer (`app-state.json`) and filtered here, not sent to the hub. A
+  trigger the app does not know is shown. The category switches are greyed while the main
+  notification switch is off.
 - There are no Snooze or Seen buttons, because the desktop token has no `push` scope. The
   board's buttons work with an owner session.
 - Tray: a monochrome chevron glyph (no tile) from committed PNGs under `assets/tray/{dark,light}/`

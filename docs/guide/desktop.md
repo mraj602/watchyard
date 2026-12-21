@@ -241,6 +241,10 @@ the Hub tab. It lasts 30 days. Keys and Peers are the board's own pages, shown i
 
 ## Notifications and tray
 
+App settings, Notifications has one switch for all notifications and one for each kind, the
+same kinds as on the phone: Sessions, Limits, Account switch, Drain, Usage notices and
+Machines. All are on by default, and the choice applies to this computer only.
+
 When the hub fires an alert, the app shows an OS notification: the account and project in
 the title, the trigger ("asked a question", "needs permission", "5-hour at 82 %") and the
 question, cut short. Clicking it opens that session in the Hub tab. Desktop notifications have

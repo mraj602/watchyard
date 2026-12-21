@@ -47,7 +47,8 @@ All notable changes to Watchyard are recorded here. The format follows
   was ignored and another account was leased. `--exclude` leaves accounts out of the pick.
 - **Light, dark or system theme** (#16): Settings → Appearance on the board and in the desktop
   app, kept per device, System by default.
-
+- **Desktop notification categories.** App settings → Notifications has the phone's kinds
+  (Sessions, Limits, Account switch, Drain, Usage notices, Machines), each on by default.
 - **Agents: task-kind advice, `wy fit`, `wy bench run` and a providers hook line**
   (docs/providers.md, Routing facts, fit and bench). `wy account next --task-kind <kind>` adds
   a facts-only `advice` block per provider and model; `--provider grok|agy --exec -- <prompt>`

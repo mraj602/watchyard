@@ -8,6 +8,7 @@
 // page, so anything the person must see while a tab is selected (dialogs) first asks main to
 // show the shell (selectView 'settings'), and restores the view when the dialog closes.
 
+import { CATEGORIES } from './shared/notify-categories.js';
 import { WARNING_VERSION } from '../shared/constants.js';
 import { barWidth, pct, bytes, plural } from '../shared/format.js';
 import {
@@ -946,8 +947,19 @@ export function start({ wy, root }) {
       h('div', { class: 'card card-pad' },
         h('div', { class: 'switches' },
           sw('set-notifications', 'Notify me when a session needs me', s.notifications, settingSwitch('notifications'), { hint: 'From hub alerts only. The hub decides what and when, including quiet hours.' }),
-          sw('set-keep_running', 'Keep running in the tray when the window is closed', s.keep_running, settingSwitch('keep_running')))));
+          sw('set-keep_running', 'Keep running in the tray when the window is closed', s.keep_running, settingSwitch('keep_running')))),
+      h('p', { class: 'hint small', text: 'Turn a kind of notification off on this computer.' }),
+      h('div', { class: 'card card-pad' }, h('div', { class: 'switches', fk: 'notify-cats' }, CATEGORIES.map((c) => {
+        const muted = s.mute_categories || [];
+        const on = !muted.includes(c.id);
+        return sw(`cat-${c.id}`, c.label, on, () => setMuted(on ? [...muted, c.id] : muted.filter((x) => x !== c.id)), { disabled: !s.notifications, hint: c.sub });
+      }))));
   }
+
+  const setMuted = (mute_categories) => act('set-mute_categories', async () => {
+    const r = await wy.setSettings({ mute_categories });
+    if (r && typeof r === 'object') state = { ...state, settings: { ...state.settings, ...r } };
+  });
 
   // -- start at login
 

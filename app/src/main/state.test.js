@@ -69,7 +69,7 @@ test('snapshot before anything is known', () => {
   const { st } = setup();
   assert.deepEqual(st.snapshot(), {
     tabs: [], missing: [], view: 'hub', hub: defaultHub(),
-    settings: { keep_running: true, notifications: true, start_hidden: false, autostart: false, close_notice_shown: false, theme: 'system' },
+    settings: { keep_running: true, notifications: true, start_hidden: false, autostart: false, close_notice_shown: false, theme: 'system', mute_categories: [] },
     banners: [], update: null,
   });
 });
@@ -160,11 +160,11 @@ test('hub state is copied field by field; needs_you from its own event; tokens n
 });
 
 test('settings: E events win; before that the stored settings', () => {
-  const store = { get: () => ({ settings: { keep_running: false, notifications: true, start_hidden: true, close_notice_shown: true, theme: 'system' } }) };
+  const store = { get: () => ({ settings: { keep_running: false, notifications: true, start_hidden: true, close_notice_shown: true, theme: 'system', mute_categories: [] } }) };
   const { bus, st } = setup({ store });
-  assert.deepEqual(st.snapshot().settings, { keep_running: false, notifications: true, start_hidden: true, autostart: false, close_notice_shown: true, theme: 'system' });
-  bus.emit('settings', { keep_running: true, notifications: false, start_hidden: false, autostart: true, close_notice_shown: false, theme: 'system', storage_backend: 'basic_text' });
-  assert.deepEqual(st.snapshot().settings, { keep_running: true, notifications: false, start_hidden: false, autostart: true, close_notice_shown: false, theme: 'system', storage_backend: 'basic_text' });
+  assert.deepEqual(st.snapshot().settings, { keep_running: false, notifications: true, start_hidden: true, autostart: false, close_notice_shown: true, theme: 'system', mute_categories: [] });
+  bus.emit('settings', { keep_running: true, notifications: false, start_hidden: false, autostart: true, close_notice_shown: false, theme: 'system', mute_categories: [], storage_backend: 'basic_text' });
+  assert.deepEqual(st.snapshot().settings, { keep_running: true, notifications: false, start_hidden: false, autostart: true, close_notice_shown: false, theme: 'system', mute_categories: [], storage_backend: 'basic_text' });
 });
 
 test('pushes are debounced to one per 100 ms and carry the newest state', () => {

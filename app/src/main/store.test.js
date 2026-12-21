@@ -23,7 +23,7 @@ test('first start: empty state, nothing written until the first update', async (
   assert.deepEqual(state, emptyState());
   assert.equal(recovered, null);
   await assert.rejects(fs.stat(file), { code: 'ENOENT' });
-  assert.deepEqual(emptyState(), { v: 1, tabs: [], settings: { keep_running: true, notifications: true, start_hidden: false, close_notice_shown: false, theme: 'system' } });
+  assert.deepEqual(emptyState(), { v: 1, tabs: [], settings: { keep_running: true, notifications: true, start_hidden: false, close_notice_shown: false, theme: 'system', mute_categories: [] } });
 });
 
 test('update writes atomically with mode 0600 and leaves no temp files', async (t) => {
@@ -89,7 +89,7 @@ test('unknown keys are kept at every level; settings get defaults; v is kept', a
   const { state } = await s.load();
   assert.deepEqual(state.future, { a: 1 });
   assert.equal(state.tabs[0].later, 'x');
-  assert.deepEqual(state.settings, { keep_running: false, notifications: true, start_hidden: false, close_notice_shown: false, theme: 'system', newer: 2 });
+  assert.deepEqual(state.settings, { keep_running: false, notifications: true, start_hidden: false, close_notice_shown: false, theme: 'system', mute_categories: [], newer: 2 });
   await s.update((d) => (d.settings.notifications = false));
   const disk = JSON.parse(await fs.readFile(file, 'utf8'));
   assert.deepEqual(disk.future, { a: 1 });
