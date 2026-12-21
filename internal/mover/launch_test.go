@@ -19,6 +19,10 @@ func TestKeptArgs(t *testing.T) {
 		{"-p --output-format json --resume=xyz do it", "-p --output-format json"},
 		{"--bg --model=sonnet -- the prompt", "--model=sonnet"},
 		{"--resume --verbose", "--verbose"},
+		{"--plugin-url https://x/p.zip --system-prompt-file s.md hello", "--plugin-url https://x/p.zip --system-prompt-file s.md"},
+		{"--autocompact 80% --debug api --file a:b c:d --verbose", "--autocompact 80% --debug api --file a:b c:d --verbose"},
+		{"--worktree fix-1 --tmux --model opus", "--model opus"},
+		{"-w --from-pr 12 --background --model opus", "--model opus"},
 	} {
 		if got := strings.Join(KeptArgs(strings.Fields(c.in)), " "); got != c.want {
 			t.Errorf("KeptArgs(%q) = %q, want %q", c.in, got, c.want)

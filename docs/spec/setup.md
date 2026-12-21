@@ -2324,7 +2324,8 @@ resumed session no longer tracks them), except a background session (below), wai
 for it to be gone, carries what the new account lacks, then starts `claude --resume <id>` with
 the session's own flags (cwd, `--model`, `--permission-mode`, `--settings`, `--mcp-config`,
 `--plugin-dir`, `--add-dir`, `--remote-control` ...; without `--resume`/`-c`/`--session-id`/
-`--fork-session`/`--bg-spare` and its first prompt) under the new account. Resume keeps the
+`--fork-session`/`--from-pr`/`--teleport`/`--bg-spare`, without `--worktree`/`--tmux` (it is
+resumed in the worktree it runs in), and without its first prompt) under the new account. Resume keeps the
 session id. **Carried:** the transcript (`projects/<project>/<id>.jsonl` and its `<id>/` folder)
 when the new folder's `projects/` is not the same folder (one that `wy account add` did not
 link); and folder trust, for every kind but `-p`: when the old account trusts the cwd (or a
