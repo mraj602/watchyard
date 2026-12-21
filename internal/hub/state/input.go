@@ -33,6 +33,8 @@ type Hook struct {
 	NotificationType string // Notification
 	ToolName         string // PreToolUse, PostToolUse, ...
 	StopHookActive   bool
+	// PermissionMode is the payload's permission_mode ("bypassPermissions", "default", ...).
+	PermissionMode string
 	// LastMessage is the Stop/StopFailure message tail (record derived.last_message). Valid
 	// only when HasLastMessage; when it is absent the detector never fires.
 	LastMessage    string
@@ -74,6 +76,7 @@ type hookPayload struct {
 	NotificationType string  `json:"notification_type"`
 	ToolName         string  `json:"tool_name"`
 	StopHookActive   bool    `json:"stop_hook_active"`
+	PermissionMode   string  `json:"permission_mode"`
 	LastAssistantMsg *string `json:"last_assistant_message"`
 }
 
@@ -87,7 +90,8 @@ func HookInput(id string, ts time.Time, payload []byte, lastMessage *string) (In
 		return Input{}, fmt.Errorf("state: decode hook payload: %w", err)
 	}
 	h := &Hook{
-		Name: p.Name, Source: p.Source, Reason: p.Reason, Error: p.Error,
+		PermissionMode: p.PermissionMode,
+		Name:           p.Name, Source: p.Source, Reason: p.Reason, Error: p.Error,
 		NotificationType: p.NotificationType, ToolName: p.ToolName, StopHookActive: p.StopHookActive,
 	}
 	if lastMessage != nil {

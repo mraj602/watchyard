@@ -234,6 +234,11 @@ func hookRule(cur State, h *Hook) rule {
 		}
 		return rule{to: Working}
 	case "PermissionRequest":
+		// In bypass mode the request is no proof of a prompt: a headless session shows none
+		// and goes on. A real prompt is followed by the permission_prompt Notification.
+		if h.PermissionMode == "bypassPermissions" {
+			return rule{}
+		}
 		return needsPermission(cur, "permission_request")
 	case "Notification":
 		switch h.NotificationType {
@@ -331,7 +336,9 @@ func (s *Session) applyList(ts time.Time, l *ListObs) {
 			cur = Done
 		}
 		switch {
-		case l.Status == "busy" && cur == Done:
+		// Claude Code reports "waiting" while a permission dialog is open, so "busy" says
+		// the prompt was answered.
+		case l.Status == "busy" && (cur == Done || cur == NeedsPermission):
 			s.set(ts, Working, "repaired", "session_list")
 		case l.Status == "idle" && cur == Working:
 			s.set(s.doneAt(ts, l.LastActive), Done, "repaired", "session_list")

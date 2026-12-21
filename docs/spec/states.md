@@ -64,7 +64,7 @@ move waits until the session is between steps (setup.md 8.6).
 | --- | --- | --- |
 | SessionStart | (all) | New session, seat, slot. |
 | UserPromptSubmit | — | Back to `working`; cancels pending alerts. |
-| PermissionRequest | (all) | `needs_permission`. |
+| PermissionRequest | (all) | `needs_permission` (not in bypass mode, section 3). |
 | Notification | (all) | Permission prompts, idle prompts, elicitation dialogs. |
 | PreToolUse | `AskUserQuestion\|ExitPlanMode` only | `asked`. One process only when these tools run, so it does not break that default. |
 | Stop | — | `done` or `asked`. Also triggers `wy scan` for the session. |
@@ -97,7 +97,8 @@ The current state of a session with no state yet is treated as `done`.
 | PreToolUse (`AskUserQuestion`, `ExitPlanMode`) | asked:tool | asked:tool | = | asked:tool | asked:tool | · asked:tool |
 | PreToolUse (other tool, opt-in) | = | working | working | working | working | · working |
 | PostToolUse, PostToolUseFailure (opt-in) | = | working | working | working | working | · working |
-| PermissionRequest | needs_permission | = | needs_permission | needs_permission | needs_permission | · needs_permission |
+| PermissionRequest (`permission_mode` not `bypassPermissions`) | needs_permission | = | needs_permission | needs_permission | needs_permission | · needs_permission |
+| PermissionRequest (`bypassPermissions`) | = | = | = | = | = | · = (then `done`) |
 | Notification `permission_prompt` | needs_permission | = | needs_permission | needs_permission | needs_permission | · needs_permission |
 | Notification `elicitation_dialog` | asked:elicitation | asked:elicitation | = | asked:elicitation | asked:elicitation | · asked:elicitation |
 | Notification `idle_prompt` | done:repaired | = | = | = | = | = |
@@ -113,7 +114,7 @@ The current state of a session with no state yet is treated as `done`.
 | UserPromptExpansion, TaskCreated, TaskCompleted, Setup, ConfigChange, InstructionsLoaded | = | = | = | = | = | = |
 | SessionEnd (`reason` = R) | ended:R | ended:R | ended:R | ended:R | ended:R | = |
 | Any other event name | = | = | = | = | = | = |
-| `session_list` lists it as `busy` | = | = | = | working:repaired | = | · working |
+| `session_list` lists it as `busy` | = | working:repaired | = | working:repaired | = | · working |
 | `session_list` lists it as `idle` | done:repaired | = | = | = | = | · done |
 | `session_list` lists it as `waiting` | = | = | = | = | = | · = |
 | `session_list` (complete) does not list it | see section 5 | | | | | = |
@@ -139,6 +140,13 @@ Notes on the table:
   SessionEnd, or (if opted in) tool event. A user who answers "yes" keeps the session in
   `needs_permission` until the turn ends, unless tool events are on. That is the trade-off
   of that default. The board shows "since" so a long-stale permission is visible.
+- **Bypass mode.** A `PermissionRequest` in `bypassPermissions` mode does not mean a person
+  is asked: a headless session shows no prompt and goes on working. When a prompt is shown,
+  Claude Code sends the `permission_prompt` Notification a few seconds later, and that one
+  sets `needs_permission`.
+- **`busy` repair of `needs_permission`.** Claude Code lists a session as `waiting` while a
+  permission dialog is open, so a list newer than the last event that says `busy` means the
+  prompt was answered.
 - **PermissionDenied** (seen in the 2.1.296 event list, not captured) means the prompt was
   answered "no", and Claude continues the turn, so `needs_permission` → `working`.
 - **Interrupts.** **Uncertain:** pressing Esc to interrupt a turn is not known to fire Stop.

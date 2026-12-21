@@ -98,6 +98,9 @@ All notable changes to Watchyard are recorded here. The format follows
   installed unit is stopped (#20).
 - `wy agent enable` restarts an agent that is already running, so a link that stopped after three
   4401 closes connects with the newly registered keys (#25).
+- A `bypassPermissions` session that is working no longer shows `needs_permission`: the bare
+  `PermissionRequest` event is ignored in that mode (a real prompt still sets the state through
+  its notification), and a session list that says `busy` clears a stale `needs_permission`.
 - Headless sessions started with `-n`/`--name` could show in `wy peers` under their folder's
   name until the hub got a session list: the hook now sends the name from Claude Code's
   session registry, so the hub names them from their first event.

@@ -365,7 +365,8 @@ func TestListRepair(t *testing.T) {
 		want string
 	}{
 		{"busy repairs done", []ev{{0, h("Stop"), nil}, {m, nil, list(true, true, "busy")}}, "working:repaired"},
-		{"busy keeps permission", []ev{{0, h("PermissionRequest"), nil}, {m, nil, list(true, true, "busy")}}, "needs_permission:permission_request"},
+		{"busy repairs permission", []ev{{0, h("PermissionRequest"), nil}, {m, nil, list(true, true, "busy")}}, "working:repaired"},
+		{"waiting keeps permission", []ev{{0, h("PermissionRequest"), nil}, {m, nil, list(true, true, "waiting")}}, "needs_permission:permission_request"},
 		{"busy keeps failed", []ev{{0, &Hook{Name: "StopFailure", Error: "rate_limit"}, nil}, {m, nil, list(true, true, "busy")}}, "failed:rate_limit"},
 		{"idle repairs working", []ev{{0, h("UserPromptSubmit"), nil}, {m, nil, list(true, true, "idle")}}, "done:repaired"},
 		{"idle keeps asked", []ev{{0, &Hook{Name: "Elicitation"}, nil}, {m, nil, list(true, true, "idle")}}, "asked:elicitation"},
@@ -444,5 +445,24 @@ func TestHookInputRecordMessageWins(t *testing.T) {
 	}
 	if _, err := HookInput("x", t0, []byte(`{`), nil); err == nil {
 		t.Error("bad json accepted")
+	}
+}
+
+// states.md 3: a bypassPermissions session is not blocked by a PermissionRequest alone (a
+// headless one shows no prompt); the permission_prompt Notification is.
+func TestBypassPermissionRequest(t *testing.T) {
+	bypass := &Hook{Name: "PermissionRequest", PermissionMode: "bypassPermissions"}
+	s := fold(ev{0, h("UserPromptSubmit"), nil}, ev{time.Second, bypass, nil})
+	if s.State != Working {
+		t.Fatalf("request alone: %s", s.State)
+	}
+	s = fold(ev{0, h("UserPromptSubmit"), nil}, ev{time.Second, bypass, nil},
+		ev{7 * time.Second, &Hook{Name: "Notification", NotificationType: "permission_prompt"}, nil})
+	if s.State != NeedsPermission {
+		t.Fatalf("with the prompt: %s", s.State)
+	}
+	in, err := HookInput("r", t0, []byte(`{"hook_event_name":"PermissionRequest","permission_mode":"bypassPermissions"}`), nil)
+	if err != nil || in.Hook.PermissionMode != "bypassPermissions" {
+		t.Fatalf("decode: %+v %v", in.Hook, err)
 	}
 }
