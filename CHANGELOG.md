@@ -8,6 +8,9 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
+- **Smart Account Switch: a finished session is not moved** (setup.md 8.6, Finished sessions),
+  neither off an account over its cap nor by a drain pull.
+
 - **Smart Account Switch: a young session with no lease is no longer moved** (setup.md 8.6,
   Young sessions). Its age now also comes from its transcript's first line.
 

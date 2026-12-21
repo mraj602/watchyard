@@ -80,3 +80,12 @@ func TestSessionBegan(t *testing.T) {
 		t.Fatalf("no transcript: %v", got)
 	}
 }
+
+// A finished session is never a candidate, however much it burned (the trigger and the pull).
+func TestFinishedIsNotMoved(t *testing.T) {
+	p := DefaultParams
+	s := Session{ID: "s1", Account: "acct:a/o", Rate: 50, Movable: true, Finished: true}
+	if got := p.excluded(s, &moveState{}, time.Unix(0, 0)); got != FinishedText {
+		t.Fatalf("excluded = %q", got)
+	}
+}

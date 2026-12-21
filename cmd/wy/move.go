@@ -539,6 +539,7 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 	burns := burnStats(ob.Tokens, now, params.BurnWindow)
 	ctx := map[string]float64{}
 	limitStop := map[string]bool{} // its last turn ended on a limit reply
+	ended := map[string]bool{}     // its last turn-boundary event is a normal Stop
 	prompts := map[string][]promptSeen{}
 	if recs, err := status.Load(filepath.Join(e.dirs.State.Path, "outbox"), now.Add(-status.Window)); err == nil {
 		lastEnd := map[string]time.Time{}
@@ -563,6 +564,7 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 				if !t.Before(lastEnd[p.SessionID]) {
 					lastEnd[p.SessionID] = t
 					limitStop[p.SessionID] = p.Event == "StopFailure" && p.Error == "rate_limit"
+					ended[p.SessionID] = p.Event == "Stop"
 				}
 			}
 			if p.Event == "UserPromptSubmit" {
@@ -616,6 +618,8 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 			}
 		}
 		s.Busy = l.Status == "busy"
+		// "shell" is idle with background shells running: not finished.
+		s.Finished = l.Status == "idle" && ended[l.SessionID]
 		// Its first prompt was its task when it is a lane, or when it was started with a prompt
 		// (a moved session's command line carries the move note instead: its own lease decides).
 		_, moved := last[l.SessionID]

@@ -493,3 +493,18 @@ func writeTranscript(t *testing.T, dir, sid string, at time.Time) {
 		t.Fatal(err)
 	}
 }
+
+// An idle session whose last turn ended with Stop is finished: the switch leaves it; by hand
+// it moves.
+func TestMoveLeavesFinishedSession(t *testing.T) {
+	f, h, run := moveFixture(t, 100, "idle")
+	f.hookEvents("5e55a0a0-0000-4000-8000-000000000001", "UserPromptSubmit", "Stop")
+	f.set("account.smart_switch", "on")
+	out, errOut, code := run("--plan")
+	if code != 0 || strings.Contains(out, "-> claude-2") || len(h.calls) != 0 {
+		t.Fatalf("finished: %d %q %q", code, out, errOut)
+	}
+	if out, errOut, code := run("lane-a", "2"); code != 0 {
+		t.Fatalf("by hand: %d %q %q", code, out, errOut)
+	}
+}
