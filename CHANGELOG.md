@@ -8,6 +8,9 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
+- **A moved session no longer lives in the timer service's cgroup** (setup.md 8.6, Own scope):
+  on Linux it starts in its own systemd scope, and the timer service no longer sets `Nice=10`.
+
 - **A pinned session keeps its pin when moved** (setup.md 8.6, Pinned sessions): Watchyard
   keeps it in its own state until the session ends or you pin it again in Claude Code, and the
   move note and `wy move --list` say so.

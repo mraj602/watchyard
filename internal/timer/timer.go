@@ -158,7 +158,9 @@ func SystemdService(e Env) string {
 		args = append(args, systemdQuote(a))
 	}
 	fmt.Fprintf(&b, "ExecStart=%s\n", strings.Join(args, " "))
-	b.WriteString("Nice=10\nTimeoutStartSec=60\n")
+	// No Nice=: what the pass starts (moved sessions, claude's supervisor) would inherit it,
+	// and an unprivileged process cannot take it back.
+	b.WriteString("TimeoutStartSec=60\n")
 	// `wy tick` starts the Smart Account Switch pass detached (it may wait minutes for a step
 	// to end); the default KillMode=control-group would kill it when tick exits.
 	b.WriteString("KillMode=" + SystemdKillMode + "\n")

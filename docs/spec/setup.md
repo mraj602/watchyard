@@ -2493,6 +2493,12 @@ detached pass when `wy tick` exits, and no timer pass ever finishes (live run, 1
 unit an older wy wrote is rewritten by the next `wy update`; `wy doctor` warns about one without
 it (a drop-in `watchyard-flush.service.d/*.conf` with `KillMode=process` counts).
 
+**Own scope.** A session the move starts (`-p`, `--bg`, and what `claude --bg` starts) runs,
+on Linux with a systemd user manager, in its own scope (`systemd-run --user --scope
+--collect`), not in the cgroup of the timer's service; without `systemd-run` it starts as a
+detached process, as before. The timer's service sets no `Nice=`: a child cannot raise its
+priority again (a unit an older wy wrote is rewritten by `wy update`).
+
 Why: SIGKILL ends claude, not the foreground command of its running tool call, which finishes
 on its own a little later; a resumed session that checks at once may not see its result and runs
 the step again (e2e v2: one step logged twice in 3 of 4 mid-turn moves). With the wait, every

@@ -43,7 +43,7 @@ func (h RealHost) Tmux(args ...string) error {
 }
 
 func (h RealHost) Start(dir string, argv []string, log string) (<-chan error, error) {
-	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd := detached(argv)
 	cmd.Dir = dir
 	cmd.Env = CleanEnv(os.Environ())
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -75,7 +75,7 @@ func (h RealHost) StartWait(dir string, argv []string, log string, wait time.Dur
 		return err
 	}
 	defer f.Close()
-	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd := detached(argv)
 	cmd.Dir = dir
 	cmd.Env = CleanEnv(os.Environ())
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
