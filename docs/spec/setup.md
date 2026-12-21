@@ -2329,11 +2329,14 @@ the session's own flags (cwd, `--model`, `--permission-mode`, `--settings`, `--m
 resumed in the worktree it runs in), and without its first prompt) under the new account. Resume keeps the
 session id. **Carried:** the transcript (`projects/<project>/<id>.jsonl` and its `<id>/` folder)
 when the new folder's `projects/` is not the same folder (one that `wy account add` did not
-link); and folder trust, for every kind but `-p`: when the old account trusts the cwd (or a
-folder above it) and the new one does not, `projects["<cwd>"].hasTrustDialogAccepted` is set in
-the new folder's `.claude.json` (that one value, through the same JSON editor as `wy setup`).
-Without it a resumed interactive session waits at "Do you trust this folder?" (default "No,
-exit") and `claude --bg` refuses with "Workspace not trusted" (e2e). The command is `account.move_launch` with `{dir}`,
+link). **Trust:** Claude Code asks "Do you trust this folder?" per account, a resumed
+interactive session waits at that question (default "No, exit") and `claude --bg` refuses with
+"Workspace not trusted". So for every kind but `-p` (which skips the question) an account is a
+destination only when its `.claude.json` trusts the session's cwd or a folder above it
+(`projects["<dir>"].hasTrustDialogAccepted`; only that key is read; for `~/.claude` either
+`.claude.json` counts). It is checked before the session is stopped, `--plan` and `wy move`
+say why an account cannot take it, `--force` does not override it, and Watchyard never writes
+Claude Code's files. The command is `account.move_launch` with `{dir}`,
 `{n}` (the N of `~/.claude-N`) and `{label}` filled and the arguments appended (e.g.
 `~/bin/claude-launch {n}`; a leading `~/` or `$HOME/` is expanded), else `env
 CLAUDE_CONFIG_DIR=<dir> claude`; started processes get this environment without

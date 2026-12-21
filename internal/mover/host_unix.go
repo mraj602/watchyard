@@ -171,16 +171,7 @@ func (h RealHost) Copies(dir, sid string, except int) []int {
 }
 
 func (h RealHost) Carry(l Launch, to string) error {
-	if err := CarryTranscript(l.Slot, to, l.SessionID); err != nil {
-		return err
-	}
-	// claude -p skips the trust check; an interactive session asks again, and claude --bg
-	// refuses an untrusted folder outright ("Workspace not trusted").
-	if l.Kind != KindHeadless {
-		_, err := CarryTrust(l.Slot, to, l.CWD)
-		return err
-	}
-	return nil
+	return CarryTranscript(l.Slot, to, l.SessionID)
 }
 
 func (h RealHost) Order(pid int, o RunOrder) error { return h.State.WriteOrder(pid, o) }

@@ -331,6 +331,9 @@ type Session struct {
 	MovedFrom string
 	// YoungRate: its measured burn while it is under Params.YoungGate (GateYoung set Rate to 0).
 	YoungRate float64
+	// Barred: the accounts (by key) that cannot take this session, each with why (the folder
+	// is not trusted there, the account switch is not allowed...).
+	Barred map[string]string
 	// Finished: its last turn ended (a Stop event) and nothing runs or is queued: moving it
 	// would only restart it to exit, so the switch never moves it (by hand it moves).
 	Finished bool
@@ -1560,6 +1563,10 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 		}
 		if p.Orgs == OrgsSame && a.Org() != from {
 			why = "no account of its organisation has room (account.move_orgs = same)"
+			continue
+		}
+		if x := s.Barred[a.Key]; x != "" {
+			why = a.Label + " cannot take it: " + x
 			continue
 		}
 		accs = append(accs, a)

@@ -35,7 +35,7 @@ type Host interface {
 	// Note leaves the one-line move note for the session's SessionStart hook.
 	Note(sessionID, text string) error
 	// Carry makes the stopped session l resumable under config folder to: its transcript
-	// (CarryTranscript) and, for an interactive one, its folder's trust (CarryTrust).
+	// (CarryTranscript).
 	Carry(l Launch, to string) error
 	// StopJob runs `claude stop <session>` under config folder dir: the background
 	// supervisor of that account marks the job stopped (it restarts a job whose process just

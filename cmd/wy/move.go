@@ -249,6 +249,9 @@ func moveCmd(e moveEnv, args []string) error {
 		}
 		t = w.targets[key]
 	}
+	if x := w.byID[l.SessionID].Barred[t.Key]; x != "" {
+		return fmt.Errorf("%s cannot take %s: %s", t.Label, short(l.SessionID), x)
+	}
 	if t.Dir == l.Slot {
 		return fmt.Errorf("%s already runs on %s", short(l.SessionID), t.Label)
 	}
@@ -628,6 +631,7 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 		if p, ok := ctx[l.SessionID]; ok {
 			s.Context = p / 100 * 200_000
 		}
+		s.Barred = w.barred(l, key)
 		if pins.pinned(l) {
 			s.Pinned, s.PinFrom = true, "in Claude Code"
 		}
@@ -722,6 +726,22 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 		w.proj[a.Key] = params.Project(a, byAcc[a.Key], 0, now)
 	}
 	return w, nil
+}
+
+// barred are the accounts that cannot take session l (on account from), by key, with why.
+func (w *moveWorld) barred(l mover.Launch, from string) map[string]string {
+	out := map[string]string{}
+	for key, t := range w.targets {
+		if key == from {
+			continue
+		}
+		// claude -p skips the trust question; every other kind stops at it, and claude --bg
+		// refuses the folder outright ("Workspace not trusted").
+		if l.Kind != mover.KindHeadless && l.CWD != "" && !mover.Trusted(t.Dir, l.CWD) {
+			out[key] = mover.Untrusted
+		}
+	}
+	return out
 }
 
 // promptSeen is one UserPromptSubmit of a session: owner is false for a peer message or a
@@ -902,20 +922,34 @@ type planMove struct {
 
 func (w *moveWorld) planDoc(r mover.Result) map[string]any {
 	var ms []planMove
+	barred := map[string][]string{}
 	for _, m := range r.Moves {
 		pm := planMove{Move: m, ToName: w.targets[m.To].Label}
 		if l, ok := w.launch(m.Session); ok {
 			pm.Kind = l.Kind
 		}
 		ms = append(ms, pm)
+		if x := w.barredNotes(m.Session); len(x) > 0 {
+			barred[m.Session] = x
+		}
 	}
 	alerts := []map[string]any{}
 	for _, a := range r.Alerts {
 		alerts = append(alerts, map[string]any{"session": a.Session, "account": a.Account, "window": a.Window, "projected": a.P,
 			"rate": a.Rate, "hit_at": a.HitAt, "reset_at": a.ResetAt, "command": w.pinCommand(a.Session)})
 	}
-	return map[string]any{"accounts": r.Accounts, "moves": ms, "alerts": alerts, "warnings": w.warnings,
+	return map[string]any{"accounts": r.Accounts, "moves": ms, "barred": barred, "alerts": alerts, "warnings": w.warnings,
 		"pins": pinRows(w.launches, w.labelOfDir, w.keyOfDir, w.pinSet, w.pins)}
+}
+
+// barredNotes are "<account>: <why>" for the accounts that cannot take session id.
+func (w *moveWorld) barredNotes(id string) []string {
+	var out []string
+	for key, why := range w.byID[id].Barred {
+		out = append(out, w.accLabel(key)+": "+why)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // accLabel is the label of account key (the key when none is known here).
@@ -1035,6 +1069,9 @@ func (w *moveWorld) printPlan(out io.Writer, r mover.Result, cfg config.Config) 
 			kind += ", interactive: goes on in place; it gets a message there"
 		}
 		fmt.Fprintf(out, "%s %s (%s): %s -> %s: %s\n", short(m.Session), l.Name, kind, w.accLabel(m.From), to, m.Reason)
+		for _, x := range w.barredNotes(m.Session) {
+			fmt.Fprintln(out, "  not "+x)
+		}
 	}
 	for _, x := range w.warnings {
 		fmt.Fprintln(out, "warning: "+x)

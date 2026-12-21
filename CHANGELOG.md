@@ -8,6 +8,10 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
+- **`wy move`: a destination that does not trust the workspace is refused before the session
+  is stopped** (setup.md 8.6, Trust). The switch and a move by hand no longer write the new
+  account's `.claude.json` to carry trust over: trust the folder there once yourself.
+
 - **Smart Account Switch: a finished session is not moved** (setup.md 8.6, Finished sessions),
   neither off an account over its cap nor by a drain pull.
 

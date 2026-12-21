@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -111,6 +112,7 @@ func moveFixture(t *testing.T, five float64, status string) (*nextFixture, *recH
 	if err := os.WriteFile(reg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	trustDir(t, filepath.Join(f.home, ".claude-2"), "/work")
 	// These tests pass a frozen clock through several passes: the far-hit hold (minutes) is
 	// off here and covered by the mover package's tests; the pass counts are what they check.
 	f.set("account.move_spike_far_hold_min", "0")
@@ -506,5 +508,50 @@ func TestMoveLeavesFinishedSession(t *testing.T) {
 	}
 	if out, errOut, code := run("lane-a", "2"); code != 0 {
 		t.Fatalf("by hand: %d %q %q", code, out, errOut)
+	}
+}
+
+// trustDir marks cwd trusted in config folder dir's .claude.json, keeping its other keys.
+func trustDir(t *testing.T, dir, cwd string) {
+	t.Helper()
+	p := filepath.Join(dir, ".claude.json")
+	doc := map[string]any{}
+	if b, err := os.ReadFile(p); err == nil {
+		if err := json.Unmarshal(b, &doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	doc["projects"] = map[string]any{cwd: map[string]any{"hasTrustDialogAccepted": true}}
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A destination that does not trust the folder is not one: nothing is stopped, --plan says
+// why, --force does not override, and no Claude Code file is written.
+func TestMoveUntrustedDestination(t *testing.T) {
+	f, h, run := moveFixture(t, 100, "busy")
+	claudeJSON := filepath.Join(f.home, ".claude-2", ".claude.json")
+	trustDir(t, filepath.Join(f.home, ".claude-2"), "/elsewhere")
+	before, _ := os.ReadFile(claudeJSON)
+	out, errOut, code := run("--force", "--now", "lane-a", "2")
+	if code == 0 || !strings.Contains(errOut, "not trusted there") || len(h.calls) != 0 {
+		t.Fatalf("by hand: %d %q %q %q", code, out, errOut, h.calls)
+	}
+	f.hookEvents("5e55a0a0-0000-4000-8000-000000000001", "UserPromptSubmit", "StopFailure:rate_limit")
+	f.set("account.smart_switch", "on")
+	out, errOut, code = run("--plan")
+	if code != 0 || !strings.Contains(out, "not trusted there") || strings.Contains(out, "-> claude-2") {
+		t.Fatalf("plan: %d %q %q", code, out, errOut)
+	}
+	if after, _ := os.ReadFile(claudeJSON); !bytes.Equal(before, after) {
+		t.Fatalf(".claude.json changed: %s", after)
 	}
 }
