@@ -22,9 +22,10 @@ type PassAccount struct {
 	Cap5      float64 `json:"cap5"`
 	Cap7      float64 `json:"cap7"`
 	R5        float64 `json:"r5"`
-	Reset7S   int64   `json:"reset7_s"`         // seconds to the weekly reset
-	Window    string  `json:"window,omitempty"` // "5h" or "7d": over its cap
-	Note      string  `json:"note,omitempty"`   // the rate note ("... used the readings")
+	Reset7S   int64   `json:"reset7_s"`           // seconds to the weekly reset
+	Window    string  `json:"window,omitempty"`   // "5h" or "7d": over its cap
+	Note      string  `json:"note,omitempty"`     // the rate note ("... used the readings")
+	Draining  bool    `json:"draining,omitempty"` // the owner drains it (wy account drain)
 	// Read7 is the weekly reading Level7 starts from, Read7AgeS its age in seconds and Meter7
 	// what the meter, its margin and the unexplained use add (Level7 = Read7 + Meter7).
 	Read7     float64 `json:"l7_read,omitempty"`
@@ -118,6 +119,11 @@ type DigestMove struct {
 	To      string    `json:"to"`
 	Auto    bool      `json:"auto"`
 	Reason  string    `json:"reason,omitempty"`
+	// ResumedAs: the session went on under this new session id. Warn: the resumed session was
+	// not seen on the new account. Error: the move failed.
+	ResumedAs string `json:"resumed_as,omitempty"`
+	Warn      string `json:"warn,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 // LimitHit is a session a limit stopped (a StopFailure rate_limit hook event).
@@ -134,6 +140,15 @@ type WeeklyRoom struct {
 	P7      float64   `json:"p7"`
 	Room    float64   `json:"room"`
 	ResetAt time.Time `json:"reset_at"`
+	// Draining: the owner drained it at that pass (wy account drain).
+	Draining bool `json:"draining,omitempty"`
+}
+
+func (w WeeklyRoom) drainMark() string {
+	if w.Draining {
+		return " (draining)"
+	}
+	return ""
 }
 
 // ProtectedOver is the time a protected account's projection was over its cap.
@@ -153,6 +168,7 @@ type Digest struct {
 	Since         time.Time       `json:"since"`
 	Until         time.Time       `json:"until"`
 	Moves         []DigestMove    `json:"moves"`
+	Failed        []DigestMove    `json:"failed,omitempty"`
 	LimitHits     []LimitHit      `json:"limit_hits"`
 	Weekly        []WeeklyRoom    `json:"weekly"`
 	ProtectedOver []ProtectedOver `json:"protected_over"`
@@ -175,7 +191,11 @@ func (s State) BuildDigest(since, now time.Time, name func(dir, key string) stri
 	entries := s.Log(since)
 	for _, e := range entries {
 		d.Moves = append(d.Moves, DigestMove{At: e.At, Session: e.SessionID, Name: e.Name, From: name(e.FromDir, e.From),
-			To: name(e.ToDir, e.To), Auto: e.Auto, Reason: e.Reason})
+			To: name(e.ToDir, e.To), Auto: e.Auto, Reason: e.Reason, ResumedAs: e.ResumedAs, Warn: e.Warn})
+	}
+	for _, e := range s.Failed(since) {
+		d.Failed = append(d.Failed, DigestMove{At: e.At, Session: e.SessionID, Name: e.Name, From: name(e.FromDir, e.From),
+			To: name(e.ToDir, e.To), Auto: e.Auto, Reason: e.Reason, Error: e.Error})
 	}
 	if len(passes) == 0 {
 		d.Notes = append(d.Notes, "no pass records in this period (the switch was off, or it ran before passes were recorded): weekly room, protected minutes and suspects are left out")
@@ -204,7 +224,7 @@ func weeklyRoom(passes []PassRecord) []WeeklyRoom {
 				label = a.Key
 			}
 			last[a.Key] = WeeklyRoom{Account: label, Level7: a.Level7, P7: a.P7, Room: max(0, 100-max(a.Level7, a.P7)),
-				ResetAt: p.At.Add(time.Duration(a.Reset7S) * time.Second)}
+				ResetAt: p.At.Add(time.Duration(a.Reset7S) * time.Second), Draining: a.Draining}
 		}
 	}
 	out := make([]WeeklyRoom, 0, len(order))
@@ -293,6 +313,13 @@ func passAccount(p PassRecord, key string) (PassAccount, bool) {
 	return PassAccount{}, false
 }
 
+func short8(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
+}
+
 func (m DigestMove) text() string {
 	n := m.Name
 	if n == "" {
@@ -309,6 +336,15 @@ func (m DigestMove) text() string {
 	if m.Reason != "" {
 		t += ": " + cutRunes(m.Reason, maxReason)
 	}
+	if m.ResumedAs != "" {
+		t += " [went on as session " + short8(m.ResumedAs) + "]"
+	}
+	if m.Warn != "" {
+		t += " [" + m.Warn + "]"
+	}
+	if m.Error != "" {
+		t += " [FAILED: " + cutRunes(m.Error, maxReason) + "]"
+	}
 	return t
 }
 
@@ -319,6 +355,12 @@ func (d Digest) Text() string {
 	fmt.Fprintf(&b, "\nMoves: %d\n", len(d.Moves))
 	for _, m := range d.Moves {
 		b.WriteString("  " + m.text() + "\n")
+	}
+	if len(d.Failed) > 0 {
+		fmt.Fprintf(&b, "\nMoves that failed: %d\n", len(d.Failed))
+		for _, m := range d.Failed {
+			b.WriteString("  " + m.text() + "\n")
+		}
 	}
 	fmt.Fprintf(&b, "\nLimit hits (sessions a limit stopped): %d\n", len(d.LimitHits))
 	for _, h := range d.LimitHits {
@@ -331,7 +373,7 @@ func (d Digest) Text() string {
 	if len(d.Weekly) > 0 {
 		b.WriteString("\nWeekly room at the reset (projected, as of the last pass):\n")
 		for _, w := range d.Weekly {
-			fmt.Fprintf(&b, "  %s: %.0f points left (level %.0f%%, resets %s)\n", w.Account, w.Room, w.Level7, w.ResetAt.Local().Format("Mon 15:04"))
+			fmt.Fprintf(&b, "  %s: %.0f points left (level %.0f%%, resets %s)%s\n", w.Account, w.Room, w.Level7, w.ResetAt.Local().Format("Mon 15:04"), w.drainMark())
 		}
 	}
 	if len(d.ProtectedOver) > 0 {
@@ -371,7 +413,7 @@ func (d Digest) Summary() string {
 	if len(d.Weekly) > 0 {
 		var ws []string
 		for _, w := range d.Weekly {
-			ws = append(ws, fmt.Sprintf("%s %.0f", w.Account, w.Room))
+			ws = append(ws, fmt.Sprintf("%s %.0f%s", w.Account, w.Room, w.drainMark()))
 		}
 		t += ". Weekly room at reset: " + strings.Join(ws, ", ")
 	}

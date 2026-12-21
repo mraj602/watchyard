@@ -8,6 +8,53 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Added
 
+- **`drain_ignore_5h` per account** (setup.md 8.5, Owner drain). With
+  `next.accounts.<key>.drain_ignore_5h = true`, an owner-drained account ignores its 5-hour window
+  while the drain is on: no 5-hour limit, switch projection, capacity or burst cap in the picker,
+  no move off it for a 5-hour trigger, no 5-hour room or margin for a pull into it. The weekly
+  checks stay; `--explain` / `--plan` say "5-hour window ignored (drain_ignore_5h)".
+- **Drain entry slack keys and a per-account pin reserve** (setup.md 8.5, 8.6).
+  `account.drain_slack` (default 2) and `account.drain_slack_protected` (default **1.5**, was 1:
+  owner "1.5x instead of 1x") set how close to its weekly reset an account's drain starts, as
+  a multiple of the hours its room needs; `--explain` shows it ("entry 1.5 × need").
+  `next.accounts.<key>.pin_reserve_5h` / `pin_reserve_7d` give one account its own pin reserve
+  per live pin instead of the global one (the weekly part already scales down toward the reset).
+- **Drain aim keys** (setup.md 8.5, Drain aim). `account.drain_aim_7d` (default 96) and
+  `account.drain_cap_max_7d` (default 99), each up to 100, set a draining account's far
+  weekly aim and the ceiling of the switch's weekly cap for it; the picker's weekly aim, the
+  owner-drain end check and the switch's caps all follow them, so an owner drain can fill the
+  week to 100 now instead of only in the last 6 hours. The defaults keep today's behaviour.
+
+### Fixed
+
+- **Smart Account Switch: no move onto an account just before its 5-hour reset that its next
+  window cannot hold** (setup.md 8.6, Destination near its reset). A destination resetting
+  within 30 minutes was judged only to its reset, so any burn fit (live: claude-7, resetting at
+  01:30, took 43 points/h of lanes at a projected 64%, was "5h projected 170%" after the reset
+  and the lanes moved off again). It must now also fit the window after the reset; pulls too.
+- **Smart Account Switch: a forked session keeps its move history** (setup.md 8.6). When Claude
+  Code resumed a moved session under a new id (`resumed_as` in moves.jsonl), the new id had no
+  history, so the cooldown, no-return, young-gate age and chain did not apply: a session moved at
+  19:36 was pulled again at 19:46. The move log now treats the old and new id as one session.
+
+- **Smart Account Switch: a background move records what its launch did** (setup.md 8.6).
+  The `claude --bg --resume` launch used to run with its output discarded and its exit
+  status ignored, so a failed launch left a move logged as a success, and a session Claude
+  Code resumed under a new session id (live 2026-11-26: `5c0f0b81` went on as `3c4dbb08`,
+  which looked like a move whose resume never ran) left no trace. The launch's output now goes
+  to `move/logs/<session>.log`, its failure is the move's `error`, and `moves.jsonl` gets
+  `resumed_as` (the new session id) or `warn` (no resumed session seen on the new account
+  within 15 s). `wy move --digest` shows both and lists failed moves.
+
+- **Smart Account Switch: in/out churn on a draining account** (setup.md 8.6). A move into an
+  owner-drained account now leaves it `account.move_drain_dest_margin` (default 2) points under
+  its caps, so a filled drain no longer re-triggers on the next pass's drift (the source side
+  keeps no margin). A 5-hour move is skipped when the projected hit is within
+  `account.move_reset_skip_min` (default 10) minutes of that window's reset: a stall costs at
+  most that, a mid-turn move a kill and an uncached re-read. A limit reached now is unchanged.
+
+### Added
+
 - **Switches log on the board** (setup.md 8.6, Switch log; record.md 4.13). The board has a
   Switches page with every move of a session to another account on every machine, newest first:
   time, machine, session (a link to its page) and how it ran, account left and entered,

@@ -77,6 +77,25 @@ func TestResumeArgsByKind(t *testing.T) {
 	}
 }
 
+// The resumed session keeps its name (its Remote Control session is titled from it, not from
+// the move note), unless the session's own flags already name it.
+func TestResumeArgsKeepsName(t *testing.T) {
+	l := Launch{SessionID: "s1", Name: "my task", Kind: KindTmux, Argv: strings.Fields("--model opus first")}
+	if got, want := ResumeArgs(l, "n"), []string{"--model", "opus", "--resume", "s1", "--name", "my task"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("named: %q, want %q", got, want)
+	}
+	for _, argv := range []string{"--name mine", "-n mine", "--name=mine"} {
+		l.Argv = strings.Fields(argv)
+		if got := ResumeArgs(l, "n"); strings.Contains(strings.Join(got, " "), "my task") {
+			t.Errorf("%s: name added again: %q", argv, got)
+		}
+	}
+	l.Argv, l.Name = nil, " "
+	if got := ResumeArgs(l, "n"); !reflect.DeepEqual(got, []string{"--resume", "s1"}) {
+		t.Errorf("unnamed: %q", got)
+	}
+}
+
 func TestCommandTemplate(t *testing.T) {
 	tg := Target{Dir: "/home/u/.claude-2", Label: "claude-2"}
 	if got := strings.Join(Command("", tg, []string{"--resume", "s"}), " "); got != "env CLAUDE_CONFIG_DIR=/home/u/.claude-2 claude --resume s" {
@@ -107,6 +126,8 @@ type fakeHost struct {
 	copyUntil, stops int
 	// stopIgnored: claude stop does not end the process (an older claude).
 	stopIgnored bool
+	// resumed: the session id Resumed reports on the new account.
+	resumed string
 }
 
 func (h *fakeHost) rec(s string) error {
@@ -143,6 +164,10 @@ func (h *fakeHost) Tmux(args ...string) error { return h.rec("tmux " + strings.J
 func (h *fakeHost) Start(dir string, argv []string, log string) error {
 	return h.rec("start " + dir + ": " + strings.Join(argv, " ") + " > " + log)
 }
+func (h *fakeHost) StartWait(dir string, argv []string, log string, wait time.Duration) error {
+	return h.rec("start " + dir + ": " + strings.Join(argv, " ") + " > " + log)
+}
+func (h *fakeHost) Resumed(l Launch, to string, since time.Time) string { return h.resumed }
 func (h *fakeHost) Order(pid int, o RunOrder) error {
 	return h.rec("order " + strconv.Itoa(pid) + ": " + strings.Join(o.Argv, " "))
 }
@@ -163,7 +188,7 @@ func TestExecuteByKind(t *testing.T) {
 		{KindTmux, []string{"note s1", "tmux set-option -p -t %5 remain-on-exit on", "kill 42", "carry s1 /h/.claude-4 -> /h/.claude-2",
 			"tmux respawn-pane -k -t %5 -c /w bash -ic '" + cmd + "'", "tmux set-option -p -u -t %5 remain-on-exit"}},
 		{KindWrapped, []string{"note s1", "order 40: " + cmd, "kill 42"}},
-		{KindBackground, []string{"stop s1 in /h/.claude-4", "carry s1 /h/.claude-4 -> /h/.claude-2", "start /w: " + cmd + " --bg N" + PromptTail + " > "}},
+		{KindBackground, []string{"stop s1 in /h/.claude-4", "carry s1 /h/.claude-4 -> /h/.claude-2", "start /w: " + cmd + " --bg N" + PromptTail + " > /log"}},
 		{KindHeadless, []string{"kill 42", "carry s1 /h/.claude-4 -> /h/.claude-2", "start /w: env CLAUDE_CONFIG_DIR=/h/.claude-2 claude -p --model opus --resume s1 N" + PromptTail + " > /log"}},
 		// A plain terminal goes on as a background session; with no message nothing is written.
 		{KindTerminal, []string{"kill 42", "carry s1 /h/.claude-4 -> /h/.claude-2", "start /w: " + cmd + " --bg N" + PromptTail + " > "}},
@@ -415,5 +440,64 @@ func TestJobID(t *testing.T) {
 	}
 	if got := JobID("abcdefgh-1", []byte("not json")); got != "abcdefgh" {
 		t.Errorf("bad json: %q", got)
+	}
+}
+
+func TestResumeArgsNamesRemoteControl(t *testing.T) {
+	has := func(a []string, want ...string) bool {
+		for i := range a {
+			if i+len(want) <= len(a) && strings.Join(a[i:i+len(want)], "\x00") == strings.Join(want, "\x00") {
+				return true
+			}
+		}
+		return false
+	}
+	count := func(a []string, f string) int {
+		n := 0
+		for _, x := range a {
+			if x == f {
+				n++
+			}
+		}
+		return n
+	}
+	base := Launch{SessionID: "s", Name: "Watchyard Fixes", Kind: KindBackground}
+
+	l := base
+	l.RemoteControl = true
+	a := ResumeArgs(l, "n")
+	if !has(a, "--remote-control", "Watchyard Fixes") || !has(a, "--name", "Watchyard Fixes") {
+		t.Errorf("registry bridge: %v", a)
+	}
+
+	l = base // no Remote Control: not added
+	if a = ResumeArgs(l, "n"); count(a, "--remote-control") != 0 {
+		t.Errorf("no RC: %v", a)
+	}
+
+	l = base
+	l.Argv = []string{"--remote-control", "--model", "opus"} // bare flag from argv
+	a = ResumeArgs(l, "n")
+	if count(a, "--remote-control") != 1 || !has(a, "--remote-control", "Watchyard Fixes") || !has(a, "--model", "opus") {
+		t.Errorf("bare: %v", a)
+	}
+
+	l = base
+	l.Argv = []string{"--rc", "--model", "opus"}
+	a = ResumeArgs(l, "n")
+	if count(a, "--rc") != 0 || count(a, "--remote-control") != 1 || !has(a, "--remote-control", "Watchyard Fixes") {
+		t.Errorf("rc: %v", a)
+	}
+
+	l = base
+	l.Argv = []string{"--remote-control", "Custom"}
+	a = ResumeArgs(l, "n")
+	if !has(a, "--remote-control", "Custom") || count(a, "--remote-control") != 1 {
+		t.Errorf("explicit kept: %v", a)
+	}
+
+	l = Launch{SessionID: "s", Kind: KindBackground, RemoteControl: true, Name: "  "}
+	if a = ResumeArgs(l, "n"); count(a, "--remote-control") != 0 {
+		t.Errorf("blank name: %v", a)
 	}
 }

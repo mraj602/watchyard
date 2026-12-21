@@ -72,12 +72,21 @@ func livePins(launches []mover.Launch, keyOfDir map[string]string, pins pinSet, 
 }
 
 // pinReserves are the picker's pin reserves from the live pins and the account.pin_reserve_*
-// settings.
-func pinReserves(p mover.Params, live map[string][]string) map[string]picker.PinReserve {
+// settings, with the pins' measured burn (units per hour over the burn window) that the picker
+// scales them by.
+func pinReserves(p mover.Params, live map[string][]string, tokens []picker.TokenUse, now time.Time) map[string]picker.PinReserve {
 	out := map[string]picker.PinReserve{}
+	var burn map[string]burnStat
+	if len(live) > 0 && p.BurnWindow > 0 {
+		burn = burnStats(tokens, now, p.BurnWindow)
+	}
 	for k, ids := range live {
-		r5, r7 := p.PinReserve(len(ids))
-		out[k] = picker.PinReserve{Pins: len(ids), R5: r5, R7: r7}
+		r5, r7 := p.PinReserveOf(k, len(ids))
+		units := 0.0
+		for _, id := range ids {
+			units += burn[id].Units / p.BurnWindow.Hours()
+		}
+		out[k] = picker.PinReserve{Pins: len(ids), R5: r5, R7: r7, Units: units}
 	}
 	return out
 }
@@ -88,6 +97,7 @@ func pinReserves(p mover.Params, live map[string][]string) map[string]picker.Pin
 // or command lines needed), the pins file and, only when a session runs, the peers tags.
 func nextSwitch(e nextEnv, cfg config.Config, slots []picker.Slot, cands []picker.Candidate, tokens []picker.TokenUse, now time.Time) (map[string]picker.PinReserve, *picker.MoverView) {
 	p := moveParams(cfg)
+	p.PinPer = pinOverrides(picker.SettingsFrom(cfg.Next), cands)
 	if p.PinReserve5 <= 0 && p.PinReserve7 <= 0 && !cfg.Account.SmartSwitch {
 		return nil, nil
 	}
@@ -115,7 +125,7 @@ func nextSwitch(e nextEnv, cfg config.Config, slots []picker.Slot, cands []picke
 		dirs = append(dirs, s.Dir)
 	}
 	pins := loadPins(dirs, func(msg string) { fmt.Fprintln(e.stderr, "wy: "+msg) })
-	return pinReserves(p, livePins(launches, keyOfDir, pins, now)), view
+	return pinReserves(p, livePins(launches, keyOfDir, pins, now), tokens, now), view
 }
 
 // pinAlerts keeps the pass's new pin alerts (one per session and window until it resets) with
@@ -236,4 +246,24 @@ func (e moveEnv) listPins(cfg config.Config) ([]pinRow, []string) {
 		warns = append(warns, x)
 	}
 	return pinRows(launches, labelOfDir, keyOfDir, ps, livePins(launches, keyOfDir, ps, e.now())), warns
+}
+
+// pinOverrides are the accounts' own pin reserves per live pin (next.accounts.<key>.pin_reserve_5h
+// and _7d), by account key, for the candidates that have a table with one.
+func pinOverrides(s picker.Settings, cands []picker.Candidate) map[string][2]float64 {
+	var out map[string][2]float64
+	for _, c := range cands {
+		if c.Account == "" {
+			continue
+		}
+		a, _ := s.AccountFor(c)
+		if a.PinReserve5h <= 0 && a.PinReserve7d <= 0 {
+			continue
+		}
+		if out == nil {
+			out = map[string][2]float64{}
+		}
+		out["acct:"+c.Account+"/"+c.Org] = [2]float64{a.PinReserve5h, a.PinReserve7d}
+	}
+	return out
 }

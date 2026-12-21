@@ -26,6 +26,10 @@ type Params struct {
 	// Cap7 (its 5-hour cap stays Cap5Protected): its room left would expire unused (setup.md
 	// 8.6, Expiring room). 0: never.
 	ExpiringRoom time.Duration
+	// StaleAfter: an account whose reading (Account.ReadAt) is older than this is neither a
+	// trigger source nor a destination (setup.md 8.6, Stale data); StaleAlert: the owner is
+	// alerted once when it lasts longer. 0: off.
+	StaleAfter, StaleAlert time.Duration
 	// Hysteresis: moves go on until the source's projections are this far under its caps, and
 	// a destination must stay this far under its own with the moved burn.
 	Hysteresis float64
@@ -42,6 +46,10 @@ type Params struct {
 	// ReadingPasses: the passes a trigger needs when only the readings' rate makes it.
 	ReadingPasses int
 	SpikeNear     time.Duration
+	// UrgentWithin: a source that will hit 100% within this (or has reached a cap, or whose
+	// session is stopped at a limit) is urgent: the account rate limit does not hold its moves
+	// back and its highest burner goes first. 0: never urgent.
+	UrgentWithin time.Duration
 	// Cooldown: a session moves at most once within it. NoReturn: never back to the account it
 	// left within it, unless that account's 5-hour window reset since.
 	Cooldown time.Duration
@@ -73,12 +81,19 @@ type Params struct {
 	Orgs string
 	// IdleMoves: idle sessions with no burn are candidates too (a simulator variant only).
 	IdleMoves bool
-	// DestHorizon: an aggressive destination qualifies when the moved session fits under its
-	// caps less Hysteresis for min(its expected remaining time (DestHorizon when unknown), the
-	// time to the destination's 5-hour reset), at least DestFloor, on top of the
-	// destination's own projection; a protected one only with room to its resets, and only
-	// when no aggressive one fits. 0: every destination needs room to its resets.
+	// DestHorizon: the simulator's comparison row only (oldDest): an aggressive destination
+	// qualified when the moved session fit under its caps less Hysteresis for min(its expected
+	// remaining time (DestHorizon when unknown), the 5-hour reset), at least DestFloor. The
+	// switch itself judges a destination with the trigger's projection (to the resets), so a
+	// move is not undone by the next trigger (live: 3b2611ed moved onto claude-6 at 06:12 and
+	// off it at 06:35, "5h projected 111%").
 	DestHorizon time.Duration
+	oldDest     bool
+	// noYoungDest (simulator): the destination counts young lanes at 0, as 1.3.3-pre9.
+	noYoungDest bool
+	// pullMargin: a pull onto a draining account keeps Hysteresis (PullMargin) under its caps
+	// (hyst gives a draining account none otherwise).
+	pullMargin bool
 	// CheapMoves: among the sessions whose move alone fixes the overload, the most points
 	// freed per re-read cost (context × ModelFactor) first, then the highest burn, then the
 	// youngest.
@@ -101,6 +116,61 @@ type Params struct {
 	// 2026-11-25: a mid-turn session at 0.0 points/h was moved). 0: any burn above 0;
 	// negative: none, a busy session with no burn too (the simulator's tables before it).
 	MinBurn float64
+	// PullMinBurn: an owner-drained account pulls in only sessions burning at least this many
+	// points per hour (a mid-turn restart re-reads the context: live 2026-11-25, a 1.1
+	// points/h lane was proposed); 0: MinBurn alone.
+	PullMinBurn float64
+	// PullMargin: a pull must keep the draining account's projections this far under its
+	// caps until its resets (more than Hysteresis: a pulled lane in a low phase burns more
+	// later; live pre12, ai-lane-H pulled at 3.3 points/h burned 14.8 and claude-4 went to
+	// P5 101%). PullQuiet: no pull within this long after a move off it.
+	PullMargin float64
+	PullQuiet  time.Duration
+	// DrainDestMargin: a move INTO a draining account leaves its projections this many points
+	// under its caps (hyst gives it none otherwise), so a filled drain is not over its cap on
+	// the next pass's small drift (live 2026-11-26 01:00-01:04: two moves filled claude-4 to its
+	// cap, a third left it at "5h projected 98% (cap 97%)"). The source side keeps none.
+	DrainDestMargin float64
+	// ResetSkip: a 5-hour trigger (soft or near hit) is not acted on when the projected 100% hit
+	// is within this long of that window's reset: a stall costs at most this, a mid-turn move a
+	// kill and an uncached re-read (live: a move at 01:04 for a hit at 01:55, reset 01:59).
+	ResetSkip time.Duration
+	// DestResetWithin: a destination whose 5-hour window resets within this long must also fit
+	// the window after the reset: its projection to the reset counts the moved burn for only
+	// those minutes, while the trigger after the reset projects it over a whole new window
+	// (live 2026-11-27 01:18-01:29: claude-7, resetting at 01:30, took 43 points/h of lanes
+	// at a projected 64%; at 01:31 it was "5h projected 170%" and the lanes moved off again).
+	// 0: off.
+	DestResetWithin time.Duration
+	// DrainAim7, DrainCapMax7: the far weekly aim and the weekly cap ceiling of a draining
+	// account (account.drain_aim_7d, drain_cap_max_7d; 0: projection.DrainAimFar, DrainCapMax7).
+	DrainAim7, DrainCapMax7 float64
+	// PinPer: an account's own pin reserve per live pin (next.accounts.<key>.pin_reserve_5h / _7d),
+	// by account key; a zero part falls back to PinReserve5 / PinReserve7.
+	PinPer map[string][2]float64
+}
+
+// ScaledPinReserve is a's pin reserve scaled to what its a.Pins pinned sessions, burning rate
+// 5-hour points per hour together (at least projection.PinBaseRate each), can burn before each
+// window resets, twice over (projection.PinReserve; setup.md 8.6, Pinned sessions). A 5-hour
+// window not started is a whole window away; an unknown weekly reset keeps the full reserve.
+func (p Params) ScaledPinReserve(a Account, rate float64, now time.Time) (r5, r7 float64) {
+	f5, f7 := p.PinReserveOf(a.Key, a.Pins)
+	rate = math.Max(rate, float64(a.Pins)*projection.PinBaseRate)
+	return projection.PinReserve(f5, rate, hoursTo(a.W5, now, 5)), projection.PinReserve(f7, rate/ratio(a), hoursTo(a.W7, now, -1))
+}
+
+// PinReserveOf is PinReserve with the account's own per-pin values (PinPer) where set.
+func (p Params) PinReserveOf(key string, pins int) (float64, float64) {
+	o := p.PinPer[key]
+	r5, r7 := p.PinReserve5, p.PinReserve7
+	if o[0] > 0 {
+		r5 = o[0]
+	}
+	if o[1] > 0 {
+		r7 = o[1]
+	}
+	return float64(pins) * math.Max(0, r5), float64(pins) * math.Max(0, r7)
 }
 
 // PinReserve is the reserve of an account with pins live pinned sessions: pins x
@@ -120,12 +190,14 @@ const (
 var DefaultParams = Params{
 	Name: "V2 move the burners (default)",
 	Cap5: 95, Cap7: 98, Cap5Protected: 80, Cap7Protected: 80, ExpiringRoom: 3 * time.Hour,
+	StaleAfter: 10 * time.Minute, StaleAlert: 30 * time.Minute,
 	Hysteresis: 5, BurnWindow: 10 * time.Minute, Pass: time.Minute, WeekSpan: 5 * time.Hour,
-	SpikePasses: 2, ReadingPasses: 3, SpikeNear: 30 * time.Minute,
+	SpikePasses: 2, ReadingPasses: 3, SpikeNear: 30 * time.Minute, UrgentWithin: time.Hour,
 	Cooldown: 20 * time.Minute, NoReturn: time.Hour, AccountMoves: 5, AccountBurn: 40, AccountWindow: 15 * time.Minute,
 	StoppedWait: 20 * time.Minute, StepWait: 3 * time.Minute, PassWait: 90 * time.Second, Orgs: OrgsAny,
 	PinReserve5: 10, PinReserve7: 5, PinAlertWithin: 2 * time.Hour,
-	DestHorizon: 90 * time.Minute, CheapMoves: true, YoungGate: 15 * time.Minute, MinBurn: 1,
+	CheapMoves: true, YoungGate: 15 * time.Minute, MinBurn: 1, PullMinBurn: 3, PullMargin: 10, PullQuiet: 15 * time.Minute,
+	DrainDestMargin: 2, ResetSkip: 10 * time.Minute, DestResetWithin: 30 * time.Minute, DrainAim7: projection.DrainAimFar, DrainCapMax7: projection.DrainCapMax7,
 }
 
 // PinIdle: a pinned session idle this long holds no reserve (the caller counts the live pins).
@@ -168,16 +240,45 @@ type Account struct {
 	LoggedIn bool
 	// Stale: its readings are too old to project; never a destination.
 	Stale bool
+	// ReadAt: when the reading its levels start from was taken (zero: not known). Older than
+	// Params.StaleAfter, the account is neither a source nor a destination, unless Quiet.
+	ReadAt time.Time
+	// Quiet: nothing ran on it since that reading (the hub was read this pass and shows no live
+	// session, no lane runs, no tokens since): its levels can only have held or fallen, so an old
+	// reading is still an upper bound and it is not stale (setup.md 8.6, Stale data).
+	Quiet bool
 	// Excluded: never a destination (excluded by settings).
 	Excluded bool
+	// Off: the owner keeps it out (setup.md 8.5, Kind): never a destination, and its sessions
+	// stay (nothing moves off it, nothing is pulled from it).
+	Off bool
 	// Drain: the picker spends its room first (it expires unused otherwise).
 	Drain bool
+	// DrainUntil: the owner drains it until then (`wy account drain`; zero: off; setup.md
+	// 8.6, Owner drain): nothing moves off it before a 5-hour hit within UrgentWithin (or its
+	// 5-hour cap), and while its 5-hour projection has room it pulls busy burners in.
+	DrainUntil time.Time
+	// Ign5h: next.accounts.<key>.drain_ignore_5h: while DrainUntil is on, its 5-hour window
+	// is ignored (no 5-hour cap, trigger, hit or pull margin; Ignores5h).
+	Ign5h bool
 	// Pins: its live pinned sessions (running, not idle for PinIdle); Reserve5 and Reserve7
 	// the points of its 5-hour and weekly windows kept free for them (Params.PinReserve): its
 	// caps for every other session are its caps less these.
 	Pins               int
 	Reserve5, Reserve7 float64
+	// Cap5 and Cap7: next.accounts.<key>.cap_5h and cap_7d when set (0: not set): they replace
+	// Params.Cap5 and Cap7 for this account (an unprotected one; a drain ramps from them).
+	Cap5, Cap7 float64
 }
+
+// Ignores5h: the owner drain is on and drain_ignore_5h set.
+func (a Account) Ignores5h(now time.Time) bool { return a.Ign5h && a.DrainUntil.After(now) && !a.Off }
+
+// Ignored5hText is the --plan / --explain note of an account whose 5-hour window is ignored.
+const Ignored5hText = "5-hour window ignored (drain_ignore_5h)"
+
+// noCap5 stands for "no 5-hour cap" (an account that ignores its 5-hour window).
+const noCap5 = 1e9
 
 // Org is the account's organisation (the part of its key after the last "/").
 func (a Account) Org() string { return Org(a.Key) }
@@ -221,6 +322,9 @@ type Session struct {
 	MovedFrom string
 	// YoungRate: its measured burn while it is under Params.YoungGate (GateYoung set Rate to 0).
 	YoungRate float64
+	// MovedIn: GateYoung found it moved onto its account within YoungGate: its burn counts at
+	// once (at the rate it moved with), so it is never young.
+	MovedIn bool
 }
 
 func (s Session) burned() bool { return s.Busy || s.Rate > 0 }
@@ -234,6 +338,9 @@ type Record struct {
 	// at the floor and over).
 	Rate      float64
 	RateKnown bool
+	// Alias: the copy of a move under the session id Claude Code resumed it as (a fork): it
+	// carries the session's cooldown, no-return and young state, and is not another move.
+	Alias bool
 }
 
 // Input is one planning pass.
@@ -246,6 +353,11 @@ type Input struct {
 	// Streak: per account, on how many consecutive passes before this one it triggered (the
 	// spike filter).
 	Streak map[string]int
+	// LaneRate: the burn the picker counts a new lane at (points per hour; its switch check,
+	// setup.md 8.5). The destination check counts each lane under YoungGate (its burn left
+	// out of the trigger's projection) at it, not 0: in a few minutes it will count. 0: at
+	// its measured burn.
+	LaneRate float64
 }
 
 // Projection is one account's projections at its burn now.
@@ -268,7 +380,12 @@ type Projection struct {
 	Reserve5, Reserve7 float64 `json:",omitempty"`
 	// Window is the window over its cap ("5h", "7d", "" none); Hard: a cap is reached now.
 	Window string
-	Hard   bool
+	// NearReset: the trigger was dropped, the projected 100% hit being within ResetSkip of the
+	// 5-hour reset.
+	NearReset bool
+	// Ign5: its 5-hour window is ignored (drain_ignore_5h under an owner drain).
+	Ign5 bool
+	Hard bool
 	// Streak counts the consecutive passes it triggered, this one included; Triggered is
 	// whether this pass acts on it (Held: over the cap, waiting for the spike filter).
 	Streak    int
@@ -278,10 +395,18 @@ type Projection struct {
 	ReadingsOnly bool `json:",omitempty"`
 	// Expiring: protected, within ExpiringRoom of its weekly reset: Cap7 is the aggressive cap.
 	Expiring bool `json:",omitempty"`
+	// Draining: an aggressive account drained (Account.Drain or an owner drain): its caps are
+	// the drain aim (caps) and no Hysteresis applies under them (hyst).
+	Draining bool `json:",omitempty"`
+	// StaleFor: its reading is this old, over Params.StaleAfter: no moves off or onto it.
+	StaleFor time.Duration `json:",omitempty"`
 	// Left: it stays over its target after this pass's moves because no move can lower it
 	// further ("only pinned burn left ...").
 	Left  string `json:",omitempty"`
 	ratio float64
+	// nextFit: a destination check's time under its 5-hour cap counting the window after its
+	// reset (DestResetWithin; 0: not counted), for fitFor.
+	nextFit time.Duration
 }
 
 // Move is one planned move.
@@ -313,6 +438,16 @@ type Move struct {
 	StepCmd   string
 	Rate      float64
 	Reason    string
+	// Urgent: its source will hit 100% within UrgentWithin, has reached a cap or the session is
+	// stopped: the account rate limit did not hold it back (and a best-available destination,
+	// BestFit long, may take it when none has room to its reset).
+	Urgent  bool
+	BestFit time.Duration `json:",omitempty"`
+	// Recheck: what the re-check after its step wait changed ("" none; Recheck).
+	Recheck string `json:",omitempty"`
+	// Pull: pulled onto an account the owner drains (its text, "draining (owner, until
+	// 23:59)"); its source was not over its caps.
+	Pull string `json:",omitempty"`
 }
 
 // Skip is a session on a triggered account the pass leaves where it is, and why.
@@ -342,13 +477,54 @@ type Result struct {
 	Skips    []Skip
 	Alerts   []Alert
 	Accounts []Projection
+	// StaleBlocks: the accounts whose stale data held back a move this pass (setup.md 8.6,
+	// Stale data); the owner is told about these only.
+	StaleBlocks []StaleBlock
 	// Streak is the spike filter's state after this pass (keep it for the next one).
 	Streak map[string]int
 }
 
+// StaleBlock is an account whose stale data held back a move: a source over its cap with
+// sessions on it (StaleSource), an account left out as the destination of a session that found
+// none (StaleDest), or a draining account whose pulls were skipped (StalePull).
+type StaleBlock struct {
+	Key      string
+	StaleFor time.Duration
+	How      string
+}
+
+// What a StaleBlock held back.
+const (
+	StaleSource = "source"
+	StaleDest   = "destination"
+	StalePull   = "pull"
+)
+
+// staleBlock records a once per account (the first way it blocked).
+func (r *Result) staleBlock(key, how string, age time.Duration) {
+	for _, b := range r.StaleBlocks {
+		if b.Key == key {
+			return
+		}
+	}
+	r.StaleBlocks = append(r.StaleBlocks, StaleBlock{Key: key, StaleFor: age, How: how})
+}
+
+// staleAge is how old a's data is when it keeps it out of the switch: Params.staleFor, or its
+// reading's age when the picker called it stale (zero when neither).
+func (p Params) staleAge(a Account, now time.Time) time.Duration {
+	if age := p.staleFor(a, now); age > 0 {
+		return age
+	}
+	if a.Stale && !a.ReadAt.IsZero() {
+		return now.Sub(a.ReadAt)
+	}
+	return 0
+}
+
 // young reports whether session s is under Params.YoungGate (its burn not counted yet).
 func (p Params) young(s Session, now time.Time) bool {
-	return p.YoungGate > 0 && !s.Started.IsZero() && now.Sub(s.Started) < p.YoungGate
+	return p.YoungGate > 0 && !s.MovedIn && !s.Started.IsZero() && now.Sub(s.Started) < p.YoungGate
 }
 
 // GateYoung leaves out the burn of the sessions under Params.YoungGate (setup.md 8.6, Young
@@ -360,14 +536,38 @@ func GateYoung(in Input) Input {
 	if p.YoungGate <= 0 {
 		return in
 	}
-	sub := map[string]float64{}
+	// A session moved here within YoungGate is young by its new lease, but its burn is known:
+	// the rate it moved with counts (else the account looked empty for 15 minutes and took
+	// more moves the trigger then undid; live: ai-lane-C2 moved onto claude-6 at 06:10, then
+	// 3b2611ed at 06:12, both off again at 06:35).
+	movedIn := map[string]float64{}
+	for _, r := range in.Recent {
+		if r.RateKnown && r.To != "" && in.Now.Sub(r.At) < p.YoungGate {
+			movedIn[r.Session+" "+r.To] = r.Rate
+		}
+	}
+	sub, add := map[string]float64{}, map[string]float64{}
 	var ss []Session
 	for i, s := range in.Sessions {
-		if !p.young(s, in.Now) || s.Rate <= 0 {
+		known, moved := movedIn[s.ID+" "+s.Account]
+		// A moved session is not new: its burn counts at once, whatever its age (live pre9:
+		// 54c4e1e8, moved onto claude-6 at 10:35 at 21.9 points/h, "stays on claude-6: under
+		// 15 min old" at 10:47 while claude-6 was over its cap).
+		if !moved && (!p.young(s, in.Now) || s.Rate <= 0) {
 			continue
 		}
 		if ss == nil {
 			ss = append([]Session(nil), in.Sessions...)
+		}
+		if moved {
+			// Its measured burn since the resume (the re-read) is left out; the burn it moved
+			// with is counted in its place.
+			if !s.Stopped {
+				sub[s.Account] += s.Rate
+				add[s.Account] += known
+			}
+			ss[i].YoungRate, ss[i].Rate, ss[i].MovedIn = s.Rate, known, true
+			continue
 		}
 		if !s.Stopped {
 			sub[s.Account] += s.Rate
@@ -380,13 +580,22 @@ func GateYoung(in Input) Input {
 	in.Sessions = ss
 	as := append([]Account(nil), in.Accounts...)
 	for i, a := range as {
-		x := sub[a.Key]
-		if x <= 0 || a.FromReadings {
+		x, y := sub[a.Key], add[a.Key]
+		if (x <= 0 && y <= 0) || a.FromReadings {
 			continue
 		}
-		as[i].Rate, as[i].Meter = math.Max(0, a.Rate-x), math.Max(0, a.Meter-x)
-		note := fmt.Sprintf("%.1f points/h of sessions under %d min left out (a session's first minutes burn far above its steady rate)",
-			x, int(p.YoungGate.Minutes()))
+		as[i].Rate, as[i].Meter = math.Max(0, a.Rate-x+y), math.Max(0, a.Meter-x+y)
+		var note string
+		if x-y > 0 || y <= 0 {
+			note = fmt.Sprintf("%.1f points/h of sessions under %d min left out (a session's first minutes burn far above its steady rate)",
+				x, int(p.YoungGate.Minutes()))
+		}
+		if y > 0 {
+			if note != "" {
+				note += "; "
+			}
+			note += fmt.Sprintf("%.1f points/h of sessions moved here in the last %d min counted at the burn they moved with", y, int(p.YoungGate.Minutes()))
+		}
 		if a.RateNote != "" {
 			note = a.RateNote + "; " + note
 		}
@@ -433,6 +642,20 @@ func Plan(in Input) Result {
 		}
 		pr.Triggered = over && (passes <= 1 || pr.Streak >= passes || pr.Hard || near)
 		pr.Held = over && !pr.Triggered
+		if pr.Triggered && p.nearReset(pr) {
+			// The stall would last at most ResetSkip; a mid-turn move costs more.
+			pr.Triggered, pr.NearReset = false, true
+			delete(res.Streak, a.Key+" "+pr.Window)
+		}
+		if age := p.staleFor(a, now); age > 0 {
+			// Its level rests on an old reading (live: the hub away, "5h 100%" from a reading
+			// 3 h 37 min old while the account was at ~68%): nothing moves off it on that.
+			if over && len(byAcc[a.Key]) > 0 && !a.Off {
+				res.staleBlock(a.Key, StaleSource, age)
+			}
+			pr.StaleFor, pr.Triggered, pr.Held = age, false, false
+			delete(res.Streak, a.Key+" "+pr.Window)
+		}
 		proj[a.Key] = pr
 		res.Accounts = append(res.Accounts, pr)
 	}
@@ -443,7 +666,7 @@ func Plan(in Input) Result {
 	// Sources: a cap reached now first, then the soonest hit, then the picker's order.
 	var srcs []Account
 	for _, a := range in.Accounts {
-		if proj[a.Key].Window != "" || hasStopped(byAcc[a.Key]) {
+		if (proj[a.Key].Window != "" && proj[a.Key].StaleFor == 0) || hasStopped(byAcc[a.Key]) {
 			srcs = append(srcs, a)
 		}
 	}
@@ -483,9 +706,17 @@ func Plan(in Input) Result {
 				continue
 			}
 			mv := Move{Session: s.ID, From: a.Key, Window: w, P: pr.pOf(w), ResetAt: now.Add(reset), Stopped: true, Rate: s.Rate, Interactive: s.Interactive}
-			p.place(in, &res, st, s, a, mv, delta, skip)
+			p.place(in, &res, st, s, a, mv, delta, skip, urgency{near: true, hit: 0})
 		}
 		if !pr.Triggered {
+			if pr.NearReset {
+				for _, s := range ss {
+					if s.burned() && !s.Stopped {
+						skip(s, fmt.Sprintf("5h hit %s before its reset: a stall costs less than a move (account.move_reset_skip_min %d)",
+							(pr.Reset5-pr.Hit).Round(time.Minute), int(p.ResetSkip.Minutes())))
+					}
+				}
+			}
 			if pr.Held {
 				for _, s := range ss {
 					if s.burned() && !s.Stopped && s.Pinned {
@@ -505,6 +736,7 @@ func Plan(in Input) Result {
 		// interactive ones too (they get a message in their pane or terminal), moved greedily
 		// until both projections are Hysteresis under the caps.
 		var cands []Session
+		var held float64 // counted burn of sessions held back for now (cooldown, a move under way)
 		for _, s := range ss {
 			if s.Stopped {
 				continue
@@ -524,24 +756,82 @@ func Plan(in Input) Result {
 				}
 			}
 			if why := p.excluded(s, st, now); why != "" {
+				if l, ok := st.last[s.ID]; !s.Pinned && (s.Moving || (ok && p.Cooldown > 0 && now.Sub(l.At) < p.Cooldown)) {
+					held += s.Rate // not the owner grace: it moves another burner on purpose
+				}
 				skip(s, why)
 				continue
 			}
 			cands = append(cands, s)
 		}
+		// Off: its sessions stay, whatever its projection (setup.md 8.6, Off).
+		if a.Off && len(cands) > 0 {
+			for _, s := range cands {
+				skip(s, OffText)
+			}
+			cands = nil
+		}
+		// The owner drains it: nothing moves off it before its 5-hour window is at its cap or
+		// hits 100% within UrgentWithin (its weekly room is what the owner wants used).
+		if a.ownerDrain(now) && len(cands) > 0 {
+			if cur := p.Project(a, ss, delta[a.Key], now); !p.near5h(cur) {
+				for _, s := range cands {
+					if a.Ignores5h(now) {
+						skip(s, OwnerDrainText(a.DrainUntil, now)+": "+Ignored5hText+"; nothing moves off it for a 5h trigger")
+						continue
+					}
+					skip(s, fmt.Sprintf("%s: nothing moves off it before its 5h window is within %d min of 100%% or at its cap",
+						OwnerDrainText(a.DrainUntil, now), int(p.UrgentWithin.Minutes())))
+				}
+				cands = nil
+			}
+		}
+		// A soft trigger (no hit within UrgentWithin) whose burn is mostly a session held back
+		// for now waits for it rather than moving the small ones, which cannot bring the source
+		// under its caps (live pre9: home-18 at 2.3 points/h moved off claude-2 at 10:12 while
+		// ai-lane-E, 27.1, cooled down; home-00 at 1.7 off claude-6 at 10:37 while 54c4e1e8,
+		// 21.9, moved there at 10:35). A near hit moves what it can, the highest burner first.
+		if p.UrgentWithin > 0 && held > 0 && len(cands) > 0 {
+			cur := p.Project(a, ss, delta[a.Key], now)
+			var rest float64
+			for _, s := range cands {
+				rest += s.Rate
+			}
+			if u := p.urgencyOf(cur); !u.near && held > rest && !cur.enoughWithout(p, rest) {
+				for _, s := range cands {
+					skip(s, fmt.Sprintf("waiting: moving the others (%.1f points/h) would not bring %s under its caps while %.1f points/h held back for now burns more; it moves if a hit comes within %d min",
+						rest, a.Label, held, int(p.UrgentWithin.Minutes())))
+				}
+				cands = nil
+			}
+		}
+		// Urgency is the source's as it triggered this pass (not re-read after each move: one
+		// big move pushes the hit out past UrgentWithin while the account is still headed
+		// over 100% before its reset).
+		var srcUrg *urgency
 		for len(cands) > 0 {
 			cur := p.Project(a, ss, delta[a.Key], now)
+			if srcUrg == nil {
+				u := p.urgencyOf(cur)
+				srcUrg = &u
+			}
 			if !p.overTarget(cur) {
 				for _, s := range cands {
 					skip(s, fmt.Sprintf("enough moved: %s projected 5h %.0f%%, 7d %.0f%%", a.Label, cur.P5, cur.P7))
 				}
 				break
 			}
+			urgent := srcUrg.near
 			sort.SliceStable(cands, func(i, j int) bool {
 				x, y := cands[i], cands[j]
 				ex, ey := cur.enoughWithout(p, x.Rate), cur.enoughWithout(p, y.Rate)
 				if ex != ey {
 					return ex // the fewest moves: one that brings it under alone first
+				}
+				if urgent && x.Rate != y.Rate {
+					// A hit is near: the highest burner first (live pre9 10:31: claude-4 at 99%,
+					// 100% at ~10:54; only a 2.7 points/h session moved, the 25.9 and 16.9 stayed).
+					return x.Rate > y.Rate
 				}
 				if ex && p.CheapMoves {
 					if cx, cy := x.Rate/reRead(x), y.Rate/reRead(y); cx != cy {
@@ -579,10 +869,15 @@ func Plan(in Input) Result {
 			if mv.Window == "" {
 				mv.Window, mv.P, mv.ResetAt = pr.Window, pr.pOf(pr.Window), now.Add(pr.resetOf(pr.Window))
 			}
-			if cur.Hit >= 0 {
-				mv.HitAt = now.Add(cur.Hit)
+			mv.HitAt = cur.HitAt(now)
+			u := *srcUrg
+			if u.near && u.hit > 0 {
+				// The best-available check weighs the source as this pass's moves leave it.
+				if h := cur.Hit; h < 0 || h > u.hit {
+					u.hit = h
+				}
 			}
-			p.place(in, &res, st, s, a, mv, delta, skip)
+			p.place(in, &res, st, s, a, mv, delta, skip, u)
 		}
 		if p.MinBurn >= 0 && !p.IdleMoves {
 			if cur := p.Project(a, ss, delta[a.Key], now); p.overTarget(cur) {
@@ -609,7 +904,185 @@ func Plan(in Input) Result {
 			}
 		}
 	}
+	p.pullIn(in, &res, st, delta, byAcc)
 	return res
+}
+
+// ownerDrain reports whether the owner drains a now.
+func (a Account) ownerDrain(now time.Time) bool {
+	return !a.DrainUntil.IsZero() && a.DrainUntil.After(now)
+}
+
+// OwnerDrainText names an owner's drain: "draining (owner, until 23:59)" (a day name when
+// it is not today).
+func OwnerDrainText(until, now time.Time) string {
+	u := until.In(now.Location())
+	f := "15:04"
+	if y, m, d := u.Date(); y != now.Year() || m != now.Month() || d != now.Day() {
+		f = "Mon 15:04"
+	}
+	return "draining (owner, until " + u.Format(f) + ")"
+}
+
+// near5h: pr's 5-hour window is at its cap now or reaches 100% within UrgentWithin.
+func (p Params) near5h(pr Projection) bool {
+	if pr.Ign5 { // only an actual limit (the stopped rule moves those)
+		return pr.Level5 >= 100
+	}
+	if pr.Level5 >= pr.Cap5 || pr.Level5 >= 100 {
+		return true
+	}
+	if pr.R5 <= 0 || p.UrgentWithin <= 0 {
+		return false
+	}
+	t := (100 - pr.Level5) / pr.R5
+	return t <= pr.Reset5.Hours() && t < p.UrgentWithin.Hours()
+}
+
+// pullIn: an account the owner drains whose projections (with this pass's moves) are under
+// its caps − PullMargin, with no move off it this pass or within PullQuiet, takes the biggest
+// busy burners of the other accounts (not pinned, not interactive, not young, out of
+// cooldown, at least PullMinBurn), each counted at max(its burn, the lane rate) and taken
+// when it still fits PullMargin under the caps as the destination check counts it (the
+// account rate limit too), so its weekly room is used by the owner's until (setup.md 8.6,
+// Owner drain).
+func (p Params) pullIn(in Input, res *Result, st *moveState, delta map[string]float64, byAcc map[string][]Session) {
+	now := in.Now
+	moving := map[string]bool{}
+	for _, m := range res.Moves {
+		moving[m.Session] = true
+	}
+	draining, off := map[string]bool{}, map[string]bool{}
+	for _, d := range in.Accounts {
+		draining[d.Key], off[d.Key] = d.ownerDrain(now), d.Off
+	}
+	// The account whose room expires soonest pulls first (its weekly reset, then the drain's
+	// until): the picker's drain order (live pre16: a pull went to claude-4, draining until
+	// Sunday, while claude-3's room was lost at its reset that night).
+	drains := append([]Account(nil), in.Accounts...)
+	sort.SliceStable(drains, func(i, j int) bool {
+		ei, ej := roomExpires(drains[i], now), roomExpires(drains[j], now)
+		if !ei.Equal(ej) {
+			return ei.Before(ej)
+		}
+		return drains[i].DrainUntil.Before(drains[j].DrainUntil)
+	})
+	for _, d := range drains {
+		if !d.ownerDrain(now) || !d.LoggedIn || d.Excluded || d.Off {
+			continue
+		}
+		if age := p.staleAge(d, now); age > 0 || d.Stale {
+			// A busy session elsewhere it could have pulled in: the pull was held back.
+			for _, s := range in.Sessions {
+				if age <= 0 {
+					break
+				}
+				if s.Account != d.Key && !off[s.Account] && s.Busy && s.Movable && s.Rate >= p.PullMinBurn {
+					res.staleBlock(d.Key, StalePull, age)
+					break
+				}
+			}
+			continue
+		}
+		pp := p
+		pp.Hysteresis, pp.pullMargin = math.Max(p.Hysteresis, p.PullMargin), true
+		pr := p.Project(d, byAcc[d.Key], delta[d.Key], now)
+		if m5, m7 := pp.hyst(pr); pr.P5 > pr.Cap5-m5 || pr.P7 > pr.Cap7-m7 {
+			continue
+		}
+		if p.movedOff(d.Key, in, res, now) {
+			continue
+		}
+		var cands []Session
+		measured := map[string]float64{}
+		for _, s := range in.Sessions {
+			if s.Account == d.Key || draining[s.Account] || off[s.Account] || moving[s.ID] || !s.Busy || s.Pinned || s.Interactive || s.Stopped || !s.Movable ||
+				p.young(s, now) || s.Rate < math.Max(math.Max(p.MinBurn, p.PullMinBurn), 1e-9) || p.excluded(s, st, now) != "" {
+				continue
+			}
+			// A lane in a low phase burns more later: counted at least at the lane rate, as
+			// the destination check counts a young lane.
+			measured[s.ID] = s.Rate
+			s.Rate = math.Max(s.Rate, in.LaneRate)
+			cands = append(cands, s)
+		}
+		// The biggest burner that fits first: each is checked against the room the pulls
+		// before it left (destination), so one too big for the room is passed over for the
+		// next biggest, never for the first that clears the floor.
+		sort.SliceStable(cands, func(i, j int) bool {
+			if cands[i].Rate != cands[j].Rate {
+				return cands[i].Rate > cands[j].Rate
+			}
+			if mi, mj := measured[cands[i].ID], measured[cands[j].ID]; mi != mj {
+				return mi > mj
+			}
+			return cands[i].ID < cands[j].ID
+		})
+		one := in
+		one.Accounts = []Account{d}
+		text := OwnerDrainText(d.DrainUntil, now)
+		for _, s := range cands {
+			if to, _ := pp.destination(one, s, st, delta, urgency{hit: -1}); to != d.Key {
+				continue
+			}
+			var from Account
+			for _, a := range in.Accounts {
+				if a.Key == s.Account {
+					from = a
+				}
+			}
+			m := measured[s.ID]
+			mv := Move{Session: s.ID, From: s.Account, To: d.Key, MidTurn: s.Busy, Rate: m, Interactive: s.Interactive, Pull: text,
+				OrgChanged: Org(d.Key) != from.Org()}
+			mv.Reason = fmt.Sprintf("pulled in: %s is %s at %.1f points/h of burn", d.Label, text, m)
+			if s.Rate > m {
+				mv.Reason += fmt.Sprintf(" (counted at the lane rate %.1f)", s.Rate)
+			}
+			if mv.MidTurn {
+				mv.Reason += "; mid-turn"
+			}
+			if mv.OrgChanged {
+				mv.Reason += "; another organisation"
+			}
+			if p.countsAsMove(m) {
+				st.movedIn[d.Key]++
+			}
+			st.burnIn[d.Key] += s.Rate
+			delta[d.Key] += s.Rate
+			delta[s.Account] -= m
+			moving[s.ID] = true
+			res.Moves = append(res.Moves, mv)
+		}
+	}
+}
+
+// roomExpires is when a draining account's weekly room is lost: its weekly reset (the drain's
+// until when the reset is not known or later).
+func roomExpires(a Account, now time.Time) time.Time {
+	t := a.DrainUntil
+	if a.W7.Reset.After(now) && (t.IsZero() || a.W7.Reset.Before(t)) {
+		t = a.W7.Reset
+	}
+	return t
+}
+
+// movedOff: a session moved off key this pass or within PullQuiet (a near hit's move off a
+// draining account; a pull then would ping-pong).
+// OffText is why nothing moves off an account that is off.
+const OffText = "off (owner): its sessions stay, and nothing is moved into it"
+
+func (p Params) movedOff(key string, in Input, res *Result, now time.Time) bool {
+	for _, m := range res.Moves {
+		if m.From == key {
+			return true
+		}
+	}
+	for _, r := range in.Recent {
+		if !r.Alias && r.From == key && now.Sub(r.At) < p.PullQuiet {
+			return true
+		}
+	}
+	return false
 }
 
 func hasStopped(ss []Session) bool {
@@ -659,9 +1132,12 @@ func (p Params) excluded(s Session, st *moveState, now time.Time) string {
 }
 
 // place finds mv's destination and records the move (or, with none, why).
-func (p Params) place(in Input, res *Result, st *moveState, s Session, a Account, mv Move, delta map[string]float64, skip func(Session, string)) {
-	to, why := p.destination(in, s, st, delta)
-	mv.To = to
+func (p Params) place(in Input, res *Result, st *moveState, s Session, a Account, mv Move, delta map[string]float64, skip func(Session, string), u urgency) {
+	to, why := p.destination(in, s, st, delta, u)
+	mv.To, mv.Urgent = to, u.near
+	if to != "" && strings.HasPrefix(why, "best available") {
+		mv.BestFit = st.bestFit
+	}
 	if to != "" {
 		mv.OrgChanged = Org(to) != a.Org()
 		if p.countsAsMove(s.Rate) {
@@ -671,6 +1147,18 @@ func (p Params) place(in Input, res *Result, st *moveState, s Session, a Account
 		delta[to] += s.Rate
 		if !s.Stopped {
 			delta[a.Key] -= s.Rate
+		}
+		st.off[a.Key] = true
+	}
+	if to == "" {
+		// No destination: the accounts that only their stale data kept out might have had room.
+		for _, d := range in.Accounts {
+			if d.Key == s.Account || !d.LoggedIn || d.Excluded || d.Off {
+				continue
+			}
+			if age := p.staleAge(d, in.Now); age > 0 {
+				res.staleBlock(d.Key, StaleDest, age)
+			}
 		}
 	}
 	mv.Reason = p.reason(a, mv, why, in.Now)
@@ -702,17 +1190,83 @@ func (pr Projection) overBy(m float64) bool {
 // the level now, so that target could never be met and every burner would be moved off). With
 // MinBurn negative (the simulator's tables before it), always Hysteresis.
 func (p Params) margins(pr Projection) (m5, m7 float64) {
-	m5, m7 = p.Hysteresis, p.Hysteresis
+	h5, h7 := p.hyst(pr)
+	m5, m7 = h5, h7
 	if p.MinBurn < 0 || p.IdleMoves {
 		return m5, m7
 	}
-	if pr.Level5 >= pr.Cap5-p.Hysteresis {
+	if pr.Level5 >= pr.Cap5-h5 {
 		m5 = 0
 	}
-	if pr.Level7 >= pr.Cap7-p.Hysteresis {
+	if pr.Level7 >= pr.Cap7-h7 {
 		m7 = 0
 	}
 	return m5, m7
+}
+
+// hyst is the margin under pr's caps that moves aim for and destinations keep: Hysteresis, but
+// none for a draining account, whose caps are already the drain aim (setup.md 8.5, Drain aim):
+// with the margin a drain could never come within Hysteresis of its aim (live pre15: claude-3
+// at 89%, lanes refused at a projected 91% against "cap 95% less the switch margin").
+//
+// A pull onto an owner drain (pullMargin) keeps Hysteresis (PullMargin) under the 5-hour cap,
+// and the same burn's weekly share under the weekly cap: PullMargin is a margin for a lane's
+// burn running higher than measured, in 5-hour points, and a weekly point is ratio 5-hour
+// points (live pre16: claude-3 at 89%, aim 96, reset in 4 h, refused every pull because 89 was
+// over 96 − 10; the pull went to claude-4, whose room lasts until Sunday).
+func (p Params) hyst(pr Projection) (h5, h7 float64) {
+	switch {
+	case pr.Draining && p.pullMargin:
+		return p.Hysteresis, p.Hysteresis / math.Max(1, pr.ratio)
+	case pr.Draining:
+		return 0, 0
+	}
+	return p.Hysteresis, p.Hysteresis
+}
+
+// destHyst is the margin a destination keeps under its caps: hyst, and for a draining account
+// at least DrainDestMargin (the source side keeps none).
+func (p Params) destHyst(pr Projection) (h5, h7 float64) {
+	h5, h7 = p.hyst(pr)
+	if pr.Draining && p.DrainDestMargin > 0 {
+		h5 = math.Max(h5, p.DrainDestMargin)
+		h7 = math.Max(h7, p.DrainDestMargin)
+	}
+	return h5, h7
+}
+
+// resetsSoon reports whether a destination's 5-hour window resets within DestResetWithin (and
+// counts: not ignored by drain_ignore_5h).
+func (p Params) resetsSoon(a Account, now time.Time) bool {
+	return p.DestResetWithin > 0 && !p.oldDest && a.W5.Reset.After(now) && a.W5.Reset.Sub(now) <= p.DestResetWithin && !a.Ignores5h(now)
+}
+
+// nextWindow is account a's projection of the 5-hour window that starts at its reset: from no
+// level, its sessions ss (each until its expected end, from now) and extra points per hour
+// burning through the whole window, against its caps at the reset. Only P5 and Cap5 count.
+func (p Params) nextWindow(a Account, ss []Session, extra float64, now time.Time) Projection {
+	at := a.W5.Reset
+	shift := at.Sub(now)
+	a.W5 = Window{Reset: at.Add(5 * time.Hour)}
+	next := make([]Session, 0, len(ss))
+	for _, s := range ss {
+		if s.Expected > 0 {
+			if e := max(s.Expected, ExpectFloor) - shift; e > 0 {
+				s.Expected = e
+			} else {
+				s.Rate = 0 // ends before the reset
+			}
+		}
+		next = append(next, s)
+	}
+	return p.Project(a, next, extra, at)
+}
+
+// nearReset reports whether a 5-hour trigger that is not a limit reached now has its projected
+// 100% hit within ResetSkip of the window's reset. A projection that reaches 100 only at the
+// reset itself is a soft overshoot with no stall to save, and is not skipped.
+func (p Params) nearReset(pr Projection) bool {
+	return p.ResetSkip > 0 && pr.Window == Win5h && !pr.Hard && pr.Hit >= 0 && pr.Reset5-pr.Hit > time.Second && pr.Reset5-pr.Hit <= p.ResetSkip
 }
 
 // overTarget reports whether a projection is still over what the moves aim for (margins).
@@ -738,6 +1292,39 @@ func (pr Projection) pOf(w string) float64 {
 	return pr.P5
 }
 
+// staleFor is how old a's reading is when that is over StaleAfter (0: fresh, unknown or off).
+func (p Params) staleFor(a Account, now time.Time) time.Duration {
+	if p.StaleAfter <= 0 || a.ReadAt.IsZero() || a.Quiet {
+		return 0
+	}
+	if age := now.Sub(a.ReadAt); age > p.StaleAfter {
+		return age
+	}
+	return 0
+}
+
+// StaleAccounts are the accounts of r whose data has been stale for longer than StaleAlert.
+func (p Params) StaleAccounts(r Result) []Projection {
+	var out []Projection
+	for _, pr := range r.Accounts {
+		if p.StaleAlert > 0 && pr.StaleFor > p.StaleAlert {
+			out = append(out, pr)
+		}
+	}
+	return out
+}
+
+// HitAt is when the projection reaches 100% from its current level at its burn (now +
+// (100 − level)/R5, the sooner of the two windows), or zero when that is not in the future:
+// a level already at 100 has no hit time to give (live 2026-11-25: "100% at 04:24" in a pass
+// at 04:25).
+func (pr Projection) HitAt(now time.Time) time.Time {
+	if pr.Hit <= 0 {
+		return time.Time{}
+	}
+	return now.Add(pr.Hit)
+}
+
 func (pr Projection) resetOf(w string) time.Duration {
 	if w == Win7d {
 		return pr.Reset7
@@ -752,12 +1339,16 @@ type moveState struct {
 	movedIn map[string]int
 	// burnIn: the burn moved into each account within the account window (recent and planned).
 	burnIn map[string]float64
+	// bestFit: how long the last best-available destination fits (destination → place).
+	bestFit time.Duration
+	// off: the accounts this pass moves sessions off (never a best-available destination).
+	off map[string]bool
 }
 
 func (p Params) newMoveState(in Input) *moveState {
-	st := &moveState{last: map[string]Record{}, movedIn: map[string]int{}, burnIn: map[string]float64{}}
+	st := &moveState{last: map[string]Record{}, movedIn: map[string]int{}, burnIn: map[string]float64{}, off: map[string]bool{}}
 	for _, r := range in.Recent {
-		if p.AccountWindow > 0 && in.Now.Sub(r.At) < p.AccountWindow {
+		if p.AccountWindow > 0 && !r.Alias && in.Now.Sub(r.At) < p.AccountWindow {
 			if !r.RateKnown || p.countsAsMove(r.Rate) {
 				st.movedIn[r.To]++
 			}
@@ -779,7 +1370,30 @@ func (p Params) caps(a Account, now time.Time) (c5, c7 float64) {
 		}
 		return p.Cap5Protected, p.Cap7Protected
 	}
-	return p.Cap5, p.Cap7
+	b5, b7 := p.Cap5, p.Cap7
+	if a.Cap5 > 0 {
+		b5 = math.Min(a.Cap5, 100)
+	}
+	if a.Cap7 > 0 {
+		b7 = math.Min(a.Cap7, 100)
+	}
+	if !a.Off && (a.Drain || a.DrainUntil.After(now)) {
+		// A draining account's caps ramp toward its resets (setup.md 8.5, Drain aim).
+		d5, d7 := projection.DrainCapsWith(b5, b7, hoursTo(a.W5, now, 5), hoursTo(a.W7, now, -1), p.DrainAim7, p.DrainCapMax7)
+		if a.Cap5 > 0 {
+			d5 = b5 // the owner's own 5-hour cap holds while it drains
+		}
+		return d5, d7
+	}
+	return b5, b7
+}
+
+// hoursTo is the hours to w's reset; none when it is not known or past.
+func hoursTo(w Window, now time.Time, none float64) float64 {
+	if w.Reset.After(now) {
+		return w.Reset.Sub(now).Hours()
+	}
+	return none
 }
 
 // expiring: a is protected and its weekly reset is within ExpiringRoom.
@@ -816,9 +1430,14 @@ func (p Params) Project(a Account, ss []Session, extra float64, now time.Time) P
 	r5 = math.Max(0, r5+extra)
 	c5, c7 := p.caps(a, now)
 	c5, c7 = math.Max(0, c5-math.Max(0, a.Reserve5)), math.Max(0, c7-math.Max(0, a.Reserve7))
-	pr := Projection{Key: a.Key, Label: a.Label, Protected: a.Protected, Level5: a.W5.Level, Level7: a.W7.Level, R5: r5, RateNote: a.RateNote,
+	ign5 := a.Ignores5h(now)
+	if ign5 {
+		c5 = noCap5
+	}
+	pr := Projection{Key: a.Key, Label: a.Label, Ign5: ign5, Protected: a.Protected, Level5: a.W5.Level, Level7: a.W7.Level, R5: r5, RateNote: a.RateNote,
 		Cap5: c5, Cap7: c7, Hit: -1, ratio: ratio(a), Pins: a.Pins, Reserve5: math.Max(0, a.Reserve5), Reserve7: math.Max(0, a.Reserve7)}
 	pr.Expiring = p.expiring(a, now)
+	pr.Draining = !a.Protected && !a.Off && (a.Drain || a.DrainUntil.After(now))
 	pr.Reset5 = resetIn(a.W5, now, 5*time.Hour)
 	pr.Reset7 = resetIn(a.W7, now, 7*24*time.Hour)
 	if a.W5.Reset.IsZero() || !a.W5.Reset.After(now) {
@@ -834,7 +1453,7 @@ func (p Params) Project(a Account, ss []Session, extra float64, now time.Time) P
 			if s.Stopped || s.Expected <= 0 || s.Rate <= 0 {
 				continue
 			}
-			e := s.Expected.Hours()
+			e := max(s.Expected, ExpectFloor).Hours()
 			pr.P5 -= s.Rate * math.Max(0, pr.Reset5.Hours()-e)
 			pr.P7 -= s.Rate / pr.ratio * math.Max(0, math.Min(pr.Reset7.Hours(), p.WeekSpan.Hours())-e)
 		}
@@ -851,7 +1470,7 @@ func (p Params) Project(a Account, ss []Session, extra float64, now time.Time) P
 	}
 	if r5 > 0 {
 		hit := math.Inf(1)
-		if t := (100 - pr.Level5) / r5; t <= pr.Reset5.Hours() {
+		if t := (100 - pr.Level5) / r5; t <= pr.Reset5.Hours() && !ign5 {
 			hit = math.Max(0, t)
 		}
 		if t := (100 - pr.Level7) / (r5 / pr.ratio); t <= h7 && t < hit {
@@ -870,13 +1489,13 @@ func (p Params) Project(a Account, ss []Session, extra float64, now time.Time) P
 // projections with s's burn (and the burn already planned onto it this pass) stay Hysteresis
 // under its caps. Aggressive accounts first in the picker's order (draining ones, then the
 // soonest 5-hour reset, then the most room), protected ones last.
-func (p Params) destination(in Input, s Session, st *moveState, delta map[string]float64) (string, string) {
+func (p Params) destination(in Input, s Session, st *moveState, delta map[string]float64, u urgency) (string, string) {
 	now := in.Now
 	from := Org(s.Account)
 	var accs []Account
 	why := "no logged-in account on this machine has room for its burn"
 	for _, a := range in.Accounts {
-		if a.Key == s.Account || !a.LoggedIn || a.Stale || a.Excluded {
+		if a.Key == s.Account || !a.LoggedIn || a.Stale || a.Excluded || a.Off || p.staleFor(a, in.Now) > 0 {
 			continue
 		}
 		if p.Orgs == OrgsSame && a.Org() != from {
@@ -885,16 +1504,61 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 		}
 		accs = append(accs, a)
 	}
+	// Lanes under YoungGate count at the lane burn (else their measured burn), not 0: the
+	// trigger leaves out their first minutes but counts them 15 minutes in, and a move
+	// accepted onto an account of fresh lanes was then undone (live pre9: ai-lane-E, 27.1
+	// points/h, moved claude-6 → claude-2 at 10:00:58 while claude-2 had 6.5-8.7 points/h of
+	// young lanes left out; they burned 60-90 points/h by 10:10, "5h projected 95%").
 	byAcc := map[string][]Session{}
+	young := map[string]float64{}
+	fromReadings := map[string]bool{} // the readings' slope has their burn already
+	for _, a := range in.Accounts {
+		fromReadings[a.Key] = a.FromReadings
+	}
 	for _, x := range in.Sessions {
+		if !p.oldDest && !p.noYoungDest && p.young(x, now) && x.Rate <= 0 && !x.Stopped && !fromReadings[x.Account] {
+			r := x.YoungRate
+			if in.LaneRate > 0 {
+				r = in.LaneRate
+			}
+			x.Rate = r
+			young[x.Account] += r
+		}
 		byAcc[x.Account] = append(byAcc[x.Account], x)
 	}
+	// The trigger's projection of the account after the move (Project: to the resets, the
+	// moves planned this pass in delta), the moved session at its burn until its expected end
+	// as the trigger counts it there, Hysteresis under the caps: the next pass's trigger does
+	// not fire on it for this move.
 	room := func(a Account) (Projection, bool) {
-		pr := p.Project(a, byAcc[a.Key], delta[a.Key]+math.Max(0, s.Rate), now)
-		return pr, pr.P5 <= pr.Cap5-p.Hysteresis && pr.P7 <= pr.Cap7-p.Hysteresis && pr.Level5 < pr.Cap5-p.Hysteresis &&
-			pr.Level7 < pr.Cap7-p.Hysteresis
+		r := math.Max(0, s.Rate)
+		a.Rate += young[a.Key]
+		pr := p.Project(a, byAcc[a.Key], delta[a.Key]+r, now)
+		if p.MinBurn >= 0 && !p.IdleMoves && s.Expected > 0 && r > 0 {
+			e := max(s.Expected, ExpectFloor).Hours()
+			pr.P5 -= r * math.Max(0, pr.Reset5.Hours()-e)
+			pr.P7 -= r / pr.ratio * math.Max(0, math.Min(pr.Reset7.Hours(), p.WeekSpan.Hours())-e)
+		}
+		h5, h7 := p.destHyst(pr)
+		ok := pr.P5 <= pr.Cap5-h5 && pr.P7 <= pr.Cap7-h7 && pr.Level5 < pr.Cap5-h5 && pr.Level7 < pr.Cap7-h7
+		if p.resetsSoon(a, now) {
+			// The burn goes on past the reset: the next window must hold it too.
+			nx := p.nextWindow(a, byAcc[a.Key], delta[a.Key]+r, now)
+			if s.Expected > 0 && r > 0 {
+				e := max(s.Expected, ExpectFloor) - pr.Reset5
+				nx.P5 -= r * math.Max(0, 5-math.Max(0, e.Hours()))
+			}
+			n5, _ := p.destHyst(nx)
+			if nx.P5 > nx.Cap5-n5 {
+				ok = false
+				nx.P7, nx.Level7 = 0, 0
+				nx.Cap5 -= n5
+				pr.nextFit = pr.Reset5 + min(p.fitFor(nx), 5*time.Hour)
+			}
+		}
+		return pr, ok
 	}
-	if p.DestHorizon > 0 {
+	if p.DestHorizon > 0 && p.oldDest {
 		full := room
 		room = func(a Account) (Projection, bool) {
 			if a.Protected {
@@ -910,8 +1574,8 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 			r := math.Max(0, s.Rate)
 			pr.P5 += r * min(h, pr.Reset5).Hours()
 			pr.P7 += r / pr.ratio * math.Min(h.Hours(), math.Min(pr.Reset7.Hours(), p.WeekSpan.Hours()))
-			return pr, pr.P5 <= pr.Cap5-p.Hysteresis && pr.P7 <= pr.Cap7-p.Hysteresis && pr.Level5 < pr.Cap5-p.Hysteresis &&
-				pr.Level7 < pr.Cap7-p.Hysteresis
+			h5, h7 := p.hyst(pr)
+			return pr, pr.P5 <= pr.Cap5-h5 && pr.P7 <= pr.Cap7-h7 && pr.Level5 < pr.Cap5-h5 && pr.Level7 < pr.Cap7-h7
 		}
 	}
 	idx := map[string]int{}
@@ -951,6 +1615,9 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 	})
 	last, moved := st.last[s.ID]
 	limited := func(a Account) bool {
+		if u.near {
+			return false // the rate limit holds back only soft triggers, not a near hit
+		}
 		if p.AccountMoves > 0 && st.movedIn[a.Key] >= p.AccountMoves && p.countsAsMove(s.Rate) {
 			return true
 		}
@@ -993,7 +1660,117 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 			}
 		}
 	}
+	// None has room for it to its reset, but the source will hit 100% before its own: the
+	// account that stays under its caps the longest with it takes it, when that is at least
+	// as long as the source has left (and ExpectFloor): a move that buys 2 hours beats a hit
+	// in 20 minutes (live pre9 10:31: claude-4 at 99%, its 25.9 and 16.9 points/h burners
+	// stayed, "no logged-in account on this machine has room for its burn", while claude-6
+	// was at 16% and claude-2 at 34%). Only for an urgent source (a soft trigger waits: a
+	// destination over its caps by its reset triggers there in turn), and only onto an
+	// aggressive account (a protected one keeps its room).
+	//
+	// The destination must last BestMargin longer than the source (and BestFloor at least),
+	// each as this pass leaves it (the moves planned into and off both), and must not be an
+	// account this pass moves burners off or that sent burn to the source within NoReturn: a
+	// move re-reads the session's whole context, and swapping burners between two accounts
+	// that both hit buys nothing (live pre24 02:47-02:52: owner-drained claude-6 and claude-7
+	// both over their 5h caps swapped eight 1.1-5.6 points/h sessions, 7->6 "fits for 41m"
+	// against the 36m the source had left, then 6->7 "fits for 37m" against 36m).
+	if u.near && !p.oldChurn && !p.oldDest && u.hit >= 0 {
+		need := max(u.hit+BestMargin, BestFloor)
+		best, bestFit, label := "", time.Duration(0), ""
+		for _, b := range accs {
+			if b.Protected || noReturn(b) || st.off[b.Key] || p.sentTo(in, b, s.Account) {
+				continue
+			}
+			pr, _ := room(b)
+			if f := p.fitFor(pr); f >= need && f > bestFit {
+				best, bestFit, label = b.Key, f, b.Label
+			}
+		}
+		if best != "" {
+			st.bestFit = bestFit
+			return best, fmt.Sprintf("best available: %s fits for %s (no account has room for it to its reset; this one stays under its caps longer than the %s %s has left)",
+				label, fmtDur(bestFit), fmtDur(u.hit), "the source")
+		}
+	}
 	return "", why
+}
+
+// BestMargin is how much longer than the source a best-available destination must stay under
+// its caps with the session; BestFloor the least it must (a move re-reads the whole context).
+const (
+	BestMargin = 30 * time.Minute
+	BestFloor  = time.Hour
+)
+
+// sentTo reports whether a move from account b to account to happened within NoReturn with
+// b's 5-hour window not reset since (a best-available move back would swap burn between them).
+func (p Params) sentTo(in Input, b Account, to string) bool {
+	for _, r := range in.Recent {
+		if !r.Alias && r.From == b.Key && r.To == to && p.NoReturn > 0 && in.Now.Sub(r.At) < p.NoReturn && !resetSince(b, r.At, in.Now) {
+			return true
+		}
+	}
+	return false
+}
+
+// urgency is how pressing a source's moves are: near (a hit within UrgentWithin, a cap reached
+// now, or a stopped session) lifts the account rate limit and puts the highest burner first;
+// hit is the time to its projected 100% (-1: none before its resets), for the best-available
+// destination.
+type urgency struct {
+	near bool
+	hit  time.Duration
+}
+
+func (p Params) urgencyOf(pr Projection) urgency {
+	u := urgency{hit: pr.Hit}
+	if pr.Hard || (pr.Level5 >= 100 && !pr.Ign5) || pr.Level7 >= 100 {
+		u.hit = 0
+	}
+	u.near = p.UrgentWithin > 0 && u.hit >= 0 && u.hit < p.UrgentWithin
+	return u
+}
+
+// fitFor is how long an account's projection stays under its caps (its burn to the resets as
+// the projection counts it, spread evenly): the full time to its reset when it fits to it.
+func (p Params) fitFor(pr Projection) time.Duration {
+	fit := time.Duration(math.MaxInt64)
+	one := func(level, proj, cap, h float64) {
+		if h <= 0 {
+			return
+		}
+		if level >= cap {
+			fit = 0
+			return
+		}
+		r := (proj - level) / h
+		if r <= 0 || proj <= cap {
+			return
+		}
+		if t := time.Duration((cap - level) / r * float64(time.Hour)); t < fit {
+			fit = t
+		}
+	}
+	one(pr.Level5, pr.P5, pr.Cap5, pr.Reset5.Hours())
+	one(pr.Level7, pr.P7, pr.Cap7, math.Min(pr.Reset7.Hours(), p.WeekSpan.Hours()))
+	if pr.nextFit > 0 && pr.nextFit < fit {
+		fit = pr.nextFit // over its cap in the window after its reset
+	}
+	return fit
+}
+
+// fmtDur is a duration as "2h10m" (minutes only under an hour).
+func fmtDur(d time.Duration) string {
+	if d <= 0 {
+		return "0m"
+	}
+	d = d.Round(time.Minute)
+	if d >= time.Hour {
+		return fmt.Sprintf("%dh%02dm", int(d.Hours()), int(d.Minutes())%60)
+	}
+	return fmt.Sprintf("%dm", int(d.Minutes()))
 }
 
 // countsAsMove: a move of a session burning rate counts against AccountMoves (one under the
@@ -1039,7 +1816,7 @@ func (p Params) reason(a Account, mv Move, why string, now time.Time) string {
 		fmt.Fprintf(&b, "stopped at the %s limit (resets %s)", mv.Window, Clock(mv.ResetAt, now))
 	default:
 		fmt.Fprintf(&b, "%s projected %.0f%% (cap %.0f%%) at %.1f points/h of burn", mv.Window, mv.P, p.capOf(a, mv.Window, now), mv.Rate)
-		if !mv.HitAt.IsZero() {
+		if mv.HitAt.After(now) {
 			fmt.Fprintf(&b, ", 100%% at %s", Clock(mv.HitAt, now))
 		}
 		if mv.MidTurn {
@@ -1049,8 +1826,11 @@ func (p Params) reason(a Account, mv Move, why string, now time.Time) string {
 	if mv.OrgChanged {
 		b.WriteString("; another organisation")
 	}
-	if mv.To == "" {
+	switch {
+	case mv.To == "":
 		b.WriteString("; not moved: " + why)
+	case why != "":
+		b.WriteString("; " + why)
 	}
 	return b.String()
 }
@@ -1108,14 +1888,78 @@ func (p Params) pinAlerts(in Input, byAcc map[string][]Session) []Alert {
 func Destination(in Input, id string) (string, string) {
 	for _, s := range in.Sessions {
 		if s.ID == id {
-			return in.Params.destination(in, s, in.Params.newMoveState(in), map[string]float64{})
+			return in.Params.destination(in, s, in.Params.newMoveState(in), map[string]float64{}, urgency{hit: -1})
 		}
 	}
 	return "", "the session is not known"
 }
 
-// DestFloor is the shortest horizon a destination is judged on (Params.DestHorizon).
+// Recheck re-chooses a planned move just before it is carried out, on state in read again
+// after the session's step wait (setup.md 8.6, Re-check): the plan was made on readings and
+// burns up to a step wait old (live pre10: 441d209b, planned onto protected claude-7 at
+// 11:57:35 when claude-4 projected 90.2 of 90, moved at 11:58:41 when claude-4 had room).
+// It plans again (the session's own move lock left out): no move for it now (the source no
+// longer needs it, or another session's move is enough) drops it (ok false, why); another
+// destination takes it, with the change in Move.Recheck; the same one keeps the move as
+// planned (the new reason and burn).
+func Recheck(in Input, mv Move) (Move, string, bool) {
+	ss := append([]Session(nil), in.Sessions...)
+	for i := range ss {
+		if ss[i].ID == mv.Session {
+			ss[i].Moving = false // its own move holds its lock
+		}
+	}
+	in.Sessions = ss
+	label := func(key string) string {
+		for _, a := range in.Accounts {
+			if a.Key == key {
+				return a.Label
+			}
+		}
+		return key
+	}
+	r := Plan(in)
+	for _, x := range r.Moves {
+		if x.Session != mv.Session {
+			continue
+		}
+		if x.To == "" {
+			return mv, "re-checked after its step wait: " + reasonTail(x.Reason), false
+		}
+		x.MidTurn, x.StepEnded, x.StepTool, x.StepCmd = mv.MidTurn, mv.StepEnded, mv.StepTool, mv.StepCmd
+		if x.To != mv.To {
+			x.Recheck = fmt.Sprintf("re-checked after its step wait: %s, not %s as planned", label(x.To), label(mv.To))
+		}
+		return x, x.Recheck, true
+	}
+	for _, k := range r.Skips {
+		if k.Session == mv.Session {
+			return mv, "re-checked after its step wait: " + k.Why, false
+		}
+	}
+	return mv, "re-checked after its step wait: " + label(mv.From) + " no longer needs it", false
+}
+
+// reasonTail is the part of a move reason after "not moved: ".
+func reasonTail(r string) string {
+	if i := strings.Index(r, "not moved: "); i >= 0 {
+		return r[i+len("not moved: "):]
+	}
+	return r
+}
+
+// DestFloor is the shortest horizon a destination was judged on (Params.DestHorizon, the
+// simulator's comparison row).
 const DestFloor = time.Hour
+
+// ExpectFloor: a session inside its expected duration (its lease's --expect) burns, as the
+// switch's trigger and destination check and the picker's switch-projection check all count
+// it, for max(its expected remaining time, ExpectFloor), at most to each window's horizon
+// (the 5-hour reset; min(the weekly reset, WeekSpan)); once it overruns (or with none
+// expected), to the full horizon. One rule, so the switch never undoes what the picker or the
+// switch itself just did (live pre7: 2de58a08 leased on claude-3 at 07:36, moved off at
+// 07:53).
+const ExpectFloor = 30 * time.Minute
 
 // reRead is s's re-read cost: its context (at least 20,000 tokens) × its model factor.
 func reRead(s Session) float64 {

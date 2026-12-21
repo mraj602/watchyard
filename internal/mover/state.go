@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mraj602/watchyard/internal/atomicfile"
@@ -205,6 +206,31 @@ type LogEntry struct {
 	RateKnown bool     `json:"rate_known,omitempty"`
 	Argv      []string `json:"argv,omitempty"`
 	Error     string   `json:"error,omitempty"`
+	// ResumedAs: claude resumed a background session under this new session id (a fork); it
+	// goes on there. Warn: the move ran but the resumed session was not seen on the new account.
+	ResumedAs string `json:"resumed_as,omitempty"`
+	Warn      string `json:"warn,omitempty"`
+	// Recheck: the re-check after its step wait changed its destination (Move.Recheck).
+	Recheck string `json:"recheck,omitempty"`
+	// Alias: not a log line but the copy WithForks makes under the resumed-as id (never stored).
+	Alias bool `json:"-"`
+}
+
+// WithForks returns es plus, for each move that recorded resumed_as, a copy of it under the
+// new session id (Alias set): a session Claude Code resumed under a new id is the same session,
+// so its cooldown, no-return, lane and chain follow it. Copies keep the order; counting code
+// skips them (they are not another move).
+func WithForks(es []LogEntry) []LogEntry {
+	out := make([]LogEntry, 0, len(es))
+	for _, e := range es {
+		out = append(out, e)
+		if e.ResumedAs != "" && e.ResumedAs != e.SessionID {
+			a := e
+			a.SessionID, a.ResumedAs, a.Alias = e.ResumedAs, "", true
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // Append adds a move to the log.
@@ -235,6 +261,17 @@ func (s State) Log(since time.Time) []LogEntry {
 	return out
 }
 
+// Failed returns the moves since since that failed (they carry an error), oldest first.
+func (s State) Failed(since time.Time) []LogEntry {
+	var out []LogEntry
+	for _, e := range s.LogAll(since) {
+		if e.Error != "" {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 // LogAll returns every line since since, oldest first, the failed moves (Error set) too.
 func (s State) LogAll(since time.Time) []LogEntry {
 	f, err := os.Open(s.path("moves.jsonl"))
@@ -258,8 +295,16 @@ func (s State) LogAll(since time.Time) []LogEntry {
 // folder it started in, then each one it moved to (nil when it never moved).
 func (s State) Chain(sessionID string, since time.Time) []string {
 	var out []string
-	for _, e := range s.Log(since) {
-		if e.SessionID != sessionID {
+	es := s.Log(since)
+	// The session's ids: the one asked for and every id it was resumed from, back along the log.
+	ids := map[string]bool{sessionID: true}
+	for i := len(es) - 1; i >= 0; i-- {
+		if es[i].ResumedAs != "" && ids[es[i].ResumedAs] {
+			ids[es[i].SessionID] = true
+		}
+	}
+	for _, e := range es {
+		if !ids[e.SessionID] {
 			continue
 		}
 		if len(out) == 0 || out[len(out)-1] != e.FromDir {
@@ -288,8 +333,8 @@ func (s State) PastSlots(sessionID string, since time.Time) []string {
 // Records are the log's moves as Plan's Recent.
 func Records(es []LogEntry) []Record {
 	out := make([]Record, 0, len(es))
-	for _, e := range es {
-		out = append(out, Record{Session: e.SessionID, From: e.From, To: e.To, At: e.At, Rate: e.Rate, RateKnown: e.Rate > 0 || e.RateKnown})
+	for _, e := range WithForks(es) {
+		out = append(out, Record{Session: e.SessionID, From: e.From, To: e.To, At: e.At, Rate: e.Rate, RateKnown: e.Rate > 0 || e.RateKnown, Alias: e.Alias})
 	}
 	return out
 }
@@ -349,6 +394,10 @@ func (a PinAlert) Text() string {
 	}
 	t := fmt.Sprintf("pinned session %s alone takes %s's %s window to 100%% at %s (%.1f points/h; it resets %s)", name, a.Account, a.Window,
 		Clock(a.HitAt, a.At), a.Rate, Clock(a.ResetAt, a.At))
+	if !a.HitAt.After(a.At) { // already there: no hit time to give
+		t = fmt.Sprintf("pinned session %s is on %s with its %s window at 100%% (%.1f points/h; it resets %s)", name, a.Account, a.Window,
+			a.Rate, Clock(a.ResetAt, a.At))
+	}
 	if a.Command != "" {
 		return t + ": move it by hand: " + a.Command
 	}
@@ -379,4 +428,83 @@ func (s State) AddAlert(a PinAlert, now time.Time) (bool, error) {
 		}
 	}
 	return true, s.write(s.path("alerts.json"), append(xs, a))
+}
+
+// RecheckEntry is one re-check after a step wait that changed a planned move (setup.md 8.6,
+// Re-check): To "" dropped it.
+type RecheckEntry struct {
+	At        time.Time `json:"at"`
+	SessionID string    `json:"session_id"`
+	Name      string    `json:"name,omitempty"`
+	From      string    `json:"from"`
+	Planned   string    `json:"planned"`
+	To        string    `json:"to,omitempty"`
+	Why       string    `json:"why"`
+}
+
+const rechecksFile = "rechecks.jsonl"
+
+// AppendRecheck records a re-check that changed a move; the file keeps its last 200 lines.
+func (s State) AppendRecheck(e RecheckEntry) error {
+	b, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return err
+	}
+	p := s.path(rechecksFile)
+	old, _ := os.ReadFile(p)
+	lines := strings.Split(strings.TrimSpace(string(old)), "\n")
+	if len(lines) == 1 && lines[0] == "" {
+		lines = nil
+	}
+	lines = append(lines, string(b))
+	if len(lines) > 200 {
+		lines = lines[len(lines)-200:]
+	}
+	return os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
+}
+
+// Rechecks are the re-checks since since, oldest first.
+func (s State) Rechecks(since time.Time) []RecheckEntry {
+	b, err := os.ReadFile(s.path(rechecksFile))
+	if err != nil {
+		return nil
+	}
+	var out []RecheckEntry
+	for _, l := range strings.Split(string(b), "\n") {
+		var e RecheckEntry
+		if json.Unmarshal([]byte(l), &e) == nil && !e.At.Before(since) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// StaleAlertDue returns the keys not alerted about within every (<state>/move/stale-alerts.json)
+// and records them as alerted at now: a stale-data alert at most once per account per every.
+func (s State) StaleAlertDue(keys []string, now time.Time, every time.Duration) []string {
+	p := s.path("stale-alerts.json")
+	last := map[string]time.Time{}
+	if b, err := os.ReadFile(p); err == nil {
+		_ = json.Unmarshal(b, &last)
+	}
+	var due []string
+	for _, k := range keys {
+		if t, ok := last[k]; ok && now.Sub(t) < every && !t.After(now) {
+			continue
+		}
+		due = append(due, k)
+		last[k] = now
+	}
+	for k, t := range last {
+		if now.Sub(t) > 7*24*time.Hour {
+			delete(last, k)
+		}
+	}
+	if len(due) > 0 {
+		_ = s.write(p, last)
+	}
+	return due
 }

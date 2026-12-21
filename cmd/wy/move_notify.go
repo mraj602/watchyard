@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -224,15 +225,40 @@ func runMoveNotices(ctx context.Context, d paths.Dirs, cfg config.Config, now ti
 	name := func(dir, key string) string { return slotName(cfg, dir, key) }
 	var send func(string, []mover.Notice) error
 	if o.ready() {
-		send = func(text string, ns []mover.Notice) error {
-			title := "Watchyard moved a session"
-			if len(ns) > 1 {
-				title = "Watchyard moved sessions"
+		send = func(_ string, all []mover.Notice) error {
+			// Pulls into an owner-drained account go on the Drain channel (drain_pulled), the
+			// other moves as session_moved; each its own batch.
+			var moved, pulled []mover.Notice
+			for _, n := range all {
+				if mover.IsPull(n.Reason) {
+					pulled = append(pulled, n)
+				} else {
+					moved = append(moved, n)
+				}
 			}
-			first := ns[0].At
-			p := record.SwitchNoticePayload{Trigger: record.SwitchNoticeMoved, Episode: "m:" + strconv.FormatInt(first.UnixMilli(), 10),
-				SinceAt: first.UTC().Format(time.RFC3339), Moves: len(ns), Text: cutText(text)}
-			return o.deliver(ctx, p, title, fmt.Sprintf("%d session(s) moved to another account", len(ns)))
+			if len(moved) > 0 {
+				title := "Watchyard moved a session"
+				if len(moved) > 1 {
+					title = "Watchyard moved sessions"
+				}
+				first := moved[0].At
+				p := record.SwitchNoticePayload{Trigger: record.SwitchNoticeMoved, Episode: "m:" + strconv.FormatInt(first.UnixMilli(), 10),
+					SinceAt: first.UTC().Format(time.RFC3339), Moves: len(moved), Text: cutText(mover.NoticeText(moved))}
+				if err := o.deliver(ctx, p, title, fmt.Sprintf("%d session(s) moved to another account", len(moved))); err != nil {
+					return err
+				}
+			}
+			if len(pulled) > 0 {
+				title := "Watchyard pulled a session into a draining account"
+				if len(pulled) > 1 {
+					title = "Watchyard pulled sessions into a draining account"
+				}
+				first := pulled[0].At
+				p := record.SwitchNoticePayload{Trigger: record.SwitchNoticePulled, Episode: "p:" + strconv.FormatInt(first.UnixMilli(), 10),
+					SinceAt: first.UTC().Format(time.RFC3339), Moves: len(pulled), Text: cutText(mover.NoticeText(pulled))}
+				return o.deliver(ctx, p, title, fmt.Sprintf("%d session(s) moved to a draining account", len(pulled)))
+			}
+			return nil
 		}
 	}
 	_, err := st.Notify(now, cfg.Account.MoveNotify, name, send)
@@ -322,6 +348,11 @@ func (w *moveWorld) recordPass(st mover.State, r mover.Result, now time.Time) {
 	for _, a := range r.Accounts {
 		pa := mover.PassAccount{Key: a.Key, Label: a.Label, Protected: a.Protected, Level5: a.Level5, Level7: a.Level7,
 			P5: a.P5, P7: a.P7, Cap5: a.Cap5, Cap7: a.Cap7, R5: a.R5, Reset7S: int64(a.Reset7.Seconds()), Window: a.Window, Note: a.RateNote}
+		for _, ia := range w.input.Accounts {
+			if ia.Key == a.Key && ia.DrainUntil.After(now) {
+				pa.Draining = true
+			}
+		}
 		if la, ok := w.live[a.Key]; ok {
 			pa.Read7, pa.Meter7 = la.WeeklyRead, la.WeeklyMeter
 			pa.Read5, pa.Meter5, pa.Leases5 = la.FiveRead, la.FiveMeter, la.FiveLeases
@@ -333,4 +364,77 @@ func (w *moveWorld) recordPass(st mover.State, r mover.Result, now time.Time) {
 		rec.Accounts = append(rec.Accounts, pa)
 	}
 	_ = st.AppendPass(rec)
+}
+
+// staleAge is a stale reading's age for --plan and the alert ("42 min", "3 h 37 min").
+func staleAge(d time.Duration) string {
+	m := int(d.Round(time.Minute) / time.Minute)
+	if m < 60 {
+		return fmt.Sprintf("%d min", m)
+	}
+	return fmt.Sprintf("%d h %d min", m/60, m%60)
+}
+
+// staleAlertEvery: at most one stale-data alert per account in this long.
+const staleAlertEvery = 6 * time.Hour
+
+// staleAlert tells the owner when stale data held back a move it needed (Result.StaleBlocks:
+// a source over its cap, a session with no other destination, a drain's pull; setup.md 8.6,
+// Stale data), with the data over Params.StaleAlert old: one line in the pass's log and one push
+// (as the digest: the hub's switch_digest alert, or direct push when the hub is away), at most
+// once per account per staleAlertEvery. It names the hub only when this pass could not read it.
+func (w *moveWorld) staleAlert(e moveEnv, cfg config.Config, st mover.State, r mover.Result) {
+	now := e.now()
+	var keys []string
+	block := map[string]mover.StaleBlock{}
+	for _, b := range r.StaleBlocks {
+		if w.input.Params.StaleAlert > 0 && b.StaleFor <= w.input.Params.StaleAlert {
+			continue
+		}
+		keys = append(keys, b.Key)
+		block[b.Key] = b
+	}
+	if len(keys) == 0 {
+		return
+	}
+	due := st.StaleAlertDue(keys, now, staleAlertEvery)
+	if len(due) == 0 {
+		return
+	}
+	var parts []string
+	for _, k := range due {
+		b := block[k]
+		parts = append(parts, fmt.Sprintf("%s (data %s old: %s)", w.accLabel(k), staleAge(b.StaleFor), staleHow(b.How)))
+	}
+	sort.Strings(parts)
+	cause := "no new usage reading came in for it (no session with a status line ran on it and claude.ai was not read)"
+	if w.hubErr != "" {
+		cause = "the hub could not be read this pass (" + w.hubErr + "), so only this machine's own readings were used"
+	}
+	text := "Smart Account Switch held back a move on stale data: " + strings.Join(parts, "; ") + ". " + cause
+	fmt.Fprintln(e.stdout, "alert: "+text)
+	o := moveOutFor(e.dirs, cfg, now)
+	if !o.ready() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	p := record.SwitchNoticePayload{Trigger: record.SwitchNoticeDigest, Episode: "stale:" + strconv.FormatInt(now.UnixMilli(), 10),
+		SinceAt: now.UTC().Format(time.RFC3339), Text: cutText(text)}
+	if err := o.deliver(ctx, p, "Smart Account Switch held back a move on stale data", "Smart Account Switch: stale data held back a move"); err != nil {
+		fmt.Fprintln(e.stdout, "stale-data alert not sent: "+err.Error())
+	}
+}
+
+// staleHow is what a StaleBlock held back, for the alert.
+func staleHow(how string) string {
+	switch how {
+	case mover.StaleSource:
+		return "over its cap, nothing moved off it"
+	case mover.StaleDest:
+		return "left out as the destination of a session that found no other"
+	case mover.StalePull:
+		return "its drain pulled nothing in"
+	}
+	return how
 }
