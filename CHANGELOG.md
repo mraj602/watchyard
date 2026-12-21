@@ -98,6 +98,9 @@ All notable changes to Watchyard are recorded here. The format follows
   installed unit is stopped (#20).
 - `wy agent enable` restarts an agent that is already running, so a link that stopped after three
   4401 closes connects with the newly registered keys (#25).
+- `wy peers status` kept showing `queued` for a message another machine had delivered (inside
+  a session the final status was left out, at a terminal both lines showed): it now shows one
+  line per message with its outcome.
 - A `bypassPermissions` session that is working no longer shows `needs_permission`: the bare
   `PermissionRequest` event is ignored in that mode (a real prompt still sets the state through
   its notification), and a session list that says `busy` clears a stale `needs_permission`.

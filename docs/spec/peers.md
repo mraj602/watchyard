@@ -782,7 +782,9 @@ A rate refusal names the wait (`retry in 42s`); it is the one refusal the skill 
 Claude send again, once, after that wait (12).
 
 No notice is ever injected into the sender's session later. `wy peers status [<msg>]` shows
-what became of earlier messages.
+what became of earlier messages: one line per message, with the newest outcome the local log
+has. The log of a message to another machine holds the send (`queued`) and, later or
+earlier, the final status from `peer_status`; the final one is shown.
 
 ## 5. The matrix
 
