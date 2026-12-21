@@ -111,6 +111,11 @@ All notable changes to Watchyard are recorded here. The format follows
   owner-drain end check and the switch's caps all follow them, so an owner drain can fill the
   week to 100 now instead of only in the last 6 hours. The defaults keep today's behaviour.
 
+### Changed
+
+- Go modules updated: coder/websocket 1.8.16, golang.org/x/sys 0.51.0, golang.org/x/term
+  0.48.0, modernc.org/sqlite 1.64.0.
+
 ### Fixed
 
 - `wy tick` removes temporary files older than a day that a killed write left in the state folder.
