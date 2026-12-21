@@ -70,6 +70,9 @@ type Launch struct {
 	// AllowSwitch: the account this move goes to may continue the session
 	// (account.move_allow_account_switch; set by the caller for one move).
 	AllowSwitch bool
+	// SavedJob: the destination keeps this background session's job with its own options, so
+	// it is resumed without flags (set for one launch).
+	SavedJob bool
 	// Message is what the human sees where the session ran (its tmux pane, its terminal):
 	// where it went and how to reach it (set by the caller for one move; "" none).
 	Message string
@@ -236,6 +239,14 @@ func HasPrompt(argv []string) bool {
 // moved mid-turn (l.MidTurn) gets the note as its prompt in every kind, so it goes on by
 // itself (a positional prompt starts a turn).
 func ResumeArgs(l Launch, note string) []string {
+	prompt := note + PromptTail
+	if l.MidTurn {
+		prompt = note // the mid-turn note ends "Carry on with your task."
+	}
+	// A flag would make claude --bg start a copy instead ("keeps its own saved options").
+	if l.SavedJob && (l.Kind == KindBackground || l.Kind == KindTerminal) {
+		return []string{"--resume", l.SessionID, "--bg", prompt}
+	}
 	args := KeptArgs(l.Argv)
 	args = append(args, "--resume", l.SessionID)
 	// Claude Code takes it in print mode only.
@@ -250,10 +261,6 @@ func ResumeArgs(l Launch, note string) []string {
 		args = append(args, "--name", n)
 	}
 	args = nameRemoteControl(args, n, l.RemoteControl)
-	prompt := note + PromptTail
-	if l.MidTurn {
-		prompt = note // the mid-turn note ends "Carry on with your task."
-	}
 	switch l.Kind {
 	case KindBackground, KindTerminal:
 		args = append(args, "--bg", prompt)
@@ -298,6 +305,16 @@ func nameRemoteControl(args []string, name string, had bool) []string {
 		args = append(args, "--remote-control", name)
 	}
 	return args
+}
+
+// hasSavedJob says whether config folder dir has a background job record of the session.
+// Only the file's presence is looked at.
+func hasSavedJob(dir, sid string) bool {
+	if len(sid) < 8 || !jobRe.MatchString(sid[:8]) {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(dir, "jobs", sid[:8], "state.json"))
+	return err == nil
 }
 
 // PromptTail ends the note where it is the resumed session's prompt (background, headless):

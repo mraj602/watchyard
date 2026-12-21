@@ -51,6 +51,17 @@ type started struct {
 // refusals are the lines claude prints when it will not resume a session.
 var refusals = []string{"Failed to resume session", "Workspace not trusted", "No conversation found with session ID"}
 
+// copyRe is claude --bg saying it started a copy instead of continuing the session.
+var copyRe = regexp.MustCompile(`started a copy as ([0-9a-f]{8})\b`)
+
+// copyOf is the short id of the copy a background launch started ("" none).
+func copyOf(out string) string {
+	if m := copyRe.FindStringSubmatch(out); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
 var emailRe = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+`)
 
 // refusal is the refusal line in a launch's output ("" none), without the account it names.
@@ -153,20 +164,28 @@ func confirm(h Host, l Launch, t Target, s started, m *Moved) error {
 		if why := refusal(out()); why != "" {
 			return errors.New(why)
 		}
-		id := AwaitResumed(h, l, t, s.since)
+		// A copy goes on under its own id: that is the one to see.
+		want, fork := l, copyOf(out())
+		if fork != "" {
+			want.SessionID = fork
+		}
+		id := AwaitResumed(h, want, t, s.since)
 		if id == "" {
-			if !grew() {
+			if fork != "" || !grew() {
 				return errors.New("the resumed session did not appear: " + clean(out()))
 			}
 			m.Warn = "resumed session not seen on " + t.Label + "; see " + s.log
 			return nil
 		}
 		time.Sleep(ConfirmMin)
-		if h.Resumed(l, t.Dir, s.since) == "" {
+		if h.Resumed(want, t.Dir, s.since) == "" {
 			return errors.New("the resumed session ended at once: " + clean(out()))
 		}
 		if id != l.SessionID {
 			m.ResumedAs = id
+		}
+		if fork != "" {
+			m.Warn = "claude started a copy (" + fork + ") instead of continuing the session: the copy goes on"
 		}
 		return nil
 	default: // a tmux pane or a wy run terminal
@@ -252,6 +271,10 @@ func Relocate(h Host, l Launch, t Target, back Back, template, note, log string)
 	if l.Kind == KindWrapped {
 		return m, fmt.Errorf("%s; its wy run wrapper starts it again on %s if claude ended", why, back.Label)
 	}
+	if fork := copyOf(logSince(s.log, s.off)); fork != "" && (l.Kind == KindBackground || l.Kind == KindTerminal) {
+		stopCopies(h, t.Dir, fork, l.PID)
+	}
+	bl.SavedJob = hasSavedJob(back.Dir, bl.SessionID)
 	if rerr := restore(h, bl, t, back, template, log); rerr != nil {
 		cmd := Command(template, back.Target, ResumeArgs(bl, back.Note))
 		return m, fmt.Errorf("%s; it could not be started again on %s (%s): cd %s && %s", why, back.Label, clean(rerr.Error()), Shell([]string{l.CWD}), Shell(cmd))

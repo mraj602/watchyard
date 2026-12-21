@@ -8,6 +8,10 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
+- **A moved background session is continued, not copied** (setup.md 8.6, Background copies):
+  where the new account keeps its job, it is resumed without flags; a copy claude still
+  starts is followed as the session.
+
 - **`wy move` no longer records a move as done when the session never resumed** (setup.md 8.6,
   Confirmed). The resume is confirmed; on failure the move is logged as failed with the
   reason, the session is started again on its own account, and the switch keeps it off that

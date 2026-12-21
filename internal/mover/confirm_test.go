@@ -132,3 +132,60 @@ func (h *ttyHost) WriteTTY(_, text string) error {
 	h.told = append(h.told, text)
 	return nil
 }
+
+// copyHost reports the copy claude --bg started, and nothing else.
+type copyHost struct {
+	scriptHost
+	copyID string
+}
+
+func (h *copyHost) Resumed(l Launch, _ string, _ time.Time) string {
+	if h.copyID != "" && strings.HasPrefix(h.copyID, l.SessionID) {
+		return h.copyID
+	}
+	if len(h.launches) > 1 {
+		return l.SessionID
+	}
+	return ""
+}
+
+func TestBackgroundResume(t *testing.T) {
+	defer func(a, b, c, d time.Duration) { Settle, AfterWatch, ConfirmWait, ConfirmMin = a, b, c, d }(Settle, AfterWatch, ConfirmWait, ConfirmMin)
+	Settle, AfterWatch, ConfirmWait, ConfirmMin = 0, 0, 0, 0
+	defer func(a, b time.Duration) { ResumeSeen, StopWait = a, b }(ResumeSeen, StopWait)
+	ResumeSeen, StopWait = 0, 0
+	sid := "04ae92f2-e355-4423-86cc-51b5df9bdeeb"
+	copyID := "480a731f-0000-4000-8000-000000000000"
+	note := "note: background session 04ae92f2 keeps its own saved options, so the flags you passed started a copy as 480a731f. Without flags, the same command continues 04ae92f2 itself.\n"
+	src, dst := t.TempDir(), t.TempDir()
+	l := Launch{PID: 42, SessionID: sid, Slot: src, CWD: "/w", Kind: KindBackground, Name: "lane", Argv: []string{"--model", "opus"}}
+	back := Back{Target: Target{Label: "claude-1", Dir: src}, Note: "back"}
+
+	// No saved job there: the flags go with it; a copy, if claude makes one, is followed.
+	h := &copyHost{scriptHost: scriptHost{out: []string{note}}, copyID: copyID}
+	m, err := Relocate(h, l, Target{Label: "claude-2", Dir: dst}, back, "", "n", filepath.Join(t.TempDir(), "log"))
+	if err != nil || m.ResumedAs != copyID || !strings.Contains(m.Warn, "copy") || !strings.Contains(h.launches[0], "--model opus") {
+		t.Fatalf("copy: %+v %v %q", m, err, h.launches)
+	}
+	// The copy does not come up: back to the source.
+	h = &copyHost{scriptHost: scriptHost{out: []string{note}}}
+	if _, err := Relocate(h, l, Target{Label: "claude-2", Dir: dst}, back, "", "n", filepath.Join(t.TempDir(), "log")); err == nil || len(h.launches) != 2 {
+		t.Fatalf("dead copy: %v %q", err, h.launches)
+	}
+	// The destination keeps the job: resumed without flags, which continues it.
+	job := filepath.Join(dst, "jobs", sid[:8], "state.json")
+	if err := os.MkdirAll(filepath.Dir(job), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(job, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h = &copyHost{copyID: sid}
+	if _, err := Relocate(h, l, Target{Label: "claude-2", Dir: dst}, back, "", "n", filepath.Join(t.TempDir(), "log")); err != nil {
+		t.Fatal(err)
+	}
+	want := "env CLAUDE_CONFIG_DIR=" + dst + " claude --resume " + sid + " --bg n" + PromptTail
+	if len(h.launches) != 1 || h.launches[0] != want {
+		t.Fatalf("saved job: %q", h.launches)
+	}
+}

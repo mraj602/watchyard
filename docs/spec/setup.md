@@ -1972,6 +1972,12 @@ fails within a minute. The switch then keeps the session off that account for an
 every account after two failed moves in that hour (`wy move --force` still tries). The lease
 is not moved.
 
+**Background copies.** `claude --resume <id> --bg` with flags, on an account that keeps the
+session's job (`jobs/<id8>/state.json`), starts a copy ("keeps its own saved options").
+There the session is resumed with `--resume <id> --bg <note>` only. If claude still says it
+started a copy (a launcher added flags), the copy is the moved session: its id is recorded as
+`resumed_as`, and it is confirmed like any resume.
+
 **Account switch.** Claude Code refuses to continue, in print mode (`claude -p`), a session
 another account started ("This session was started with another account, and this run would
 send its history using ..."), also within one organisation, unless `--allow-account-switch` is

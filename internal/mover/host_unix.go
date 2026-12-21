@@ -117,6 +117,10 @@ func (h RealHost) Resumed(l Launch, to string, since time.Time) string {
 		if e.PID <= 1 || e.SessionID == "" || e.CWD != l.CWD || e.StartedAt < since.UnixMilli() {
 			continue
 		}
+		// l.SessionID may be the short id of a copy claude --bg started.
+		if len(l.SessionID) == 8 && strings.HasPrefix(e.SessionID, l.SessionID) {
+			return e.SessionID
+		}
 		if e.SessionID != l.SessionID && (l.Name == "" || e.Name != l.Name) {
 			continue
 		}

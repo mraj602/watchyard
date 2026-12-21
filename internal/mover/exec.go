@@ -155,6 +155,7 @@ func execute(h Host, l Launch, t Target, template, note, log string, fallback *R
 	if l.AllowSwitch && l.Kind == KindHeadless {
 		l.AllowSwitch = h.KnowsSwitchFlag(l)
 	}
+	l.SavedJob = hasSavedJob(t.Dir, l.SessionID)
 	argv := Command(template, t, ResumeArgs(l, note))
 	// What Start runs: claude by its full path when PATH lacks it (the timer's PATH);
 	// argv, returned and shown, keeps the plain name.
