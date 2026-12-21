@@ -50,6 +50,8 @@ type recHost struct {
 	noSwitch bool
 	// deadOn: sessions never come up in this config folder.
 	deadOn string
+	// refuseOn: claude refuses the folder as untrusted in this config folder.
+	refuseOn string
 }
 
 func (h *recHost) KnowsSwitchFlag(mover.Launch) bool { return !h.noSwitch }
@@ -87,6 +89,9 @@ func (h *recHost) Start(dir string, argv []string, log string) (<-chan error, er
 }
 func (h *recHost) StartWait(dir string, argv []string, log string, wait time.Duration) error {
 	h.calls = append(h.calls, "start "+strings.Join(argv, " "))
+	if h.refuseOn != "" && strings.Contains(strings.Join(argv, " "), h.refuseOn+" claude") {
+		return errors.New("exit status 1: Workspace not trusted")
+	}
 	return nil
 }
 func (h *recHost) Resumed(l mover.Launch, to string, since time.Time) string {
@@ -625,5 +630,36 @@ func TestMoveFailedResume(t *testing.T) {
 	h.deadOn, h.killed = "", nil
 	if out, errOut, code := run("--force", "lane-a", "2"); code != 0 {
 		t.Fatalf("by hand with --force: %d %q %q", code, out, errOut)
+	}
+}
+
+// wy move --force of a session whose folder is the home folder: an account that does not
+// trust it is refused before anything stops, and one that refuses it anyway at the resume
+// gets the session started again where it was.
+func TestMoveForceHomeFolder(t *testing.T) {
+	sid := "5e55a0a0-0000-4000-8000-000000000001"
+	setup := func() (*nextFixture, *recHost, func(args ...string) (string, string, int)) {
+		f, h, run := moveFixture(t, 40, "idle")
+		reg := filepath.Join(f.home, ".claude", "sessions", "100.json")
+		body := `{"pid":100,"sessionId":"` + sid + `","cwd":"` + f.home + `","procStart":"5","kind":"interactive","name":"lane-a","status":"idle"}`
+		if err := os.WriteFile(reg, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return f, h, run
+	}
+	_, h, run := setup()
+	if _, errOut, code := run("--force", "--bg", "lane-a", "2"); code == 0 || !strings.Contains(errOut, "not trusted there") || len(h.calls) != 0 {
+		t.Fatalf("untrusted: %d %q %q", code, errOut, h.calls)
+	}
+	f, h, run := setup()
+	trustDir(t, filepath.Join(f.home, ".claude-2"), f.home)
+	h.refuseOn = ".claude-2"
+	_, errOut, code := run("--force", "--bg", "lane-a", "2")
+	if code == 0 || !strings.Contains(errOut, "Workspace not trusted; started again on claude") {
+		t.Fatalf("refused at the resume: %d %q %q", code, errOut, h.calls)
+	}
+	last := h.calls[len(h.calls)-1]
+	if !strings.HasPrefix(last, "start env CLAUDE_CONFIG_DIR="+filepath.Join(f.home, ".claude")+" claude ") {
+		t.Fatalf("not started on its own account: %q", h.calls)
 	}
 }
