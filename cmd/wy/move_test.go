@@ -470,3 +470,26 @@ func TestMoveListSinceAndHubRecord(t *testing.T) {
 		}
 	}
 }
+
+// A session with no lease is young by its transcript: it is not moved in its first minutes.
+func TestMoveLeavesYoungSessionWithoutLease(t *testing.T) {
+	f, h, run := moveFixture(t, 100, "busy")
+	sid := "5e55a0a0-0000-4000-8000-000000000001"
+	writeTranscript(t, filepath.Join(f.home, ".claude"), sid, nextNow.Add(-2*time.Minute))
+	f.set("account.smart_switch", "on")
+	out, errOut, code := run("--plan")
+	if code != 0 || !strings.Contains(out, "under 15 min old") || len(h.calls) != 0 {
+		t.Fatalf("young: %d %q %q", code, out, errOut)
+	}
+}
+
+func writeTranscript(t *testing.T, dir, sid string, at time.Time) {
+	t.Helper()
+	p := filepath.Join(dir, "projects", "-work", sid+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(`{"type":"user","timestamp":"`+at.UTC().Format(time.RFC3339)+`"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}

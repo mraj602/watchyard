@@ -602,7 +602,13 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 		}
 		s := mover.Session{ID: l.SessionID, Account: key, Name: l.Name, Expected: expect[l.SessionID]}
 		s.Rate = burns[l.SessionID].rate(f5[key])
+		// Its age: the earlier of its first lease and its transcript's first line. A session
+		// with no lease that knows its id (started by hand or by a script, or its lease not yet
+		// bound) has only the transcript.
 		s.Started = started[l.SessionID]
+		if b := mover.SessionBegan(l.Slot, l.SessionID); !b.IsZero() && (s.Started.IsZero() || b.Before(s.Started)) {
+			s.Started = b
+		}
 		s.ModelFactor = mover.ModelFactor(topModel(burns[l.SessionID].Calls, l.Argv))
 		if inject != nil {
 			if r, ok := inject.rate(l.SessionID); ok {

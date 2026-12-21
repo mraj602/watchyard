@@ -6,6 +6,11 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Smart Account Switch: a young session with no lease is no longer moved** (setup.md 8.6,
+  Young sessions). Its age now also comes from its transcript's first line.
+
 ### Added
 
 - **Agents: task-kind advice, `wy fit`, `wy bench run` and a providers hook line**
