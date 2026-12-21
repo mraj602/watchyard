@@ -2,6 +2,8 @@ package mover
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -116,5 +118,36 @@ func TestPassLock(t *testing.T) {
 		t.Error("lock not released")
 	} else {
 		u()
+	}
+}
+
+// Steps are recorded in every session, the switch on or off: wy tick removes the old ones.
+func TestPruneSteps(t *testing.T) {
+	st := NewState(t.TempDir())
+	now := time.Now()
+	for _, id := range []string{"old", "new"} {
+		if err := st.RecordStep("s-"+id, "toolu_"+id, "pre", "Bash", "ls", now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.RecordStep("s-new", "toolu_past", "post", "", "", now); err != nil {
+		t.Fatal(err)
+	}
+	past := now.Add(-25 * time.Hour)
+	for _, p := range []string{"s-old/toolu_old", "s-old", "s-new/toolu_past"} {
+		if err := os.Chtimes(filepath.Join(st.Dir, "steps", p), past, past); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.PruneSteps(now)
+	if _, err := os.Stat(filepath.Join(st.Dir, "steps", "s-new", "toolu_past")); err == nil {
+		t.Error("an old step of a live session was kept")
+	}
+	if !st.StepNow("s-new", now).In {
+		t.Error("a step in flight was removed")
+	}
+	st.PruneSteps(now.Add(25 * time.Hour)) // removing a file touched its folder: a day later it goes
+	if es, _ := os.ReadDir(filepath.Join(st.Dir, "steps")); len(es) != 0 {
+		t.Errorf("folders kept: %v", es)
 	}
 }

@@ -32,7 +32,7 @@ when the task is easy, review the result, and record the job with `--task-kind`.
 ## Launching
 
 `wy account next` launches a Grok or agy job itself only when the owner set
-`[providers] next_may_launch = true`. It refuses to pick a provider with no measurements
+`next.may_launch = true` (`wy config set next.may_launch true`). It refuses to pick a provider with no measurements
 for that task kind unless you name it with `--provider <id>`. Otherwise run it yourself
 with `wy grok run` or `wy agy run` and pass `--task-kind`.
 

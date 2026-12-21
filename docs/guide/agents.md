@@ -94,7 +94,7 @@ and third providers, and a non-Claude provider is launched only when you name it
   repo, judged by the task's check script, recorded as `source=bench`. The suite's
   `spend_cap_usd` limits the estimate; a plan over it is refused. Run `--dry-run` first.
 - **Session hint.** `hook.providers_line = true` adds one line to the session start text
-  naming the enabled providers and pointing at `wy fit`. It is on by default; set it false to
+  naming the providers that are enabled and installed, and pointing at `wy fit`. It is on by default; set it false to
   turn it off.
 
 ## Done when

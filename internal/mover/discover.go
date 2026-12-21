@@ -5,7 +5,6 @@ import (
 	"io"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/mraj602/watchyard/internal/identity"
@@ -66,14 +65,13 @@ func (y Sys) Sessions(slots []identity.Slot) []Launch {
 					d.Cmdline = append([]string{"claude"}, fl...)
 				}
 			}
-			d.Pane = registryPane(e.Tmux)
+			// The pane is the one tmux lists above the process, never the registry's word alone:
+			// pane ids count per tmux server, so on another server (tmux -L) the same %N is
+			// someone else's pane, and a move respawns it.
 			anc := peers.Ancestors(y.Proc, e.PID)
 			for i, a := range anc {
 				if p, ok := panes[a.PID]; ok {
-					if d.Pane == "" {
-						d.Pane = p
-					}
-					d.PaneRoot = i == 0
+					d.Pane, d.PaneRoot = p, i == 0
 					break
 				}
 			}
@@ -113,27 +111,3 @@ func jobFlags(fsys identity.FS, dir, job string) ([]string, bool) {
 }
 
 var jobRe = regexp.MustCompile(`^[0-9a-f]{8}$`)
-
-// registryPane reads the pane id from the registry's tmux field when Claude Code wrote one:
-// a string "%N", or an object with a pane id.
-func registryPane(raw json.RawMessage) string {
-	if len(raw) == 0 || string(raw) == "null" {
-		return ""
-	}
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		if strings.HasPrefix(s, "%") {
-			return s
-		}
-		return ""
-	}
-	var o map[string]any
-	if json.Unmarshal(raw, &o) == nil {
-		for _, k := range []string{"pane", "paneId", "pane_id", "TMUX_PANE"} {
-			if v, ok := o[k].(string); ok && strings.HasPrefix(v, "%") {
-				return v
-			}
-		}
-	}
-	return ""
-}

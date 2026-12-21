@@ -2,12 +2,15 @@ package hook
 
 import (
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/mraj602/watchyard/internal/agycli"
 	"github.com/mraj602/watchyard/internal/clientenv"
 	"github.com/mraj602/watchyard/internal/config"
+	"github.com/mraj602/watchyard/internal/grokcli"
 	"github.com/mraj602/watchyard/internal/jobs"
 )
 
@@ -16,14 +19,15 @@ const maxProviderKinds = 6
 
 // ProvidersLine is the one short factual line [hook] providers_line (on by default) adds at
 // SessionStart, saying grok and agy are available for simple work (`wy account next` lists them) and pointing at `wy fit` and the providers skill for the matrix: the
-// enabled providers and, per task kind with judged jobs, each provider's pass rate (left
-// out under min_samples) and the number of judged jobs. It is "" when fewer than two
-// providers are enabled. It reads only <state>/jobs and says nothing about quality.
+// providers that are enabled and installed here and, per task kind with judged jobs, each provider's pass rate (left
+// out under min_samples) and the number of judged jobs. It is "" when that is Claude
+// alone. It reads only <state>/jobs (and looks for the grok and agy programs) and says nothing
+// about quality.
 func ProvidersLine(env *clientenv.Env, now time.Time) string {
 	cfg := env.Config
 	var on []string
 	for _, id := range config.ProviderIDs {
-		if cfg.Provider(id).Enabled {
+		if p := cfg.Provider(id); p.Enabled && providerInstalled(id, p.Bin) {
 			on = append(on, id)
 		}
 	}
@@ -46,6 +50,27 @@ func ProvidersLine(env *clientenv.Env, now time.Time) string {
 	line += " Claude is the pick; grok and agy are never picked automatically but are available for simple or short work:" +
 		" `wy account next` lists them with limits, models and run commands."
 	return line + " What each is good at, per account and task kind: `wy fit` (providers skill)."
+}
+
+// providerInstalled reports whether provider id's CLI is on this machine: its configured bin,
+// else where `wy providers` finds it. Claude is (this is its hook). It runs nothing.
+func providerInstalled(id, bin string) bool {
+	if id == "claude" {
+		return true
+	}
+	if bin != "" {
+		fi, err := os.Stat(bin)
+		return err == nil && !fi.IsDir()
+	}
+	home, _ := os.UserHomeDir()
+	var err error
+	switch id {
+	case "grok":
+		_, err = grokcli.Locate(home)
+	case "agy":
+		_, err = agycli.Locate(home)
+	}
+	return err == nil
 }
 
 // providerFacts is "kind: provider 0.80 n=9, provider n=3; kind2: ..." from the groups.

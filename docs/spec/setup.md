@@ -2324,7 +2324,8 @@ resumed session no longer tracks them), except a background session (below), wai
 for it to be gone, carries what the new account lacks, then starts `claude --resume <id>` with
 the session's own flags (cwd, `--model`, `--permission-mode`, `--settings`, `--mcp-config`,
 `--plugin-dir`, `--add-dir`, `--remote-control` ...; without `--resume`/`-c`/`--session-id`/
-`--fork-session`/`--bg-spare` and its first prompt) under the new account. Resume keeps the
+`--fork-session`/`--from-pr`/`--teleport`/`--bg-spare`, without `--worktree`/`--tmux` (it is
+resumed in the worktree it runs in), and without its first prompt) under the new account. Resume keeps the
 session id. **Carried:** the transcript (`projects/<project>/<id>.jsonl` and its `<id>/` folder)
 when the new folder's `projects/` is not the same folder (one that `wy account add` did not
 link); and folder trust, for every kind but `-p`: when the old account trusts the cwd (or a
@@ -2353,7 +2354,7 @@ the timer can find none of them.
 
 | Kind | Detected by | Restart |
 | --- | --- | --- |
-| tmux | a tmux pane's process is the session's or above it | `remain-on-exit on`, SIGKILL, `respawn-pane -k -c <cwd> "bash -ic '<command>'"`, `remain-on-exit` unset |
+| tmux | a tmux pane's process is the session's or above it | `remain-on-exit on`, SIGKILL, `respawn-pane -k -c <cwd> "bash -ic '<command>'"` (each `#` of the folder doubled: tmux expands formats there, and `#(...)` runs a command), `remain-on-exit` unset |
 | `wy run` | a `wy run` wrapper within 4 levels above it (`<state>/move/runs/<pid>.json`) | an order in `<state>/move/orders/<wrapper pid>.json`, SIGKILL; the wrapper starts the command in the same terminal |
 | background | registry kind `bg` or `--bg` | `claude stop <job id>` under the old folder (the short id `claude agents --json` lists; the session id matches nothing) (its supervisor ends the job and keeps its background shells running), SIGKILL only if the process outlives 10 s (mid-turn 4 min: there `claude stop` ends the turn and the process exits on its own, and a killed job is restarted by its supervisor; Between steps, below), then `claude stop` again; then for 5 s no copy may run there (the supervisor restarts a job whose process just died: a copy is stopped again, then killed; one that stays blocks the move, nothing is resumed); then `<command> --resume <id> --bg "<note>"`, detached (`--bg` needs a prompt: the note is it), and for 60 s more any copy the old supervisor brings back is stopped (e2e v2: one came back 6 s after the resume); every pass for 30 min after a background move stops such a copy too ("stopped a copy of ... that the supervisor of ... restarted"). The resumed job shows in the new account's `claude agents` |
 | headless | `-p`/`--print` | SIGKILL, then `<command> -p ... --resume <id> "<note>"`, detached, its output appended to `<state>/move/logs/<id>.log` (whoever read the old one's output does not get it) |
@@ -2419,7 +2420,7 @@ about the feature is added to any other session's SessionStart text.
 **Between steps.** A mid-turn move does not stop a session inside a step (one tool call).
 The plugin's step hooks (`wy hook --step` on `PreToolUse`, `PostToolUse` and
 `PostToolUseFailure`, every tool; states.md 2) record each call's start and end in
-`<state>/move/steps/<session>/<tool_use_id>`; a call started with `run_in_background` is not a
+`<state>/move/steps/<session>/<tool_use_id>` (`wy tick` removes them 24 h later); a call started with `run_in_background` is not a
 step (its shell keeps running after a move). Before it stops a mid-turn session, the pass waits
 until no step is running, up to `move_step_wait_min` (default 3 min) or until one minute before
 the projected hit, whichever is sooner, then stops it at once. The waits of one pass run side by

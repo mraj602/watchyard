@@ -43,7 +43,7 @@ var benchRunner = func(ctx context.Context, r bench.Run, t bench.Task, dir strin
 	if r.Model != "" {
 		flags = append(flags, "--model", r.Model)
 	}
-	flags = append(flags, t.PromptText)
+	flags = append(flags, "--", t.PromptText) // a prompt may start with "-"
 	var out bytes.Buffer
 	var errb bytes.Buffer
 	switch r.Provider {
@@ -187,6 +187,11 @@ func runBench(args []string, stdout, stderr io.Writer) error {
 	dir := *suiteDir
 	if dir == "" {
 		dir = filepath.Join(e.dirs.Config.Path, "bench")
+	}
+	// Absolute: each task's check runs with the scratch repo as its working folder, where a
+	// relative path to the script finds nothing (every run was judged a fail).
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
 	}
 	suite, err := bench.LoadSuite(dir)
 	if err != nil {

@@ -653,7 +653,7 @@ untyped. A move of a session that another machine runs is stored with `typed = 0
 | `cap5`, `cap7` | number | no | The caps those projections were held to (less the pin reserve). |
 | `burn5` | number | no | The account's 5-hour points per hour. |
 | `cross_org` | boolean | no | True when the destination is another organisation. |
-| `error` | string | no | At most 1000 bytes: why the move failed. Absent when the session was resumed on the new account. |
+| `error` | string | no | At most 1000 bytes: why the move failed, without the command line to run by hand (`wy move --list` on the machine shows it: its arguments can hold prompts and tokens). Absent when the session was resumed on the new account. |
 
 ### 4.14 `provider_usage`
 
@@ -671,7 +671,8 @@ email is sent. A seat without `provider` (every older record) is Claude's. No `s
 
 The hub makes or updates the seat (`seat.provider`, label, colour; the plan is not stored) and keeps the newest
 reading on it (`seat.reading_json`, `reading_at`, `open_url`, `models_json`); an older reading
-than the stored one changes nothing. It writes no `limit_sample` or `usage_window` row, so
+than the stored one changes nothing, and one dated after its record's `ts` (clamped, 1.6) counts
+as read at that `ts`. It writes no `limit_sample` or `usage_window` row, so
 Claude alerts and calibration never see it. A record whose seat is not keyed for its
 `provider`, or whose payload fails the checks below, is stored with `typed = 0` and a
 `type_error` (section 5). A hub that does not know the kind stores it untyped.
