@@ -1227,6 +1227,11 @@ drain capacity. When the order above finds no eligible account, the lane goes, i
 2. an eligible protected account;
 3. a protected account held only by its gate (under the hard limits and the backstop).
 
+With the switch on, each of these must also pass the switch's projection (*The switch's
+projection*) with everything already leased counted: a soft limit never lets in a lane the
+switch would move off, so a draining account takes no more lanes once its projection reaches
+the aim.
+
 Such a pick is **over** (`"over": true`, "over (no account free under its soft limits)" in the
 pick line); it never counts against drain capacity or the spill limit. `--urgent` still comes
 first for a burst-capped aggressive account. Exit 4 only when every account is at a hard limit or

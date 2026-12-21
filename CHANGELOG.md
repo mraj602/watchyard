@@ -160,6 +160,10 @@ All notable changes to Watchyard are recorded here. The format follows
   optional `peers_list` field `find`; an older hub ignores it.
 - CI: the Windows setup end-to-end job no longer needs `unzip`, which the runner's Git Bash
   does not have.
+- **`wy account next`: lanes no longer pile onto a draining account past its aim** (setup.md
+  8.5, No stalling). An account held only by a soft limit (drain capacity, burst cap, protected
+  gate) skipped the switch's projection, so many lanes started at once could push it far over;
+  now such a pick must pass it too.
 - **Switch: a destination keeps real headroom** (setup.md 8.6, Destination). Burn on its way
   to an account (a moved session still restarting, a lane just leased) counts there, and among
   aggressive accounts one that keeps 15 points under its caps goes before one that only just

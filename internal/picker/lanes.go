@@ -1050,7 +1050,10 @@ func RankLanes(in LaneInput) (LaneResult, error) {
 				}
 				// The switch's projection (setup.md 8.5): with this lane's burn added, the account
 				// must stay under the caps at which Smart Account Switch would move a session off.
-				if in.Mover != nil && !skip && len(v.unknown) == 0 {
+				// An account held only by a soft limit (soft) is checked too: the lanes that
+				// pile onto a draining account after its capacity is used must stop where the
+				// switch would move them off again.
+				if in.Mover != nil && (!skip || soft) && len(v.unknown) == 0 {
 					// The new lane at the measured lane burn (setup.md 8.5, The switch's projection):
 					// a size class's cost over its wall time is the average of lanes mostly idle.
 					sl := p.switchLane(lr, lclass, ldur, in.Stats)
