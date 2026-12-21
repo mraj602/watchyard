@@ -42,26 +42,28 @@ func (h RealHost) Tmux(args ...string) error {
 	return err
 }
 
-func (h RealHost) Start(dir string, argv []string, log string) error {
+func (h RealHost) Start(dir string, argv []string, log string) (<-chan error, error) {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.Env = CleanEnv(os.Environ())
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if log != "" {
 		if err := os.MkdirAll(filepath.Dir(log), 0o700); err != nil {
-			return err
+			return nil, err
 		}
 		f, err := os.OpenFile(log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		defer f.Close()
 		cmd.Stdout, cmd.Stderr = f, f
 	}
 	if err := cmd.Start(); err != nil {
-		return err
+		return nil, err
 	}
-	return cmd.Process.Release()
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	return done, nil
 }
 
 func (h RealHost) StartWait(dir string, argv []string, log string, wait time.Duration) error {

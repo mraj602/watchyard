@@ -169,11 +169,11 @@ func (h *fakeHost) WriteTTY(tty, text string) error {
 	return h.rec("tty " + tty + ": " + text)
 }
 func (h *fakeHost) Tmux(args ...string) error { return h.rec("tmux " + strings.Join(args, " ")) }
-func (h *fakeHost) Start(dir string, argv []string, log string) error {
+func (h *fakeHost) Start(dir string, argv []string, log string) (<-chan error, error) {
 	if h.startErr != nil {
-		return h.startErr
+		return nil, h.startErr
 	}
-	return h.rec("start " + dir + ": " + strings.Join(argv, " ") + " > " + log)
+	return nil, h.rec("start " + dir + ": " + strings.Join(argv, " ") + " > " + log)
 }
 func (h *fakeHost) StartWait(dir string, argv []string, log string, wait time.Duration) error {
 	return h.rec("start " + dir + ": " + strings.Join(argv, " ") + " > " + log)
@@ -202,7 +202,7 @@ func TestExecuteByKind(t *testing.T) {
 		{KindBackground, []string{"stop s1 in /h/.claude-4", "carry s1 /h/.claude-4 -> /h/.claude-2", "start /w: " + cmd + " --bg N" + PromptTail + " > /log"}},
 		{KindHeadless, []string{"kill 42", "carry s1 /h/.claude-4 -> /h/.claude-2", "start /w: env CLAUDE_CONFIG_DIR=/h/.claude-2 claude -p --model opus --resume s1 N" + PromptTail + " > /log"}},
 		// A plain terminal goes on as a background session; with no message nothing is written.
-		{KindTerminal, []string{"kill 42", "carry s1 /h/.claude-4 -> /h/.claude-2", "start /w: " + cmd + " --bg N" + PromptTail + " > "}},
+		{KindTerminal, []string{"kill 42", "carry s1 /h/.claude-4 -> /h/.claude-2", "start /w: " + cmd + " --bg N" + PromptTail + " > /log"}},
 	} {
 		h := &fakeHost{}
 		l := base

@@ -429,6 +429,16 @@ func IsNote(s string) bool {
 	return strings.HasPrefix(s, NotePrefix) || strings.HasPrefix(s, HandPrefix)
 }
 
+// BackNote is the note of a session started on its own account again after its move to
+// another failed.
+func BackNote(from, to string, at time.Time, mv Move) string {
+	s := fmt.Sprintf(NotePrefix+" back to %s at %s: the move to %s failed.", from, at.Local().Format("15:04"), to)
+	if mv.MidTurn {
+		s += " Your last step may not have finished: check its result before redoing it. Carry on with your task."
+	}
+	return s
+}
+
 // Note is the one line a moved session gets: as SessionStart context on resume, or as the
 // prompt of a resume that must go on by itself (background, headless, any mid-turn move).
 //

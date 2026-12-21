@@ -17,10 +17,12 @@ type RealHost struct {
 
 var errWindows = errors.New("moving sessions is not supported on Windows")
 
-func (h RealHost) Alive(Launch) bool                    { return false }
-func (h RealHost) Kill(int) error                       { return errWindows }
-func (h RealHost) Tmux(...string) error                 { return errWindows }
-func (h RealHost) Start(string, []string, string) error { return errWindows }
+func (h RealHost) Alive(Launch) bool    { return false }
+func (h RealHost) Kill(int) error       { return errWindows }
+func (h RealHost) Tmux(...string) error { return errWindows }
+func (h RealHost) Start(string, []string, string) (<-chan error, error) {
+	return nil, errWindows
+}
 func (h RealHost) StartWait(string, []string, string, time.Duration) error {
 	return errWindows
 }

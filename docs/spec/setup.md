@@ -1957,6 +1957,21 @@ resumed under another organisation goes on with its conversation intact, but Cla
 its earlier thinking blocks ("Claude can't use thinking from another organization"); its move
 note says so.
 
+**Confirmed.** A move is a success only once the session is seen going on there. For `-p`:
+within 45 s the command has not failed, no refusal ("Failed to resume session", "Workspace
+not trusted", "No conversation found") is in its log without the transcript moving on, and it
+is still running or the transcript moved on; a command that ends with status 0 must have
+written to the transcript or left a session in the registry. For every other kind the session
+appears in the destination's registry and is still there 5 s later (a background session not
+seen whose transcript moved on is kept, with a warning). When it is not confirmed, the move is
+recorded in `moves.jsonl` as failed with the reason (no account addresses), reported like any
+failed move, anything of it on the destination is stopped, and the session is **started again
+on its own account** (tmux: the same pane; `-p`: the same command line; background: as above);
+under `wy run` the order carries that restart and the wrapper uses it when the moved claude
+fails within a minute. The switch then keeps the session off that account for an hour, and off
+every account after two failed moves in that hour (`wy move --force` still tries). The lease
+is not moved.
+
 **Account switch.** Claude Code refuses to continue, in print mode (`claude -p`), a session
 another account started ("This session was started with another account, and this run would
 send its history using ..."), also within one organisation, unless `--allow-account-switch` is

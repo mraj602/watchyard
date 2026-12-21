@@ -249,7 +249,7 @@ func moveCmd(e moveEnv, args []string) error {
 		}
 		t = w.targets[key]
 	}
-	if x := w.byID[l.SessionID].Barred[t.Key]; x != "" {
+	if x := w.byID[l.SessionID].Barred[t.Key]; x != "" && !(*force && w.failedTo[l.SessionID][t.Key]) {
 		return fmt.Errorf("%s cannot take %s: %s", t.Label, short(l.SessionID), x)
 	}
 	if t.Dir == l.Slot {
@@ -374,6 +374,9 @@ type moveWorld struct {
 	// the forecasts but never move).
 	scope    switchScope
 	outScope map[string]bool
+	// failedTo are the accounts (by session, by key) barred only because a move there just
+	// failed: a move by hand with --force tries again.
+	failedTo map[string]map[string]bool
 	// handles are the sessions' peers handles before any move (none when peers are off).
 	handles map[string]string
 	// tokens are the outbox's token rows of the last week and f5 each account's 5-hour points
@@ -390,7 +393,7 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 	cfg := e.config()
 	now := e.now()
 	w := &moveWorld{builtAt: built, noHub: noHub, targets: map[string]mover.Target{}, keyOfDir: map[string]string{}, labelOfDir: map[string]string{},
-		proj: map[string]mover.Projection{}, byID: map[string]mover.Session{}, outScope: map[string]bool{},
+		proj: map[string]mover.Projection{}, failedTo: map[string]map[string]bool{}, byID: map[string]mover.Session{}, outScope: map[string]bool{},
 		scope: parseScope(cfg.Account.SmartSwitchScope)}
 	inject, err := loadMoveTest(e.getenv, w.scope)
 	if err != nil {
@@ -593,6 +596,7 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 	firstLeases(started, ls2)
 	expect := laneExpect(lanes, ls2, now)
 	log := st.Log(now.Add(-6 * time.Hour))
+	failed := mover.WithForks(st.Failed(now.Add(-failedBar)))
 	last := map[string]mover.LogEntry{}
 	for _, x := range mover.WithForks(log) {
 		last[x.SessionID] = x
@@ -633,6 +637,7 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 			s.Context = p / 100 * 200_000
 		}
 		s.Barred = w.barred(l, key, cfg.Account.MoveAllowSwitch, func() bool { return moveHost(e, st).KnowsSwitchFlag(l) })
+		w.barFailed(&s, failed)
 		if pins.pinned(l) {
 			s.Pinned, s.PinFrom = true, "in Claude Code"
 		}
@@ -727,6 +732,39 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 		w.proj[a.Key] = params.Project(a, byAcc[a.Key], 0, now)
 	}
 	return w, nil
+}
+
+// failedBar is how long a failed move keeps its session off that account; after two failures
+// in that time it is kept off every account.
+const failedBar = time.Hour
+
+// barFailed bars the accounts session s just failed to move to: without it the next pass would
+// stop and restart it again.
+func (w *moveWorld) barFailed(s *mover.Session, failed []mover.LogEntry) {
+	var mine []mover.LogEntry
+	for _, x := range failed {
+		if x.SessionID == s.ID {
+			mine = append(mine, x)
+		}
+	}
+	bar := func(key, why string) {
+		if _, ok := s.Barred[key]; ok || key == s.Account {
+			return
+		}
+		s.Barred[key] = why
+		if w.failedTo[s.ID] == nil {
+			w.failedTo[s.ID] = map[string]bool{}
+		}
+		w.failedTo[s.ID][key] = true
+	}
+	for _, x := range mine {
+		bar(x.To, "its move there failed at "+x.At.Local().Format("15:04")+" (tried again after an hour, or by hand with --force)")
+	}
+	if len(mine) >= 2 {
+		for key := range w.targets {
+			bar(key, "two of its moves failed in the last hour (tried again later, or by hand with --force)")
+		}
+	}
 }
 
 // barred are the accounts that cannot take session l (on account from), by key, with why.
@@ -1375,26 +1413,22 @@ func (w *moveWorld) carryOut(e moveEnv, cfg config.Config, st mover.State, l mov
 		l.Message = w.humanMessage(cfg, l, t, mv, e.now())
 	}
 	log := filepath.Join(st.Dir, "logs", l.SessionID+".log")
-	launched := time.Now()
-	argv, err := mover.Execute(host, l, t, cfg.Account.MoveLaunch, note, log)
 	from := w.labelOfDir[l.Slot]
+	back := mover.Back{Target: mover.Target{Key: w.keyOfDir[l.Slot], Label: w.slotLabel(l.Slot), Dir: l.Slot},
+		AllowSwitch: cfg.Account.MoveAllowSwitch != mover.SwitchOff}
+	back.Note = mover.BackNote(back.Label, t.Label, e.now(), mv)
+	if l.Message != "" {
+		back.Message = "[Watchyard] The move to " + t.Label + " failed. This session goes on here under " + back.Label + "."
+	}
+	moved, err := mover.Relocate(host, l, t, back, cfg.Account.MoveLaunch, note, log)
 	entry := mover.LogEntry{At: e.now(), SessionID: l.SessionID, Name: l.Name, From: w.keyOfDir[l.Slot], To: t.Key, FromDir: l.Slot, ToDir: t.Dir,
-		Kind: l.Kind, Auto: auto, Reason: reason, Argv: argv, Rate: mv.Rate, RateKnown: true, Recheck: mv.Recheck}
+		Kind: l.Kind, Auto: auto, Reason: reason, Argv: moved.Argv, Rate: mv.Rate, RateKnown: true, Recheck: mv.Recheck,
+		ResumedAs: moved.ResumedAs, Warn: moved.Warn}
 	if err != nil {
 		entry.Error = err.Error()
 		_ = st.Append(entry)
 		w.reportMove(e, cfg, entry, l, t, mv)
 		return laneNotice{}, fmt.Errorf("move %s: %w", short(l.SessionID), err)
-	}
-	if l.Kind == mover.KindBackground {
-		// Claude Code may resume the session under a new id (live 2026-11-26): record it, or
-		// that it was not seen, instead of a bare success.
-		switch id := mover.AwaitResumed(host, l, t, launched); {
-		case id == "":
-			entry.Warn = "resumed session not seen on " + t.Label + "; see " + log
-		case id != l.SessionID:
-			entry.ResumedAs = id
-		}
 	}
 	_ = st.Append(entry)
 	w.reportMove(e, cfg, entry, l, t, mv)

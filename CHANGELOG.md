@@ -8,6 +8,11 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
+- **`wy move` no longer records a move as done when the session never resumed** (setup.md 8.6,
+  Confirmed). The resume is confirmed; on failure the move is logged as failed with the
+  reason, the session is started again on its own account, and the switch keeps it off that
+  account for an hour.
+
 - **A moved `claude -p` session is no longer refused as "started with another account"**
   (setup.md 8.6, Account switch). New key `account.move_allow_account_switch` (`off`,
   `same-org` default, `any`) says when the resume passes `--allow-account-switch`; an account

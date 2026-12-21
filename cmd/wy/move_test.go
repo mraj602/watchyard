@@ -48,6 +48,8 @@ type recHost struct {
 	killed map[int]bool
 	// noSwitch: its claude has no --allow-account-switch.
 	noSwitch bool
+	// deadOn: sessions never come up in this config folder.
+	deadOn string
 }
 
 func (h *recHost) KnowsSwitchFlag(mover.Launch) bool { return !h.noSwitch }
@@ -79,15 +81,20 @@ func (h *recHost) Tmux(args ...string) error {
 	h.calls = append(h.calls, "tmux "+strings.Join(args, " "))
 	return nil
 }
-func (h *recHost) Start(dir string, argv []string, log string) error {
+func (h *recHost) Start(dir string, argv []string, log string) (<-chan error, error) {
 	h.calls = append(h.calls, "start "+strings.Join(argv, " "))
-	return nil
+	return nil, nil
 }
 func (h *recHost) StartWait(dir string, argv []string, log string, wait time.Duration) error {
 	h.calls = append(h.calls, "start "+strings.Join(argv, " "))
 	return nil
 }
-func (h *recHost) Resumed(l mover.Launch, to string, since time.Time) string { return l.SessionID }
+func (h *recHost) Resumed(l mover.Launch, to string, since time.Time) string {
+	if h.deadOn != "" && filepath.Base(to) == h.deadOn {
+		return ""
+	}
+	return l.SessionID
+}
 func (h *recHost) Order(pid int, o mover.RunOrder) error {
 	h.calls = append(h.calls, "order "+strconv.Itoa(pid))
 	return nil
@@ -102,6 +109,8 @@ func moveFixture(t *testing.T, five float64, status string) (*nextFixture, *recH
 	mover.Settle = 0
 	defer func(d time.Duration) { t.Cleanup(func() { mover.AfterWatch = d }) }(mover.AfterWatch)
 	mover.AfterWatch = 0
+	defer func(w, m time.Duration) { t.Cleanup(func() { mover.ConfirmWait, mover.ConfirmMin = w, m }) }(mover.ConfirmWait, mover.ConfirmMin)
+	mover.ConfirmWait, mover.ConfirmMin = 0, 0
 	f := newNextFixture(t)
 	f.usage = true
 	f.machineToken()
@@ -590,5 +599,31 @@ func TestMoveHeadlessAccountSwitch(t *testing.T) {
 	h, out, errOut, code := setup("any")
 	if code != 0 || !strings.Contains(strings.Join(h.calls, "\n"), "--resume "+sid+" --allow-account-switch") {
 		t.Fatalf("any: %d %q %q %q", code, out, errOut, h.calls)
+	}
+}
+
+// A move that does not come up is logged as failed, leaves the lease alone, restarts the
+// session on its own account and keeps the switch off that account for a while.
+func TestMoveFailedResume(t *testing.T) {
+	sid := "5e55a0a0-0000-4000-8000-000000000001"
+	f, h, run := moveFixture(t, 100, "idle")
+	h.deadOn = ".claude-2"
+	_, errOut, code := run("lane-a", "2")
+	if code == 0 || !strings.Contains(errOut, "resume on claude-2 failed") || !strings.Contains(errOut, "started again on claude") {
+		t.Fatalf("%d %q %q", code, errOut, h.calls)
+	}
+	all := mover.NewState(f.dirs.State.Path).LogAll(nextNow.Add(-time.Hour))
+	if len(all) != 1 || !strings.Contains(all[0].Error, "resume on claude-2 failed") {
+		t.Fatalf("log %+v", all)
+	}
+	f.hookEvents(sid, "UserPromptSubmit", "StopFailure:rate_limit")
+	f.set("account.smart_switch", "on")
+	out, errOut, code := run("--plan")
+	if code != 0 || strings.Contains(out, "-> claude-2") || !strings.Contains(out, "its move there failed") {
+		t.Fatalf("plan after: %d %q %q", code, out, errOut)
+	}
+	h.deadOn, h.killed = "", nil
+	if out, errOut, code := run("--force", "lane-a", "2"); code != 0 {
+		t.Fatalf("by hand with --force: %d %q %q", code, out, errOut)
 	}
 }
