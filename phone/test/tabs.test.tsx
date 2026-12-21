@@ -66,7 +66,7 @@ describe('routing (P17.2)', () => {
 
 describe('openInClaude', () => {
   it('pushes the seat tab with the link when tabs are supported', async () => {
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     expect(await openInClaude({ seat: B, remote_url: LINK_B })).toBe(true);
     expect(routerMock.router.push).toHaveBeenCalledWith(`/tabs/${B}?url=${encodeURIComponent(LINK_B)}`);
     expect(open).not.toHaveBeenCalled();
@@ -75,7 +75,7 @@ describe('openInClaude', () => {
 
   it('uses the browser when the WebView has no multi-profile support', async () => {
     tabsState.supported = false;
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     expect(await openInClaude({ seat: A, remote_url: LINK_A })).toBe(true);
     expect(open).toHaveBeenCalledWith(LINK_A);
     expect(routerMock.router.push).not.toHaveBeenCalled();
@@ -84,7 +84,7 @@ describe('openInClaude', () => {
 
   it('uses the browser when the module is missing (iOS, Expo Go)', async () => {
     tabsState.available = false;
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     await openInClaude({ seat: A, remote_url: LINK_A });
     expect(open).toHaveBeenCalledWith(LINK_A);
     expect(callsOf('tabs.isSupported')).toHaveLength(0);
@@ -192,7 +192,7 @@ describe('screens', () => {
   });
 
   it('a blank or crashed tab offers the browser', async () => {
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     await show(<ClaudeTabScreen seat={A} url={LINK_A} />);
     await screen.findByTestId('tab-view');
     await act(async () => tabsState.view!.onTabState!({ nativeEvent: { state: 'loaded', url: LINK_A, height: 0 } }));
@@ -288,7 +288,7 @@ describe('screens', () => {
       const alert = jest
         .spyOn(RNAlert, 'alert')
         .mockImplementation((title, _m, buttons) => {
-          const pick = title.startsWith('Unpair') ? 'Unpair' : answer;
+          const pick = title?.startsWith('Unpair') ? 'Unpair' : answer;
           buttons?.find((b) => b.text === pick)?.onPress?.();
         });
       const p = await show(<SettingsScreen />);

@@ -389,7 +389,7 @@ describe('Settings → Notifications', () => {
   it('blocked notifications offer the system settings; the Web Push backup opens the web app', async () => {
     linkState.state = state({ notificationsAllowed: false });
     const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
-    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     await show();
     expect(await screen.findByText('Blocked in system settings')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('link-perm-settings'));

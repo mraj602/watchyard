@@ -1,6 +1,6 @@
 # Phone app
 
-Status: spec v1. Implemented in `phone/` (Expo SDK 57, React Native), Android only. Unofficial;
+Status: spec v1. Implemented in `phone/` (Expo SDK 58, React Native), Android only. Unofficial;
 not affiliated with Anthropic.
 
 The phone app is a `phone` device (tokens.md 3: scopes `read` and `push`) with the PWA's
@@ -81,35 +81,35 @@ platform services as arguments (`fetch`, clock, storage, a `Notifications`-shape
 jest test walks the import graph and fails on a forbidden import (like the Go side's
 lint test).
 
-Pinned versions (exact; all released on or before 2026-09-29; the native modules are the
-versions `expo@57.0.26`'s `bundledNativeModules.json` names):
+Pinned versions (exact; SDK 58, pinned on 2026-12-22; the native modules are the versions
+`expo@58.1.4`'s `bundledNativeModules.json` names, or their newest patch):
 
-| Package | Version | Released | Why |
-| --- | --- | --- | --- |
-| `expo` | 57.0.26 | 2026-09-29 | SDK 57 |
-| `react` / `react-native` | 19.2.3 / 0.86.3 | — | SDK 57 pins |
-| `expo-router` | 57.0.24 | 2026-09-29 | Routes, deep links |
-| `expo-secure-store` | 57.0.4 | 2026-09-11 | Token in Keychain / Android Keystore |
-| `expo-linking` | 57.0.11 | 2026-09-24 | Scheme URLs, opening `remote_url` |
-| `expo-constants` / `expo-device` | 57.0.20 / 57.0.2 | ≤ 2026-09-29 | App version and versionCode (the embedded app config), device name |
-| `expo-widgets` | 57.0.22 | 2026-09-29 | iOS widgets and Live Activity |
-| `@expo/ui` | 57.0.21 | 2026-09-29 | SwiftUI components for widgets (`expo-widgets@57.0.22` depends on `~57.0.21`) |
-| `expo-clipboard` | 57.0.2 | 2026-09-11 | Copy resume command |
-| `react-native-android-widget` | 0.22.1 | 2026-08-17 | Android widgets |
-| `expo-build-properties` | 57.0.22 | 2026-09-24 | Deployment targets |
-| `expo-dev-client` | 57.0.19 | ≤ 2026-09-29 | Development builds (native modules need a development build) |
-| `@react-native-async-storage/async-storage` | 2.2.0 | — | Last-known cache only |
-| `react-native-safe-area-context` / `react-native-screens` | 5.7.0 / 4.26.2 | 2026-02-24 / 2026-07-16 | expo-router |
-| `typescript` | 6.0.3 | 2026-04-16 | SDK 57 template |
-| `jest-expo` | 57.0.5 | 2026-08-26 | Test preset |
-| `@testing-library/react-native` | 14.0.1 | 2026-06-23 | Screen tests (14.1.0 is too new) |
-| `eslint-config-expo` | 57.0.2 | 2026-08-26 | Lint |
-| `react-dom` | 19.2.3 | 2025-12-11 | expo-router and `@expo/metro-runtime` pull a newer `react-dom` (19.3, which wants React 19.3) unless it is pinned to SDK 57's `bundledNativeModules` value |
-| `babel-preset-expo` | 57.0.13 | 2026-09-24 | `babel.config.js` needs it at the top level. 57.0.15 (what `expo` nests) declares `expo-widgets ^57.0.24`, newer than our pin; 57.0.13 wants `^57.0.21` |
-| `test-renderer` | 1.2.0 | 2026-04-16 | RNTL 14's renderer peer; 1.3 uses `react-reconciler` 0.34, which wants React 19.3 |
-| `jest` / `@react-native/jest-preset` | 29.7.0 / 0.86.3 | 2023-09-12 / 2026-08-24 | jest-expo 57's runner and preset |
-| `eslint` | 9.39.5 | 2026-07-10 | eslint-config-expo 57's flat config (npm marks 9.x end of life; 10 is not supported by the config yet) |
-| `@types/react` / `@types/jest` / `@types/node` | 19.2.18 / 29.5.14 / 22.19.1 | ≤ 2026-07-30 | Types (`tsconfig` `types: ["jest", "node"]`: TypeScript 6 no longer loads every `@types` package) |
+| Package | Version | Why |
+| --- | --- | --- |
+| `expo` | 58.1.4 | SDK 58 |
+| `react` / `react-native` | 19.3.0 / 0.88.2 | SDK 58 pins |
+| `expo-router` | 58.1.1 | Routes, deep links |
+| `expo-secure-store` | 58.0.4 | Token in Keychain / Android Keystore |
+| `expo-linking` | 58.0.17 | Scheme URLs, opening `remote_url` |
+| `expo-constants` / `expo-device` | 58.0.16 / 58.0.5 | App version and versionCode (the embedded app config), device name |
+| `expo-widgets` | 58.0.34 | iOS widgets and Live Activity |
+| `@expo/ui` | 58.2.0 | SwiftUI components for widgets |
+| `expo-clipboard` | 58.0.4 | Copy resume command |
+| `react-native-android-widget` | 0.22.1 | Android widgets |
+| `expo-build-properties` | 58.0.12 | Deployment targets |
+| `expo-dev-client` | 58.0.23 | Development builds (native modules need a development build) |
+| `@react-native-async-storage/async-storage` | 2.2.0 | Last-known cache only |
+| `react-native-safe-area-context` / `react-native-screens` | 5.11.1 / 4.31.0 | expo-router |
+| `react-dom` | 19.3.0 | Pinned to SDK 58's `bundledNativeModules` value, with `react` |
+| `typescript` | 6.0.3 | Types |
+| `jest-expo` / `jest` / `@react-native/jest-preset` | 58.0.17 / 30.5.2 / 0.88.2 | Test preset and runner |
+| `babel-preset-expo` | 58.0.31 | `babel.config.js` needs it at the top level |
+| `@testing-library/react-native` / `test-renderer` | 14.0.1 / 1.2.0 | Screen tests |
+| `eslint` / `eslint-config-expo` | 9.39.5 / 58.0.4 | Lint |
+| `@types/react` / `@types/jest` / `@types/node` | 19.3.4 / 30.0.0 / 22.19.21 | Types (`tsconfig` `types: ["jest", "node"]`: TypeScript 6 no longer loads every `@types` package) |
+
+`react-native-reanimated` and `react-native-worklets` are not direct dependencies; they come in
+as peers, held in the lockfile at SDK 58's bundled versions (4.7.1 and 0.13.0).
 
 No `expo-updates` (no over-the-air updates: decision in "Defaults").
 

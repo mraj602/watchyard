@@ -129,6 +129,8 @@ All notable changes to Watchyard are recorded here. The format follows
 - Android app: Expo SDK 57 patch updates (expo 57.0.34, expo-router 57.0.32 and the matching
   modules), and newer node-forge, ws, terser and cross-spawn. React stays at 19.2.3 to match
   React Native 0.86.
+- Android app: Expo SDK 58 and React Native 0.88 (React 19.3). The status bar is edge to edge,
+  as React Native 0.88 no longer takes a background colour for it (#21).
 
 ### Fixed
 
