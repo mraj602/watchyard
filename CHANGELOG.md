@@ -79,6 +79,7 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
+- `wy tick` removes temporary files older than a day that a killed write left in the state folder.
 - **Peers: no rows for Grok and Antigravity accounts.** Settings → Peers listed them in the
   account matrix although they cannot be peers.
 - `GET /v1/usage`, which the launcher's account picker reads, finds recent limit samples by
