@@ -132,6 +132,8 @@ type fakeHost struct {
 	stopIgnored bool
 	// resumed: the session id Resumed reports on the new account.
 	resumed string
+	// startErr: what Start fails with.
+	startErr error
 }
 
 func (h *fakeHost) rec(s string) error {
@@ -166,6 +168,9 @@ func (h *fakeHost) WriteTTY(tty, text string) error {
 }
 func (h *fakeHost) Tmux(args ...string) error { return h.rec("tmux " + strings.Join(args, " ")) }
 func (h *fakeHost) Start(dir string, argv []string, log string) error {
+	if h.startErr != nil {
+		return h.startErr
+	}
 	return h.rec("start " + dir + ": " + strings.Join(argv, " ") + " > " + log)
 }
 func (h *fakeHost) StartWait(dir string, argv []string, log string, wait time.Duration) error {
@@ -515,5 +520,21 @@ func TestExecuteTmuxFolderIsLiteral(t *testing.T) {
 	}
 	if all := strings.Join(h.calls, "\n"); !strings.Contains(all, "-c /w/##(touch x)/C## bash -ic") {
 		t.Errorf("the folder is not escaped for tmux:\n%s", all)
+	}
+}
+
+// The hub gets why a move failed, not the command line to run by hand (record.md 4.13).
+func TestErrorForHub(t *testing.T) {
+	h := &fakeHost{startErr: errors.New("exit status 1")}
+	l := Launch{PID: 42, SessionID: "s1", Slot: "/h/.claude-4", CWD: "/w", Kind: KindHeadless, Argv: []string{"--append-system-prompt", "a secret"}}
+	_, err := Execute(h, l, Target{Dir: "/h/.claude-2"}, "", "N", "/log")
+	if err == nil || !strings.Contains(err.Error(), "a secret") {
+		t.Fatalf("the local error lost its command line: %v", err)
+	}
+	if got := ErrorForHub(err.Error()); got != "start: exit status 1" {
+		t.Errorf("for the hub: %q", got)
+	}
+	if got := ErrorForHub("transcript: no space left" + copyByHand + "/h/.claude-2/projects by hand, then: x)"); got != "transcript: no space left" {
+		t.Errorf("for the hub: %q", got)
 	}
 }

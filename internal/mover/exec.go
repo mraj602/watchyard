@@ -111,6 +111,20 @@ type RunOrder struct {
 // ErrNotMovable: the session's kind cannot be restarted by the mover (advise only).
 var ErrNotMovable = errors.New("not movable from here")
 
+// byHand and copyByHand start the steps an Execute error ends with: the whole command line, for
+// the owner at this machine.
+const byHand, copyByHand = " (start it by hand: ", " (copy it into "
+
+// ErrorForHub is a failed move's error without what must stay on this machine (record.md
+// 4.13): the command line to run by hand, whose arguments can be prompts, MCP configs with
+// tokens and the note.
+func ErrorForHub(s string) string {
+	for _, m := range []string{byHand, copyByHand} {
+		s, _, _ = strings.Cut(s, m)
+	}
+	return s
+}
+
 // Execute moves l to t: it leaves the note, stops claude with SIGKILL and starts it again by
 // kind. template is account.move_launch; log is where a headless resume's output goes.
 // It returns the command line it started.
@@ -145,7 +159,7 @@ func Execute(h Host, l Launch, t Target, template, note, log string) ([]string, 
 		}
 		gone(h, l)
 		if err := h.Carry(l, t.Dir); err != nil {
-			return argv, fmt.Errorf("transcript: %w (copy it into %s/projects by hand, then: cd %s && %s)", err, t.Dir, Shell([]string{l.CWD}), Shell(argv))
+			return argv, fmt.Errorf("transcript: %w"+copyByHand+"%s/projects by hand, then: cd %s && %s)", err, t.Dir, Shell([]string{l.CWD}), Shell(argv))
 		}
 		cmd := Shell(argv)
 		if l.Message != "" {
@@ -154,7 +168,7 @@ func Execute(h Host, l Launch, t Target, template, note, log string) ([]string, 
 			cmd = "printf '\\n%s\\n\\n' " + Shell([]string{l.Message}) + "; sleep 4; " + cmd
 		}
 		if err := h.Tmux("respawn-pane", "-k", "-t", l.Pane, "-c", tmuxLiteral(l.CWD), "bash -ic "+Shell([]string{cmd})); err != nil {
-			return argv, fmt.Errorf("tmux respawn-pane: %w (start it by hand: cd %s && %s)", err, Shell([]string{l.CWD}), Shell(argv))
+			return argv, fmt.Errorf("tmux respawn-pane: %w"+byHand+"cd %s && %s)", err, Shell([]string{l.CWD}), Shell(argv))
 		}
 		_ = h.Tmux("set-option", "-p", "-u", "-t", l.Pane, "remain-on-exit")
 	case KindWrapped:
@@ -174,10 +188,10 @@ func Execute(h Host, l Launch, t Target, template, note, log string) ([]string, 
 		}
 		gone(h, l)
 		if err := h.Carry(l, t.Dir); err != nil {
-			return argv, fmt.Errorf("transcript: %w (copy it into %s/projects by hand, then: cd %s && %s)", err, t.Dir, Shell([]string{l.CWD}), Shell(argv))
+			return argv, fmt.Errorf("transcript: %w"+copyByHand+"%s/projects by hand, then: cd %s && %s)", err, t.Dir, Shell([]string{l.CWD}), Shell(argv))
 		}
 		if err := h.Start(l.CWD, run, ""); err != nil {
-			return argv, fmt.Errorf("start: %w (start it by hand: cd %s && %s)", err, Shell([]string{l.CWD}), Shell(argv))
+			return argv, fmt.Errorf("start: %w"+byHand+"cd %s && %s)", err, Shell([]string{l.CWD}), Shell(argv))
 		}
 		if tty != "" && l.Message != "" {
 			if err := h.WriteTTY(tty, l.Message); err != nil {
@@ -199,7 +213,7 @@ func Execute(h Host, l Launch, t Target, template, note, log string) ([]string, 
 			gone(h, l)
 		}
 		if err := h.Carry(l, t.Dir); err != nil {
-			return argv, fmt.Errorf("transcript: %w (copy it into %s/projects by hand, then: cd %s && %s)", err, t.Dir, Shell([]string{l.CWD}), Shell(argv))
+			return argv, fmt.Errorf("transcript: %w"+copyByHand+"%s/projects by hand, then: cd %s && %s)", err, t.Dir, Shell([]string{l.CWD}), Shell(argv))
 		}
 		var err error
 		if l.Kind == KindHeadless {
@@ -210,7 +224,7 @@ func Execute(h Host, l Launch, t Target, template, note, log string) ([]string, 
 			err = h.StartWait(l.CWD, run, log, LaunchWait)
 		}
 		if err != nil {
-			return argv, fmt.Errorf("start: %w (start it by hand: cd %s && %s)", err, Shell([]string{l.CWD}), Shell(argv))
+			return argv, fmt.Errorf("start: %w"+byHand+"cd %s && %s)", err, Shell([]string{l.CWD}), Shell(argv))
 		}
 		if l.Kind == KindBackground {
 			watchOld(h, l)

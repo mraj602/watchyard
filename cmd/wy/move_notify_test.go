@@ -404,7 +404,7 @@ func TestBackfillSwitchMoves(t *testing.T) {
 	// An old-format line: no name, no folders, no reason.
 	add(mover.LogEntry{At: now.Add(-5 * 24 * time.Hour), SessionID: "s1", From: "acct:a/o1", To: "acct:b/o2", Kind: mover.KindTmux, Auto: true})
 	add(mover.LogEntry{At: now.Add(-2 * time.Hour), SessionID: "s1", Name: "api", From: "k2", To: "k3", FromDir: "/h/.claude-2", ToDir: "/h/.claude-3",
-		Kind: mover.KindBackground, Auto: true, Reason: "5h 97% >= 95", Error: "claude not found"})
+		Kind: mover.KindBackground, Auto: true, Reason: "5h 97% >= 95", Error: "claude not found (start it by hand: cd /w && env claude --mcp-config '{\"token\":\"t0p\"}' --resume s1)"})
 	add(mover.LogEntry{At: now.Add(-time.Hour), SessionID: "", From: "x", To: "y", Kind: mover.KindBackground}) // no session: skipped
 	if _, ok := st.HubSentCursor(); ok {
 		t.Fatal("a mark before the first run")

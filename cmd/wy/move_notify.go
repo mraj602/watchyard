@@ -118,7 +118,7 @@ func entryPayload(cfg config.Config, e mover.LogEntry) (record.SwitchMovePayload
 	p := record.SwitchMovePayload{At: e.At.UTC().Format(time.RFC3339), SessionID: e.SessionID, SessionName: cutBytes(e.Name, record.SwitchMoveMaxLabel),
 		Kind: string(e.Kind), Interactive: e.Kind == mover.KindTmux || e.Kind == mover.KindWrapped || e.Kind == mover.KindTerminal,
 		From: slotName(cfg, e.FromDir, e.From), To: slotName(cfg, e.ToDir, e.To), Auto: e.Auto,
-		Reason: cutBytes(e.Reason, record.SwitchMoveMaxText), Error: cutBytes(e.Error, record.SwitchMoveMaxError)}
+		Reason: cutBytes(e.Reason, record.SwitchMoveMaxText), Error: cutBytes(mover.ErrorForHub(e.Error), record.SwitchMoveMaxError)}
 	if p.From == "" {
 		p.From = "?"
 	}
