@@ -69,6 +69,18 @@ func (tx *Tx) rollupAdd(r rollupRow) error {
 	return err
 }
 
+// rowWasPruned says that a token row which is not stored was summed and pruned before: its
+// bucket has a sum for the session and no rows, so storing it again would count it twice.
+// A resent record or a rescan of old transcripts gets here.
+func (tx *Tx) rowWasPruned(session string, ts int64) (bool, error) {
+	bucket := ts / BucketMS * BucketMS
+	var pruned bool
+	err := tx.queryRow(`SELECT EXISTS (SELECT 1 FROM token_rollup WHERE bucket = ? AND session_id = ?)
+		AND NOT EXISTS (SELECT 1 FROM token_row WHERE ts >= ? AND ts < ? AND +session_id = ?)
+		AND (SELECT done FROM token_rollup_state WHERE id = 1)`, bucket, session, bucket, bucket+BucketMS, session).Scan(&pruned)
+	return pruned, err
+}
+
 // rollupChange moves a counted token row from what it added before to what it adds now.
 func (tx *Tx) rollupChange(old, cur rollupRow) error {
 	if old == cur {

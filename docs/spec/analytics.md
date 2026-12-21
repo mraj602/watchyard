@@ -58,6 +58,12 @@ that leave ingest its turn; until they all are, the reports read `token_row`. Bo
 same figures. `wy hub prune` removes token rows and keeps their sums, so the reports still
 show pruned days.
 
+**Pruning and retention.** `wy hub prune` deletes raw rows in small transactions, so ingest goes
+on beside it; `token_row` is cut at a 15-minute boundary, and a reply whose row was pruned is not
+counted again when it is sent again. The hub deletes nothing by itself unless `wy hub retention
+<age>` (30d or more) is set; it then prunes to that age once a day. `off` turns it off. Copies the
+hub made before a migration (`hub.db.pre-v*.bak`) are listed by `wy hub prune` and never removed.
+
 ## 4. Reports
 
 | Report | Reply | Notes |

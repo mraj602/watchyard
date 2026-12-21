@@ -38,53 +38,90 @@ func (s *Store) Backup(ctx context.Context, to string) error {
 // PruneResult counts what Prune removed (or would remove).
 type PruneResult struct {
 	Records, HookEvents, LimitSamples, WebUsage, TokenRows, LimitHits, AccountLeases int64
+	// RecordKinds is the records a dry run would remove, by kind, biggest first.
+	RecordKinds []RecordKindSize
 }
 
-// Prune removes raw and fine-grained rows older than before (record.received_at…, sample
-// ts), as `wy hub prune`. It never removes seats, accounts, orgs,
-// machines, slots, slot logins, sessions, session_state, session_transition, usage_window,
-// history_day or devices: everything the board needs to show a summary stays.
+// RecordKindSize is how many records of one kind, and the bytes of their bodies.
+type RecordKindSize struct {
+	Kind         string
+	Count, Bytes int64
+}
+
+// How many rows one Prune transaction deletes (a record carries its whole body), and the
+// least time it leaves the writer to others between two transactions.
+var (
+	pruneRecords = 500
+	pruneRows    = 2000
+	prunePause   = 100 * time.Millisecond
+)
+
+// Prune removes raw and fine-grained rows older than before (record ts, sample ts), as `wy
+// hub prune` and the hub's retention. It never removes seats, accounts, orgs, machines,
+// slots, slot logins, sessions, session_state, session_transition, usage_window,
+// history_day, devices or token_rollup: everything the board needs to show a summary stays.
 //
 // Removed: record rows with ts < before (hook_event rows go with them by ON DELETE
-// CASCADE), limit_sample, web_usage, token_row, limit_hit and account_lease rows with ts < before.
-// With dryRun the counts are computed and nothing is deleted.
+// CASCADE), limit_sample, web_usage, token_row, limit_hit and account_lease rows with ts <
+// before. token_row is cut at the start of before's 15-minute bucket, so that a bucket of
+// token_rollup has all of its rows or none.
+//
+// It deletes in small transactions, so ingest goes on beside it; stopped half way, what is
+// left goes next time. With dryRun the counts are computed and nothing is deleted.
 func (s *Store) Prune(ctx context.Context, before time.Time, dryRun bool) (PruneResult, error) {
 	var res PruneResult
 	ms := before.UnixMilli()
-	err := s.Write(ctx, func(tx *Tx) error {
-		count := func(dst *int64, q string) error {
-			return tx.queryRow(q, ms).Scan(dst)
-		}
-		steps := []struct {
-			dst          *int64
-			count, purge string
-		}{
-			{&res.HookEvents, `SELECT count(*) FROM hook_event WHERE record_id IN (SELECT id FROM record WHERE ts < ?)`, ``},
-			{&res.Records, `SELECT count(*) FROM record WHERE ts < ?`, `DELETE FROM record WHERE ts < ?`},
-			{&res.LimitSamples, `SELECT count(*) FROM limit_sample WHERE ts < ?`, `DELETE FROM limit_sample WHERE ts < ?`},
-			{&res.WebUsage, `SELECT count(*) FROM web_usage WHERE ts < ?`, `DELETE FROM web_usage WHERE ts < ?`},
-			{&res.TokenRows, `SELECT count(*) FROM token_row WHERE ts < ?`, `DELETE FROM token_row WHERE ts < ?`},
-			{&res.LimitHits, `SELECT count(*) FROM limit_hit WHERE ts < ?`, `DELETE FROM limit_hit WHERE ts < ?`},
-			{&res.AccountLeases, `SELECT count(*) FROM account_lease WHERE ts < ?`, `DELETE FROM account_lease WHERE ts < ?`},
-		}
-		for _, st := range steps {
-			if err := count(st.dst, st.count); err != nil {
-				return err
-			}
-		}
+	tokenMS := ms / BucketMS * BucketMS
+	err := func() error {
 		if dryRun {
-			return nil
+			return s.pruneCount(ctx, ms, tokenMS, &res)
 		}
-		for _, st := range steps {
-			if st.purge == "" {
-				continue
+		// Token rows must be in token_rollup before they go.
+		for {
+			done, err := s.RollupStep(ctx, pruneRows)
+			if err != nil || done {
+				if err != nil {
+					return err
+				}
+				break
 			}
-			if _, err := tx.exec(st.purge, ms); err != nil {
+			if err := pause(ctx, 0); err != nil {
 				return err
+			}
+		}
+		if err := s.pruneRecordRows(ctx, ms, &res); err != nil {
+			return err
+		}
+		for _, t := range []struct {
+			table string
+			cut   int64
+			dst   *int64
+		}{{"limit_sample", ms, &res.LimitSamples}, {"web_usage", ms, &res.WebUsage}, {"token_row", tokenMS, &res.TokenRows},
+			{"limit_hit", ms, &res.LimitHits}, {"account_lease", ms, &res.AccountLeases}} {
+			q := `DELETE FROM ` + t.table + ` WHERE rowid IN (SELECT rowid FROM ` + t.table + ` WHERE ts < ? LIMIT ?)`
+			for {
+				start := time.Now()
+				var n int64
+				if err := s.Write(ctx, func(tx *Tx) error {
+					r, err := tx.exec(q, t.cut, pruneRows)
+					if err == nil {
+						n, err = r.RowsAffected()
+					}
+					return err
+				}); err != nil {
+					return err
+				}
+				*t.dst += n
+				if n < int64(pruneRows) {
+					break
+				}
+				if err := pause(ctx, time.Since(start)); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
-	})
+	}()
 	if err != nil {
 		return res, fmt.Errorf("store: prune: %w", err)
 	}
@@ -95,4 +132,107 @@ func (s *Store) Prune(ctx context.Context, before time.Time, dryRun bool) (Prune
 		s.mu.Unlock()
 	}
 	return res, nil
+}
+
+// pause leaves the writer to others for as long as the last step took, at least prunePause.
+func pause(ctx context.Context, took time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(max(took, prunePause)):
+		return nil
+	}
+}
+
+// recordKinds lists the kinds in record, stepping along the (kind, ts) index.
+const recordKinds = `WITH RECURSIVE k(kind) AS (
+	SELECT min(kind) FROM record
+	UNION ALL SELECT (SELECT min(kind) FROM record WHERE kind > k.kind) FROM k WHERE k.kind IS NOT NULL)
+	SELECT kind FROM k WHERE kind IS NOT NULL`
+
+func (s *Store) pruneRecordRows(ctx context.Context, ms int64, res *PruneResult) error {
+	kinds, err := s.recordKindList(ctx)
+	if err != nil {
+		return err
+	}
+	const batch = `SELECT id FROM record WHERE kind = ? AND ts < ? ORDER BY ts, id LIMIT ?`
+	for _, kind := range kinds {
+		for {
+			start := time.Now()
+			var n, hooks int64
+			if err := s.Write(ctx, func(tx *Tx) error {
+				if err := tx.queryRow(`SELECT count(*) FROM hook_event WHERE record_id IN (`+batch+`)`, kind, ms, pruneRecords).Scan(&hooks); err != nil {
+					return err
+				}
+				r, err := tx.exec(`DELETE FROM record WHERE id IN (`+batch+`)`, kind, ms, pruneRecords)
+				if err == nil {
+					n, err = r.RowsAffected()
+				}
+				return err
+			}); err != nil {
+				return err
+			}
+			res.Records += n
+			res.HookEvents += hooks
+			if n < int64(pruneRecords) {
+				break
+			}
+			if err := pause(ctx, time.Since(start)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Store) recordKindList(ctx context.Context) ([]string, error) {
+	rows, err := s.r.QueryContext(ctx, recordKinds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
+// pruneCount is Prune's dry run, on the read pool: the writer is never held.
+func (s *Store) pruneCount(ctx context.Context, ms, tokenMS int64, res *PruneResult) error {
+	for _, c := range []struct {
+		dst *int64
+		q   string
+		cut int64
+	}{
+		{&res.HookEvents, `SELECT count(*) FROM hook_event WHERE record_id IN (SELECT id FROM record WHERE ts < ?)`, ms},
+		{&res.LimitSamples, `SELECT count(*) FROM limit_sample WHERE ts < ?`, ms},
+		{&res.WebUsage, `SELECT count(*) FROM web_usage WHERE ts < ?`, ms},
+		{&res.TokenRows, `SELECT count(*) FROM token_row WHERE ts < ?`, tokenMS},
+		{&res.LimitHits, `SELECT count(*) FROM limit_hit WHERE ts < ?`, ms},
+		{&res.AccountLeases, `SELECT count(*) FROM account_lease WHERE ts < ?`, ms},
+	} {
+		if err := s.r.QueryRowContext(ctx, c.q, c.cut).Scan(c.dst); err != nil {
+			return err
+		}
+	}
+	rows, err := s.r.QueryContext(ctx, `SELECT kind, count(*), sum(length(CAST(body AS BLOB))) FROM record WHERE ts < ?
+		GROUP BY kind ORDER BY 3 DESC, 1`, ms)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k RecordKindSize
+		if err := rows.Scan(&k.Kind, &k.Count, &k.Bytes); err != nil {
+			return err
+		}
+		res.Records += k.Count
+		res.RecordKinds = append(res.RecordKinds, k)
+	}
+	return rows.Err()
 }

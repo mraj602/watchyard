@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 )
 
 // merge stores one random reply: often a known key with other counts, sometimes a model or
@@ -163,4 +164,60 @@ func TestRollupEqualsRaw(t *testing.T) {
 		t.Fatal(err)
 	}
 	sameAsRaw(t, s, []string{"seat1"})
+}
+
+// Prune in small transactions keeps the analytics sums, and the same rows sent again are not
+// counted twice.
+func TestPruneKeepsRollup(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "hub.db"), Options{NoBackupBeforeMigrate: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	defer func(a, b int, c time.Duration) { pruneRecords, pruneRows, prunePause = a, b, c }(pruneRecords, pruneRows, prunePause)
+	pruneRows, prunePause = 7, 0
+	send := func() {
+		r := rand.New(rand.NewPCG(3, 4))
+		for range 200 {
+			randomMerge(t, s, r, []string{""})
+		}
+	}
+	all := AnalyticsFilter{FromMS: 0, ToMS: 2_000_000_000_000 / BucketMS * BucketMS}
+	totals := func() (c Counts) {
+		b, err := s.TokenBuckets(ctx, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range b {
+			c.Input, c.Output, c.CacheRead, c.Replies = c.Input+x.Input, c.Output+x.Output, c.CacheRead+x.CacheRead, c.Replies+x.Replies
+		}
+		return c
+	}
+	send()
+	before := totals()
+	cut := time.UnixMilli(1_700_000_000_000 + 60*7*60_000)
+	dry, err := s.Prune(ctx, cut, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.Prune(ctx, cut, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.TokenRows == 0 || res.TokenRows != dry.TokenRows {
+		t.Fatalf("removed %d token rows, dry run said %d", res.TokenRows, dry.TokenRows)
+	}
+	var left int64
+	if err := s.r.QueryRow(`SELECT count(*) FROM token_row`).Scan(&left); err != nil || left == 0 || left+res.TokenRows != before.Replies {
+		t.Fatalf("left %d of %d: %v", left, before.Replies, err)
+	}
+	if got := totals(); got != before {
+		t.Fatalf("after prune %+v, want %+v", got, before)
+	}
+	// The same transcripts again (a rescan): the pruned rows stay out.
+	send()
+	if got := totals(); got.Replies != before.Replies {
+		t.Fatalf("after a resend %d replies, want %d", got.Replies, before.Replies)
+	}
 }

@@ -118,6 +118,12 @@ func refoldOne(tx *store.Tx, id string, e extent, rep *RefoldReport) error {
 			live = true
 		}
 	}
+	// Nothing left to fold from (the records were pruned): keep what is stored.
+	if !live && e.rec == "" && hadFold {
+		rep.History++
+		rep.ByState[before.State]++
+		return nil
+	}
 	start := sess.StartedAt
 	if live {
 		rep.Live++

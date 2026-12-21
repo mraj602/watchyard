@@ -113,6 +113,11 @@ func (tx *Tx) MergeTokenRow(r TokenRowIn) error {
 	if err != nil {
 		return err
 	}
+	if !had {
+		if pruned, err := tx.rowWasPruned(r.SessionID, r.TS); err != nil || pruned {
+			return err
+		}
+	}
 	if _, err := tx.exec(`INSERT INTO token_row (key, session_id, seat_id, ts, project, model, input, output, cache_5m, cache_1h, cache_read, thinking, sidechain, record_id)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(key) DO UPDATE SET

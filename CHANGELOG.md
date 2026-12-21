@@ -81,6 +81,9 @@ All notable changes to Watchyard are recorded here. The format follows
 
 - **Peers: no rows for Grok and Antigravity accounts.** Settings → Peers listed them in the
   account matrix although they cannot be peers.
+- `wy hub retention <age>` (off by default) has the hub prune old raw data once a day. `wy hub
+  prune` now deletes in small batches so ingest goes on, keeps the analytics sums, and its
+  `--dry-run` shows records by kind and size; it lists the copies made before migrations.
 - Long analytics ranges load on a large hub: token rows are also summed per 15 minutes,
   session, seat, model and project (hub migration 0028), and the rows already there are summed
   in small batches after the upgrade while ingest goes on.
