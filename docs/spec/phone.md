@@ -1011,16 +1011,25 @@ claude.ai URL through `Linking.openURL`). It does not switch on its own, so a sl
   `FileChooserParams.parseResult` or the photo URI; the page's callback is answered exactly
   once (null on Cancel, a new chooser or a closed tab). Earlier photos are deleted at the
   next chooser. The module reads nothing of what the page shows or what is chosen.
-- Pasting a screenshot from the clipboard into the page is not handled by the app (handing it
-  over would need script in the page, which P17.5 forbids); attach a photo or file through the
-  chooser.
+- **Paste image from clipboard.** A screenshot reaches the page through the same file chooser,
+  with no script in the page: the user taps claude.ai's attach button, and when the tab's page
+  is `https://claude.ai` (or a subdomain), the chooser takes PNG, JPEG, GIF or WebP (no accept
+  types takes all) and the clipboard's description says it holds one, the app asks **Paste image
+  from clipboard** or **Choose a file**. The clipboard is read only on the paste tap. Only
+  another app's `content:` URI is followed (never `file:`, never one of this app's own
+  providers), the bytes must themselves be one of those images (checked by their first bytes)
+  and at most 20 MB, and the page gets a copy in `wy-tabs-camera/`, deleted at the next chooser.
+  Anything else shows "The image on the clipboard could not be read." The app never reads the
+  clipboard at any other time, and nothing is pasted without the two taps. (A file input gives
+  no frame origin, so as with the camera the origin rule is the tab's page.)
 - Certificate errors are never overridden. WebView debugging stays off.
 
 ### P17.6 Limits
 
 - Needs WebView 110+ with `MULTI_PROFILE`; older phones open links in the browser.
 - Sign-in is email and code only; Google sign-in is blocked in WebViews by Google.
-- Attachments go through the system file chooser (and the camera, P17.5); pasting an image from the clipboard is not supported.
+- Attachments go through the system file chooser (and the camera and clipboard, P17.5). The app
+  adds nothing to claude.ai's text box: paste a screenshot with the attach button.
 - A refusal that claude.ai serves as a normal page with content cannot be told apart without
   reading the page, which the module never does; **Open in browser** is always in the header.
 - The phone tab line of P17.7 is what the tab showed when it was last open; a sign-out made

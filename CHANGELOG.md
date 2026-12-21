@@ -42,6 +42,9 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Added
 
+- **Android: paste a screenshot into a claude.ai tab** (phone.md P17.5). With an image on the
+  clipboard, claude.ai's attach button offers **Paste image from clipboard** next to **Choose a
+  file**. No script runs in the page.
 - **Android: smaller APKs, one per CPU type** (phone.md P13, P16). A phone release holds
   `watchyard-<version>-<abi>.apk` for `arm64-v8a`, `armeabi-v7a` and `x86_64` next to the
   universal APK. The hub mirrors all of them and the in-app updater takes the one for the phone,

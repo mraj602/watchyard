@@ -203,4 +203,60 @@ class TabPolicyTest {
     assertFalse(TabPolicy.acceptsImages(listOf("application/pdf", ".txt")))
     assertFalse(TabPolicy.acceptsImages(emptyList()))
   }
+
+  // ---- P17.5: paste from the clipboard
+
+  private val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 1, 2, 3)
+
+  @Test fun offersThePasteOnlyForAnImageTheChooserTakesOnAClaudePage() {
+    val clip = listOf("image/png")
+    for (types in listOf(emptyList(), listOf(""), listOf("image/*"), listOf("image/png"), listOf(".pdf", ".png"))) {
+      assertTrue("$types", TabPolicy.offersPaste("https://claude.ai/chat/x", types, clip))
+    }
+    assertTrue(TabPolicy.offersPaste("https://a.claude.ai/", emptyList(), listOf("text/plain", "image/jpeg")))
+    assertFalse(TabPolicy.offersPaste("https://claude.ai/", listOf(".pdf"), clip))
+    assertFalse(TabPolicy.offersPaste("https://claude.ai/", emptyList(), listOf("text/plain")))
+    assertFalse(TabPolicy.offersPaste("https://claude.ai/", emptyList(), listOf("image/svg+xml")))
+    assertFalse(TabPolicy.offersPaste("https://claude.ai/", emptyList(), emptyList()))
+    for (page in listOf(null, "http://claude.ai/", "https://claude.com/", "https://anthropic.com/", "https://claude.ai.evil.com/", "about:blank")) {
+      assertFalse("$page", TabPolicy.offersPaste(page, emptyList(), clip))
+    }
+  }
+
+  @Test fun readsOnlyAnotherAppsContentUri() {
+    val own = "io.github.mraj602.watchyard"
+    assertTrue(TabPolicy.pasteSource("content", "com.android.systemui.clipboard", own))
+    assertTrue(TabPolicy.pasteSource("content", "10@media", own))
+    assertTrue(TabPolicy.pasteSource("content", "$own-other.files", own))
+    for (bad in listOf(own, "$own.wytabs.files", "0@$own.wytabs.files", "IO.GitHub.mraj602.watchyard.x", "", null)) {
+      assertFalse("$bad", TabPolicy.pasteSource("content", bad, own))
+    }
+    assertFalse(TabPolicy.pasteSource("file", "com.other", own))
+    assertFalse(TabPolicy.pasteSource("android.resource", "com.other", own))
+    assertFalse(TabPolicy.pasteSource(null, "com.other", own))
+  }
+
+  @Test fun copiesOnlyRealImagesUpToTheLimit() {
+    fun copy(bytes: ByteArray, types: List<String> = emptyList(), max: Long = TabPolicy.MAX_PASTE): Pair<String?, ByteArray> {
+      val out = java.io.ByteArrayOutputStream()
+      // a stream that hands out one byte at a time, as a content provider's pipe may
+      val slow = object : java.io.FilterInputStream(bytes.inputStream()) {
+        override fun read(b: ByteArray, off: Int, len: Int) = super.read(b, off, minOf(len, 1))
+      }
+      return TabPolicy.copyImage(slow, out, types, max) to out.toByteArray()
+    }
+    val (mime, out) = copy(png)
+    assertEquals("image/png", mime)
+    assertTrue(out.contentEquals(png))
+    assertEquals(".png", TabPolicy.imageExtension(mime!!))
+    assertEquals("image/jpeg", TabPolicy.imageType(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0)))
+    assertEquals("image/gif", TabPolicy.imageType("GIF89a".toByteArray()))
+    assertEquals("image/webp", TabPolicy.imageType("RIFF0000WEBPVP8 ".toByteArray()))
+    assertNull(copy("<svg/>".toByteArray()).first)
+    assertNull(copy("SQLite format 3".toByteArray()).first)
+    assertNull(copy(ByteArray(0)).first)
+    assertNull(copy(png, listOf(".pdf")).first)
+    assertNull(copy(png, max = png.size - 1L).first)
+    assertEquals("image/png", copy(png, max = png.size.toLong()).first)
+  }
 }

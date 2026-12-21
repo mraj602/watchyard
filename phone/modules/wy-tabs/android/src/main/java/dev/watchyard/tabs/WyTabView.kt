@@ -241,7 +241,7 @@ class WyTabView(context: Context, appContext: AppContext) : ExpoView(context, ap
       callback.invoke(origin, false, false)
 
     override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
-      return TabMedia.chooseFile(appContext, callback, params)
+      return TabMedia.chooseFile(appContext, callback, params, view.url)
     }
   }
 }
