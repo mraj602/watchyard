@@ -81,6 +81,8 @@ All notable changes to Watchyard are recorded here. The format follows
 
 - **Peers: no rows for Grok and Antigravity accounts.** Settings → Peers listed them in the
   account matrix although they cannot be peers.
+- A session's refold decodes only its own items of a slot's session lists, so long-lived
+  sessions slow ingest less.
 - `wy hub retention <age>` (off by default) has the hub prune old raw data once a day. `wy hub
   prune` now deletes in small batches so ingest goes on, keeps the analytics sums, and its
   `--dry-run` shows records by kind and size; it lists the copies made before migrations.
