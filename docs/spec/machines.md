@@ -796,7 +796,7 @@ same way:
    `claude plugin update watchyard@wy-local` per plugin root (setup.md 5.2); rewrite the
    timer unit and the hub service unit if their content changed; restart the hub service if
    it is installed here (`internal/service`: systemd user unit, launchd agent, scheduled
-   task); send `machine_info`; print the `wy doctor` summary line.
+   task; a stopped unit or agent stays stopped and the step says it is not running); send `machine_info`; print the `wy doctor` summary line.
 8. `--rollback` swaps `wy.old` back (and runs step 7 for it). `--check` does steps 1–2 only and
    prints `current`, `latest`, and, when connected, the hub's version and whether it reads this
    version's records. `--from-file` with `--sums-file` skips the download (used by 7.4's push

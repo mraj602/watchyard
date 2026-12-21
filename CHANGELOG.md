@@ -81,6 +81,8 @@ All notable changes to Watchyard are recorded here. The format follows
 
 - **Peers: no rows for Grok and Antigravity accounts.** Settings → Peers listed them in the
   account matrix although they cannot be peers.
+- `wy update` says the hub or agent service is not running instead of "restarted" when the
+  installed unit is stopped (#20).
 - `wy agent enable` restarts an agent that is already running, so a link that stopped after three
   4401 closes connects with the newly registered keys (#25).
 - **Smart Account Switch: no move onto an account just before its 5-hour reset that its next
