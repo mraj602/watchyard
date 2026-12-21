@@ -2420,7 +2420,7 @@ about the feature is added to any other session's SessionStart text.
 **Between steps.** A mid-turn move does not stop a session inside a step (one tool call).
 The plugin's step hooks (`wy hook --step` on `PreToolUse`, `PostToolUse` and
 `PostToolUseFailure`, every tool; states.md 2) record each call's start and end in
-`<state>/move/steps/<session>/<tool_use_id>`; a call started with `run_in_background` is not a
+`<state>/move/steps/<session>/<tool_use_id>` (`wy tick` removes them 24 h later); a call started with `run_in_background` is not a
 step (its shell keeps running after a move). Before it stops a mid-turn session, the pass waits
 until no step is running, up to `move_step_wait_min` (default 3 min) or until one minute before
 the projected hit, whichever is sooner, then stops it at once. The waits of one pass run side by

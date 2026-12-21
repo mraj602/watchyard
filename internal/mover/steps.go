@@ -98,6 +98,32 @@ func (s State) StepNow(sessionID string, now time.Time) Step {
 	return st
 }
 
+// stepKeep is how long a step's file is kept after its last event.
+const stepKeep = 24 * time.Hour
+
+// PruneSteps removes the step files of every session older than stepKeep, and the folders
+// left empty. The hooks record steps whether the switch is on or not, and StepNow only tidies
+// a session that is about to move (called by wy tick).
+func (s State) PruneSteps(now time.Time) {
+	root := s.path("steps")
+	ds, _ := os.ReadDir(root)
+	for _, d := range ds {
+		if !d.IsDir() {
+			continue
+		}
+		dir := filepath.Join(root, d.Name())
+		es, _ := os.ReadDir(dir)
+		for _, e := range es {
+			if fi, err := e.Info(); err == nil && now.Sub(fi.ModTime()) > stepKeep {
+				_ = os.Remove(filepath.Join(dir, e.Name()))
+			}
+		}
+		if fi, err := d.Info(); err == nil && now.Sub(fi.ModTime()) > stepKeep {
+			_ = os.Remove(dir) // refuses a folder that still has files
+		}
+	}
+}
+
 // readStep reads one step file: its pre line, whether it ended, and its newest event time.
 func readStep(path string) (pre stepLine, ended bool, last time.Time) {
 	f, err := os.Open(path)

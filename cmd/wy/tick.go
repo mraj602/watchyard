@@ -23,6 +23,7 @@ import (
 	"github.com/mraj602/watchyard/internal/directpush"
 	"github.com/mraj602/watchyard/internal/identity"
 	"github.com/mraj602/watchyard/internal/machineinfo"
+	"github.com/mraj602/watchyard/internal/mover"
 	"github.com/mraj602/watchyard/internal/paths"
 	peerspkg "github.com/mraj602/watchyard/internal/peers"
 	"github.com/mraj602/watchyard/internal/setup/apply"
@@ -116,6 +117,9 @@ func runTick(args []string, stdout, stderr io.Writer) error {
 	}
 	keep("title files", tickPruneTitles(d.State.Path, time.Now()))
 	peerspkg.PruneSessionFiles(d.State.Path, time.Now())
+	if detach.Debounce(filepath.Join(d.State.Path, "steps.stamp"), time.Hour, time.Now()) {
+		mover.NewState(d.State.Path).PruneSteps(time.Now())
+	}
 	return quietErr(*quiet, first)
 }
 
