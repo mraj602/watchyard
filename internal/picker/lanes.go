@@ -676,6 +676,20 @@ func laneLive(acc LaneAccount, c cleanSample, now time.Time, p LaneParams, lease
 	return st
 }
 
+// fullAtLastReading names the window whose level in acc's last reading is at or over its
+// limit while that window has not reset since ("5h 100%, cap 95%"; "" none).
+func (p LaneParams) fullAtLastReading(acc LaneAccount, c cleanSample, now time.Time) string {
+	w, h, _ := c.effective(now) // a window that reset since the reading counts 0
+	lim7, lim5 := p.limits(acc)
+	switch {
+	case h >= lim5:
+		return fmt.Sprintf("5h %s%% (cap %s%%)", f0(h), f0(lim5))
+	case c.weekly != nil && w >= lim7:
+		return fmt.Sprintf("7d %s%% (cap %s%%)", f0(w), f0(lim7))
+	}
+	return ""
+}
+
 // limits of an account: weekly limit (aggressive) or target (protected), and the 5-hour
 // limit (aggressive) or floor (protected).
 func (p LaneParams) limits(acc LaneAccount) (lim7, lim5 float64) {
@@ -1091,7 +1105,13 @@ func RankLanes(in LaneInput) (LaneResult, error) {
 			if in.Mover != nil && in.Mover.StaleMin > 0 && !v.noTS && len(v.unknown) == 0 && v.ageMin > in.Mover.StaleMin && !d.On {
 				note := fmt.Sprintf("data stale (%s min old): its level (5h %s%%, 7d %s%%) neither blocks nor draws a lane; ranked after accounts with fresh data",
 					f0(math.Floor(v.ageMin)), f0(v.h), f0(v.w))
+				full := p.fullAtLastReading(acc, clean[i], now)
 				switch {
+				case full != "" && !prot:
+					// At its cap when last read and in the same window: it cannot have got lower.
+					skip, level, capped, soft, fwdFree = true, 3, false, false, nil
+					why = fmt.Sprintf("data stale (%s min old) and at %s when last read, its window not reset since: not eligible until a new reading",
+						f0(math.Floor(v.ageMin)), full)
 				case skip && !prot && level >= 2:
 					skip, last, why, capped, soft, fwdFree = false, true, note, false, false, nil
 				case !skip:

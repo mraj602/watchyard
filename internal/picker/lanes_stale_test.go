@@ -5,15 +5,16 @@ import (
 	"testing"
 )
 
-// Stale data with the switch on (setup.md 8.6, Stale data; live pre6 05:37, the hub away:
-// "claude-4 5h 100% >= 95" from a sample 3 h 37 min old while it was at ~68%). An old
-// sample's level neither blocks an aggressive account nor draws a lane to it: it is ranked
-// after the accounts with fresh data, and explain says so.
+// Stale data with the switch on (setup.md 8.6, Stale data). An old sample under the caps
+// neither blocks an aggressive account nor draws a lane to it: it is ranked after the
+// accounts with fresh data, and explain says so. One at or over a cap in a window that has
+// not reset since is not eligible (live 2026-12: claude-6 picked at 100% of its 5 hours
+// because the reading was 2 hours old).
 func TestLanesStaleData(t *testing.T) {
 	mv := &MoverView{Cap5: 95, Cap7: 98, Cap5Protected: 80, Cap7Protected: 80, WeekSpanH: 5, Units: map[string]float64{},
 		ExpectFloorH: 0.5, StaleMin: 10}
 	s := world(50, 20)
-	s["claude-2"] = smp(30, 100, 217, 72) // stale-high
+	s["claude-2"] = smp(30, 80, 217, 72) // stale-high, under the cap
 	in := laneIn(s, 1)
 	in.Params = DefaultLaneParams
 	in.Mover = mv
@@ -25,8 +26,26 @@ func TestLanesStaleData(t *testing.T) {
 	if len(r.Picks) == 0 || r.Picks[0].Key == "claude-2" {
 		t.Fatalf("picked the stale account first: %+v", r.Picks)
 	}
-	// Without the switch's view: as before (its 5h at 100% blocks it).
-	in.Mover = nil
+	// At its cap when read, the window still open: not eligible, and the reason says why.
+	for _, x := range []LaneSample{smp(30, 100, 217, 72), smp(99, 20, 217, 72)} {
+		s["claude-2"] = x
+		in = laneIn(s, 1)
+		in.Params, in.Mover = DefaultLaneParams, mv
+		if row := rowOf(rank(t, in), "claude-2"); !row.Skip || !strings.Contains(row.Reason, "not eligible until a new reading") {
+			t.Fatalf("full when read: %+v", row)
+		}
+	}
+	// The 5-hour window reset since the reading: eligible again.
+	s["claude-2"] = LaneSample{TS: hrs(-217.0 / 60), Weekly: fp(30), FiveHour: fp(100), FiveHourReset: hrs(-0.5), WeeklyReset: hrs(72)}
+	in = laneIn(s, 1)
+	in.Params, in.Mover = DefaultLaneParams, mv
+	if row := rowOf(rank(t, in), "claude-2"); row.Skip {
+		t.Fatalf("reset since the reading: %+v", row)
+	}
+	// Without the switch's view: its 5h at 100% blocks it.
+	s["claude-2"] = smp(30, 100, 217, 72)
+	in = laneIn(s, 1)
+	in.Params = DefaultLaneParams
 	if row := rowOf(rank(t, in), "claude-2"); !row.Skip {
 		t.Fatalf("no switch: %+v", row)
 	}

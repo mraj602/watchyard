@@ -160,6 +160,9 @@ All notable changes to Watchyard are recorded here. The format follows
   optional `peers_list` field `find`; an older hub ignores it.
 - CI: the Windows setup end-to-end job no longer needs `unzip`, which the runner's Git Bash
   does not have.
+- **`wy account next`: an account that was full when last read is not eligible** (setup.md 8.6,
+  Stale data). With a stale reading at or over the 5-hour or weekly limit and that window not
+  reset since, the account takes no lane until a new reading, and `--explain` says why.
 - **`wy account next`: lanes no longer pile onto a draining account past its aim** (setup.md
   8.5, No stalling). An account held only by a soft limit (drain capacity, burst cap, protected
   gate) skipped the switch's projection, so many lanes started at once could push it far over;

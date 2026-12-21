@@ -2074,10 +2074,14 @@ environment of another process is never read (keys.md 8).
   destination of a session that found no other). no new usage reading came in for it (…)"; it
   says "the hub could not be read this pass (…)" only when this pass's hub read failed. An account
   with no reading time is not stale by this rule (the picker's own stale and unknown rules
-  hold). For the picker with the switch on, an old sample's level neither blocks an aggressive
+  hold). For the picker with the switch on, an old sample's level under the caps neither blocks an aggressive
   account nor draws a lane: such an account is ranked after the accounts with fresh data, and
-  `--explain` says "data stale (217 min old): its level (5h 100%, 7d 30%) neither blocks nor
-  draws a lane; ranked after accounts with fresh data". A protected account keeps its blocks.
+  `--explain` says "data stale (217 min old): its level (5h 80%, 7d 30%) neither blocks nor
+  draws a lane; ranked after accounts with fresh data". One whose last reading was at or over its
+  5-hour or weekly limit, in a window that has not reset since, is not eligible ("data stale
+  (120 min old) and at 5h 100% (cap 95%) when last read, its window not reset since"): a level
+  never falls within its window (live: claude-6 picked at 100% of its 5 hours because the
+  reading was 2 hours old). A protected account keeps its blocks.
 - **A slow pass moves nothing.** A pass whose state (config, levels, sessions) took over 2
   minutes to read moves nothing: the next pass reads it again (live 05:40:42: a pass of the old
   binary that read its config before claude-5 was set protected moved a session minutes later,
