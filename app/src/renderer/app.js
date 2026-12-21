@@ -77,7 +77,7 @@ const errText = (e) => String((e && e.message) || e || 'Something went wrong').r
 export function start({ wy, root }) {
   let state = emptyState();
   const ui = {
-    v: 0, overlayFor: null, returnView: null, dialog: null, drafts: {}, errors: {}, busy: new Set(),
+    v: 0, overlayPending: 0, overlayFor: null, returnView: null, dialog: null, drafts: {}, errors: {}, busy: new Set(),
     dismissed: new Set(), toast: null, folders: null, foldersError: '', foldersLoading: false,
     section: 'computer', pairCode: '', pairError: '', useCode: false, connectUrl: '', connectCode: '', connectError: '', connectInsecure: false,
   };
@@ -98,6 +98,8 @@ export function start({ wy, root }) {
     if (!s || typeof s !== 'object') return;
     ready = true;
     state = { ...emptyState(), ...s, tabs: Array.isArray(s.tabs) ? s.tabs : [], hub: { ...emptyState().hub, ...(s.hub || {}) }, settings: s.settings || {} };
+    // A push made before main had our switch to Settings for the dialog is old news, not a new view.
+    if (ui.overlayFor && ui.overlayPending && state.view !== 'settings') state = { ...state, view: 'settings' };
     if (ui.overlayFor && state.view !== 'settings') {
       // The view changed under an open dialog (a menu shortcut): the dialog no longer owns the screen.
       const d = ui.dialog;
@@ -1037,7 +1039,8 @@ export function start({ wy, root }) {
     if (overlay && state.view !== 'settings') {
       ui.overlayFor = state.view;
       ui.returnView = state.view;
-      wy.selectView({ view: 'settings' }).catch(() => {});
+      ui.overlayPending += 1;
+      wy.selectView({ view: 'settings' }).catch(() => {}).finally(() => { ui.overlayPending -= 1; });
       state = { ...state, view: 'settings' };
     }
     root.append(dlg);

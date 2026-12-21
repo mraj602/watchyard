@@ -56,6 +56,21 @@ test('S12 renderer dev page at 1440×940 and 720×500', { timeout: 5 * 60_000 },
       await run.app.evaluate(() => globalThis.__devWin.destroy());
     }
   }
+  // A dialog stays open when a state push sent before the switch to Settings arrives after it.
+  {
+    const url = 'app://shell/dev/index.html?scenario=wrong&shared=1&stale=1';
+    const seen = new Set(run.app.windows());
+    await run.app.evaluate(({ BrowserWindow }, a) => {
+      const w = new BrowserWindow({ width: 1440, height: 940, show: true, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false } });
+      globalThis.__devWin = w;
+      return w.loadURL(a);
+    }, url);
+    const page = await waitFor(() => run.app.windows().find((p) => !seen.has(p) && !p.isClosed() && p.url() === url), 20_000, 'the dev page with late pushes');
+    await page.locator('[data-fk="strip-adopt"]').click();
+    await sleep(300);
+    assert.equal(await page.locator('[data-fk="adopt-yes"]').count(), 1, 'the confirm dialog is still open');
+    await run.app.evaluate(() => globalThis.__devWin.destroy());
+  }
   // The real shell at both sizes too.
   for (const [width, height] of SIZES) {
     await run.app.evaluate(({ BrowserWindow }, a) => {
