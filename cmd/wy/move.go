@@ -223,11 +223,16 @@ func moveCmd(e moveEnv, args []string) error {
 			acc = "~/" + filepath.Base(l.Slot)
 		}
 		file := "~/" + filepath.Base(l.Slot) + "/jobs/pins.json"
-		if !*force {
-			return fmt.Errorf("%s is pinned to %s in Claude Code (%s): pass --force to move it anyway", short(l.SessionID), acc, file)
+		where := "in Claude Code (" + file + ")"
+		stays := "The pin stays on " + acc + "'s list (" + file + "): unpin it there in Claude Code, Watchyard does not change that file."
+		if !w.pinSet.nativePinned(l) {
+			where = "by Watchyard after an earlier move"
+			stays = "Watchyard keeps it pinned."
 		}
-		fmt.Fprintf(e.stderr, "wy move: %s is pinned to %s in Claude Code; moving it anyway (--force). The pin stays on %s's list (%s): unpin it there in Claude Code, Watchyard does not change that file.\n",
-			short(l.SessionID), acc, acc, file)
+		if !*force {
+			return fmt.Errorf("%s is pinned to %s %s: pass --force to move it anyway", short(l.SessionID), acc, where)
+		}
+		fmt.Fprintf(e.stderr, "wy move: %s is pinned to %s %s; moving it anyway (--force). %s\n", short(l.SessionID), acc, where, stays)
 	}
 	if w.outScope[l.SessionID] && !w.scope.all {
 		return fmt.Errorf("%s is outside account.smart_switch_scope (%s): it is not moved", short(l.SessionID), w.scope)
@@ -477,10 +482,11 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 	for _, s := range slots {
 		dirs = append(dirs, s.Dir)
 	}
-	pins := loadPins(dirs, func(msg string) {
+	pins := loadPins(dirs, st, func(msg string) {
 		w.warnings = append(w.warnings, msg)
 		w.pinWarns = append(w.pinWarns, msg)
 	})
+	pins.release(st, w.launches, now)
 	if x := ignoredPins(st); x != "" {
 		w.warnings = append(w.warnings, x)
 	}
@@ -640,6 +646,9 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 		w.barFailed(&s, failed)
 		if pins.pinned(l) {
 			s.Pinned, s.PinFrom = true, "in Claude Code"
+			if !pins.nativePinned(l) {
+				s.PinFrom = "kept by Watchyard after a move"
+			}
 		}
 		if !w.scope.in(l.SessionID, tags[l.SessionID]) {
 			s.Pinned, w.outScope[l.SessionID] = true, true
@@ -1414,6 +1423,12 @@ func (w *moveWorld) carryOut(e moveEnv, cfg config.Config, st mover.State, l mov
 	}
 	log := filepath.Join(st.Dir, "logs", l.SessionID+".log")
 	from := w.labelOfDir[l.Slot]
+	pinned := w.pinSet.pinned(l)
+	repin := ""
+	if pinned {
+		repin = "It was pinned on " + w.slotLabel(l.Slot) + ": Watchyard keeps it pinned; pin it again in Claude Code on " + t.Label + "."
+		note += " " + repin
+	}
 	back := mover.Back{Target: mover.Target{Key: w.keyOfDir[l.Slot], Label: w.slotLabel(l.Slot), Dir: l.Slot},
 		AllowSwitch: cfg.Account.MoveAllowSwitch != mover.SwitchOff}
 	back.Note = mover.BackNote(back.Label, t.Label, e.now(), mv)
@@ -1429,6 +1444,17 @@ func (w *moveWorld) carryOut(e moveEnv, cfg config.Config, st mover.State, l mov
 		_ = st.Append(entry)
 		w.reportMove(e, cfg, entry, l, t, mv)
 		return laneNotice{}, fmt.Errorf("move %s: %w", short(l.SessionID), err)
+	}
+	if pinned {
+		id := moved.ResumedAs
+		if id == "" {
+			id = l.SessionID
+		}
+		if err := keepPin(st, l.SessionID, id, t.Dir, e.now()); err != nil {
+			fmt.Fprintf(e.stdout, "warning: the pin of %s could not be kept: %v\n", short(id), err)
+		} else {
+			fmt.Fprintf(e.stdout, "%s %s: %s\n", short(id), l.Name, repin)
+		}
 	}
 	_ = st.Append(entry)
 	w.reportMove(e, cfg, entry, l, t, mv)

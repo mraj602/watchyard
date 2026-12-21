@@ -16,16 +16,21 @@ import (
 )
 
 // pinSet are the owner's pins (setup.md 8.6, Pinned sessions): the ones Claude Code keeps
-// itself, the short ids in each config folder's jobs/pins.json (read only, mtime-cached). They
-// are the only pins: a pin counts only for the folder whose list has it.
+// itself, the short ids in each config folder's jobs/pins.json (read only, mtime-cached), a
+// pin counting only for the folder whose list has it; and the ones Watchyard keeps for a
+// pinned session it moved, until it ends or the owner pins it on its new account.
 type pinSet struct {
 	native map[string][]string // config folder -> Claude Code's pinned short ids
+	kept   map[string]mover.KeptPin
 }
 
 // loadPins reads the Claude Code pins of every folder in dirs; warn gets a pins file that
 // cannot be read or parsed.
-func loadPins(dirs []string, warn func(string)) pinSet {
-	ps := pinSet{native: map[string][]string{}}
+func loadPins(dirs []string, st mover.State, warn func(string)) pinSet {
+	ps := pinSet{native: map[string][]string{}, kept: map[string]mover.KeptPin{}}
+	for _, k := range st.KeptPins() {
+		ps.kept[k.Session] = k
+	}
 	for _, d := range dirs {
 		if ids := mover.NativePins(d, warn); len(ids) > 0 {
 			ps.native[d] = ids
@@ -34,9 +39,50 @@ func loadPins(dirs []string, warn func(string)) pinSet {
 	return ps
 }
 
-// pinned says whether Claude Code pins session l to its folder.
+// pinned says whether session l is pinned: by Claude Code to its folder, or kept by
+// Watchyard.
 func (p pinSet) pinned(l mover.Launch) bool {
+	_, kept := p.kept[l.SessionID]
+	return kept || p.nativePinned(l)
+}
+
+func (p pinSet) nativePinned(l mover.Launch) bool {
 	return ccjobs.Pinned(p.native[l.Slot], l.SessionID)
+}
+
+// release drops the kept pins that are over: the owner pinned the session in Claude Code on
+// its new account (that pin takes over, and unpinning it then releases it), or it ended.
+func (p pinSet) release(st mover.State, launches []mover.Launch, now time.Time) {
+	live := map[string]mover.Launch{}
+	for _, l := range launches {
+		live[l.SessionID] = l
+	}
+	var keep []mover.KeptPin
+	dropped := false
+	for id, k := range p.kept {
+		l, running := live[id]
+		if (running && l.Slot == k.Dir && p.nativePinned(l)) || (!running && now.Sub(k.At) > mover.KeptPinGrace) {
+			delete(p.kept, id)
+			dropped = true
+			continue
+		}
+		keep = append(keep, k)
+	}
+	if dropped {
+		sort.Slice(keep, func(i, j int) bool { return keep[i].Session < keep[j].Session })
+		_ = st.SaveKeptPins(keep)
+	}
+}
+
+// keepPin records the pin of a pinned session moved from id to newID on folder dir.
+func keepPin(st mover.State, id, newID, dir string, at time.Time) error {
+	var out []mover.KeptPin
+	for _, k := range st.KeptPins() {
+		if k.Session != id && k.Session != newID {
+			out = append(out, k)
+		}
+	}
+	return st.SaveKeptPins(append(out, mover.KeptPin{Session: newID, Dir: dir, At: at}))
 }
 
 // ignoredPins is the note for wy's old pins file (<state>/move/pins.json, from the retired
@@ -125,7 +171,7 @@ func nextSwitch(e nextEnv, cfg config.Config, slots []picker.Slot, cands []picke
 	for _, s := range slots {
 		dirs = append(dirs, s.Dir)
 	}
-	pins := loadPins(dirs, func(msg string) { fmt.Fprintln(e.stderr, "wy: "+msg) })
+	pins := loadPins(dirs, st, func(msg string) { fmt.Fprintln(e.stderr, "wy: "+msg) })
 	return pinReserves(p, livePins(launches, keyOfDir, pins, now), tokens, now), view
 }
 
@@ -168,7 +214,8 @@ type pinRow struct {
 	Session string `json:"session"`
 	Name    string `json:"name,omitempty"`
 	Account string `json:"account"`
-	// From is where the pin comes from: "claude" (Claude Code's jobs/pins.json), the only source.
+	// From is where the pin comes from: "claude" (Claude Code's jobs/pins.json) or "wy" (kept
+	// for a moved session, which needs pinning again in Claude Code).
 	From string `json:"from"`
 	Live bool   `json:"live"`
 }
@@ -192,7 +239,11 @@ func pinRows(launches []mover.Launch, labelOfDir, keyOfDir map[string]string, ps
 		if acc == "" {
 			acc = "~/" + filepath.Base(l.Slot)
 		}
-		rows = append(rows, pinRow{Session: l.SessionID, Name: l.Name, Account: acc, From: "claude", Live: held[l.SessionID] && keyOfDir[l.Slot] != ""})
+		from := "claude"
+		if !ps.nativePinned(l) {
+			from = "wy"
+		}
+		rows = append(rows, pinRow{Session: l.SessionID, Name: l.Name, Account: acc, From: from, Live: held[l.SessionID] && keyOfDir[l.Slot] != ""})
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].Account != rows[j].Account {
@@ -215,7 +266,11 @@ func printPinRows(out io.Writer, rows []pinRow) {
 		if r.Name != "" {
 			name = " " + r.Name
 		}
-		fmt.Fprintf(out, "pinned: %s%s on %s (in Claude Code; %s)\n", short(r.Session), name, r.Account, state)
+		from := "in Claude Code"
+		if r.From == "wy" {
+			from = "kept by Watchyard after a move: pin it again in Claude Code on " + r.Account
+		}
+		fmt.Fprintf(out, "pinned: %s%s on %s (%s; %s)\n", short(r.Session), name, r.Account, from, state)
 	}
 }
 
@@ -242,7 +297,9 @@ func (e moveEnv) listPins(cfg config.Config) ([]pinRow, []string) {
 		sys = &mover.Sys{FS: identity.OSFS{}, Proc: peerspkg.NewProc(), State: mover.NewState(e.dirs.State.Path)}
 	}
 	launches := sys.Sessions(islots)
-	ps := loadPins(dirs, func(m string) { warns = append(warns, m) })
+	st := mover.NewState(e.dirs.State.Path)
+	ps := loadPins(dirs, st, func(m string) { warns = append(warns, m) })
+	ps.release(st, launches, e.now())
 	if x := ignoredPins(mover.NewState(e.dirs.State.Path)); x != "" {
 		warns = append(warns, x)
 	}

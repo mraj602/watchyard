@@ -8,6 +8,10 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
+- **A pinned session keeps its pin when moved** (setup.md 8.6, Pinned sessions): Watchyard
+  keeps it in its own state until the session ends or you pin it again in Claude Code, and the
+  move note and `wy move --list` say so.
+
 - **A moved background session is continued, not copied** (setup.md 8.6, Background copies):
   where the new account keeps its job, it is resumed without flags; a copy claude still
   starts is followed as the session.

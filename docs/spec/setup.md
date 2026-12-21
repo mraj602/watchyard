@@ -2124,6 +2124,13 @@ one that cannot be read or parsed is no pins and a warning (`--plan`, `--list`; 
 has it once, until it changes). A pin counts only for the folder whose list has it: after a move
 the session is not pinned on its new account until it is pinned there.
 
+A pinned session that is moved anyway (`wy move --force`) stays pinned: Watchyard cannot write
+`pins.json`, so it keeps the pin itself (`<state>/move/kept-pins.json`, under the id and folder
+it runs as now). It counts like Claude Code's pin (no switch moves, the pin reserve), and the
+move note, the move's output and `wy move --list` say to pin it again in Claude Code on the new
+account. It is dropped when the owner pins it there (unpinning it then releases it) or when
+the session has ended (not running 15 minutes after its move or later).
+
 Retired: `wy move --pin-account` and `--unpin` (they print where to pin instead and change
 nothing), wy's own `<state>/move/pins.json` (left in place, not read; `--plan` and `--list` warn
 while it lists sessions) and the peers tag `no-move` as a pin (it pins nothing; it stays a marker
@@ -2133,7 +2140,8 @@ tag, so adding it notifies no holder).
 on claude-3 (in Claude Code; holds a reserve)`); `--json` adds `pins` (`session`, `name`,
 `account`, `from` = `claude`, `live`; `--list --json` is `{"moves": [...], "pins": [...],
 "warnings": [...]}`). A skip says `pinned (in Claude Code)`. A by-hand `wy move` of a pinned
-session needs `--force` and warns that the pin stays on the old account's Claude Code list.
+session needs `--force` and warns that the pin stays on the old account's Claude Code list (the
+moved session stays pinned by Watchyard, below).
 Pin the long-running sessions that burn little but must not stop: a Slack watcher, an
 orchestrator, a CI watcher. Each *live* pinned session (running, and not idle for 6 hours) keeps a
 reserve free on its account: `account.pin_reserve_5h` (default 10) points of the 5-hour window
