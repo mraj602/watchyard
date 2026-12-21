@@ -81,6 +81,8 @@ All notable changes to Watchyard are recorded here. The format follows
 
 - **Peers: no rows for Grok and Antigravity accounts.** Settings → Peers listed them in the
   account matrix although they cannot be peers.
+- `GET /v1/usage`, which the launcher's account picker reads, finds recent limit samples by
+  time instead of reading each account's whole history, so it answers faster on a large hub.
 - A session's refold decodes only its own items of a slot's session lists, so long-lived
   sessions slow ingest less.
 - `wy hub retention <age>` (off by default) has the hub prune old raw data once a day. `wy hub

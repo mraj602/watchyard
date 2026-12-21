@@ -175,6 +175,19 @@ func (s *Store) Windows(ctx context.Context, seat string, keys []string, since t
 	return withIdle(out, idle[seat], keys), nil
 }
 
+// sampleByTS is how recent a since must be for a seat's samples to be found by time.
+const sampleByTS = 48 * time.Hour
+
+// sampleSeat is the seat column of a limit_sample query from since. SQLite would pick an
+// index on the seat and read its whole history; for a recent since, "+" makes it read the
+// time index instead: a few days of every seat, however old the hub is.
+func (s *Store) sampleSeat(since time.Time) string {
+	if !since.IsZero() && s.now().Sub(since) <= sampleByTS {
+		return "+seat_id"
+	}
+	return "seat_id"
+}
+
 // SampleRow is api.yaml LimitSample.
 type SampleRow struct {
 	TS       Time     `json:"ts"`
@@ -187,7 +200,7 @@ type SampleRow struct {
 // Samples returns a seat's raw limit samples, newest first (at most limit).
 func (s *Store) Samples(ctx context.Context, seat string, keys []string, since time.Time, limit int) ([]SampleRow, error) {
 	args := []any{seat}
-	q := `SELECT ts, window_key, source, used_pct, coalesce(resets_at, 0) FROM limit_sample WHERE seat_id = ?`
+	q := `SELECT ts, window_key, source, used_pct, coalesce(resets_at, 0) FROM limit_sample WHERE ` + s.sampleSeat(since) + ` = ?`
 	if len(keys) > 0 {
 		q += " AND " + in("window_key", keys, &args)
 	}
@@ -447,9 +460,10 @@ func (s *Store) attachRecent(ctx context.Context, seat string, ws []WindowRow) e
 	if len(ws) == 0 {
 		return nil
 	}
+	since := s.now().Add(-recentWindow)
 	rows, err := s.r.QueryContext(ctx, `SELECT window_key, resets_at, ts, used_pct FROM limit_sample
-		WHERE seat_id = ? AND ts >= ? AND used_pct IS NOT NULL AND resets_at IS NOT NULL ORDER BY ts`,
-		seat, s.now().Add(-recentWindow).UnixMilli())
+		WHERE `+s.sampleSeat(since)+` = ? AND ts >= ? AND used_pct IS NOT NULL AND resets_at IS NOT NULL ORDER BY ts`,
+		seat, since.UnixMilli())
 	if err != nil {
 		return err
 	}
