@@ -174,6 +174,10 @@ func (h RealHost) Carry(l Launch, to string) error {
 	return CarryTranscript(l.Slot, to, l.SessionID)
 }
 
+func (h RealHost) KnowsSwitchFlag(l Launch) bool {
+	return knowsFlag(h.State, ClaudeBin(sessionExe(l.PID)), SwitchFlag)
+}
+
 func (h RealHost) Order(pid int, o RunOrder) error { return h.State.WriteOrder(pid, o) }
 
 func (h RealHost) Note(sessionID, text string) error {

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -66,6 +67,9 @@ type Launch struct {
 	// MidTurn: the move stops it in the middle of a turn: it resumes with the note as its
 	// prompt (set by the caller for one move).
 	MidTurn bool
+	// AllowSwitch: the account this move goes to may continue the session
+	// (account.move_allow_account_switch; set by the caller for one move).
+	AllowSwitch bool
 	// Message is what the human sees where the session ran (its tmux pane, its terminal):
 	// where it went and how to reach it (set by the caller for one move; "" none).
 	Message string
@@ -154,7 +158,9 @@ var variadic = map[string]bool{"--add-dir": true, "--allowedTools": true, "--all
 // (--worktree, --tmux): it is resumed in that folder, not in a new worktree.
 var dropFlags = map[string]bool{"--resume": true, "-r": true, "--continue": true, "-c": true, "--session-id": true,
 	"--fork-session": true, "--bg": true, "--background": true, "--bg-spare": true, "--from-pr": true, "--teleport": true,
-	"--worktree": true, "-w": true, "--tmux": true}
+	"--worktree": true, "-w": true, "--tmux": true,
+	// Set again per move, by account.move_allow_account_switch.
+	SwitchFlag: true}
 
 // KeptArgs are the session's flags without what a resume replaces and without its first
 // prompt (a positional argument): cwd, model, permission mode, settings, MCP and plugin
@@ -232,6 +238,10 @@ func HasPrompt(argv []string) bool {
 func ResumeArgs(l Launch, note string) []string {
 	args := KeptArgs(l.Argv)
 	args = append(args, "--resume", l.SessionID)
+	// Claude Code takes it in print mode only.
+	if l.AllowSwitch && l.Kind == KindHeadless {
+		args = append(args, SwitchFlag)
+	}
 	// The resumed session opens a new Remote Control session, titled from its first prompt (the
 	// move note) unless the flag names it: --name does not name it (live test, 2.1.332), so a
 	// session that had Remote Control gets --remote-control <its name>.
@@ -343,6 +353,10 @@ func Command(template string, t Target, args []string) []string {
 			}
 		}
 		out = append(out, f)
+	}
+	// A template that passes the account switch itself: never twice.
+	if slices.Contains(out, SwitchFlag) {
+		args = slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == SwitchFlag })
 	}
 	return append(out, args...)
 }

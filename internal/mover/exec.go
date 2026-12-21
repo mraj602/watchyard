@@ -21,6 +21,8 @@ type Host interface {
 	Tmux(args ...string) error
 	// Start starts argv detached in dir, its output appended to log ("" discards it).
 	Start(dir string, argv []string, log string) error
+	// KnowsSwitchFlag says whether the claude l runs has --allow-account-switch.
+	KnowsSwitchFlag(l Launch) bool
 	// StartWait is Start for a launch command that hands the session to a supervisor and
 	// exits (claude --bg): its output goes to log, it waits up to wait for the command to end
 	// and returns its failure (exit status and the end of the log). A command still running
@@ -134,6 +136,9 @@ func Execute(h Host, l Launch, t Target, template, note, log string) ([]string, 
 	}
 	if !h.Alive(l) {
 		return nil, fmt.Errorf("pid %d is no longer the session", l.PID)
+	}
+	if l.AllowSwitch && l.Kind == KindHeadless {
+		l.AllowSwitch = h.KnowsSwitchFlag(l)
 	}
 	argv := Command(template, t, ResumeArgs(l, note))
 	// What Start runs: claude by its full path when PATH lacks it (the timer's PATH);

@@ -1957,6 +1957,17 @@ resumed under another organisation goes on with its conversation intact, but Cla
 its earlier thinking blocks ("Claude can't use thinking from another organization"); its move
 note says so.
 
+**Account switch.** Claude Code refuses to continue, in print mode (`claude -p`), a session
+another account started ("This session was started with another account, and this run would
+send its history using ..."), also within one organisation, unless `--allow-account-switch` is
+passed. `account.move_allow_account_switch` says when a move of a `-p` session passes it:
+`off` (never), `same-org` (the default: only to an account of the session's organisation) or
+`any`. An account it does not allow is not a destination of that session, by the switch or by
+`wy move`, `--force` too. The flag is passed only when the installed `claude` lists it in
+`--help` (asked once per version, kept in `<state>/move/claude_flags.json`); an older one is
+not gated. A template or session command line that already has it never gets it twice (a
+launcher may add it itself).
+
 **Inputs.** Per account, the lanes picker's own measured levels now (the reading, the token
 meter since it with its margins and the unexplained use; no lease charges), the resets, the
 calibrated ratio ρ (5-hour points per weekly point) and f (5-hour points per token unit), read
@@ -2653,6 +2664,7 @@ move_launch = ""            # command a moved session starts with ({dir}, {n}, {
 move_notify = true          # push each automatic move to the phone, at most one push per 5 minutes (8.6)
 move_digest = true          # push a daily digest at 09:00 local (8.6)
 move_orgs = "any"           # any | same-first | same: may a session move to another organisation
+move_allow_account_switch = "same-org"  # off | same-org | any: when a moved -p session is resumed with --allow-account-switch
 move_cap_5h = 95            # every number of the decision (8.6, "Decision table") is a key:
 move_cap_7d = 98            #   move_cap_5h_protected 80, move_cap_7d_protected 80, move_hysteresis 5,
                             #   move_burn_min 10, move_week_span_h 5, move_spike_passes 2,

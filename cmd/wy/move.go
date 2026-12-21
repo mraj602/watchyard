@@ -300,6 +300,7 @@ func moveCmd(e moveEnv, args []string) error {
 		if !l.Kind.Movable() && !*dry {
 			fmt.Fprintf(e.stderr, "wy move: %s is a %s session: Watchyard cannot restart it; the steps:\n", short(l.SessionID), l.Kind)
 		}
+		l.AllowSwitch = mover.SwitchAllowed(cfg.Account.MoveAllowSwitch, w.keyOfDir[l.Slot], t.Key) && moveHost(e, st).KnowsSwitchFlag(l)
 		for _, s := range mover.Manual(l, t, cfg.Account.MoveLaunch, note) {
 			fmt.Fprintln(e.stdout, s)
 		}
@@ -631,7 +632,7 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 		if p, ok := ctx[l.SessionID]; ok {
 			s.Context = p / 100 * 200_000
 		}
-		s.Barred = w.barred(l, key)
+		s.Barred = w.barred(l, key, cfg.Account.MoveAllowSwitch, func() bool { return moveHost(e, st).KnowsSwitchFlag(l) })
 		if pins.pinned(l) {
 			s.Pinned, s.PinFrom = true, "in Claude Code"
 		}
@@ -729,7 +730,9 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 }
 
 // barred are the accounts that cannot take session l (on account from), by key, with why.
-func (w *moveWorld) barred(l mover.Launch, from string) map[string]string {
+// switchMode is account.move_allow_account_switch; knowsSwitch whether l's claude has the flag
+// (an older one does not refuse a resume on another account).
+func (w *moveWorld) barred(l mover.Launch, from, switchMode string, knowsSwitch func() bool) map[string]string {
 	out := map[string]string{}
 	for key, t := range w.targets {
 		if key == from {
@@ -739,6 +742,9 @@ func (w *moveWorld) barred(l mover.Launch, from string) map[string]string {
 		// refuses the folder outright ("Workspace not trusted").
 		if l.Kind != mover.KindHeadless && l.CWD != "" && !mover.Trusted(t.Dir, l.CWD) {
 			out[key] = mover.Untrusted
+		}
+		if l.Kind == mover.KindHeadless && !mover.SwitchAllowed(switchMode, from, key) && knowsSwitch() {
+			out[key] = mover.SwitchBarred(switchMode)
 		}
 	}
 	return out
@@ -1360,6 +1366,7 @@ func moveHost(e moveEnv, st mover.State) mover.Host {
 // a new one on t carries the session) and the note.
 func (w *moveWorld) carryOut(e moveEnv, cfg config.Config, st mover.State, l mover.Launch, t mover.Target, note, reason string, auto bool, mv mover.Move) (laneNotice, error) {
 	host := moveHost(e, st)
+	l.AllowSwitch = mover.SwitchAllowed(cfg.Account.MoveAllowSwitch, w.keyOfDir[l.Slot], t.Key)
 	// The steps in flight now are the old process's: it is stopped next, and no PostToolUse
 	// comes for them.
 	st.EndSteps(l.SessionID, e.now())

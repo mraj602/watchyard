@@ -253,6 +253,7 @@ smart_switch = false                         # on: wy tick moves sessions predic
 move_launch = ""                             # command a moved session starts with ({dir}, {n}, {label})
 smart_switch_scope = "all"                   # which sessions may move: all | tag:<tag> | sessions:<id>,...
 move_orgs = "any"                            # any | same-first | same: may a session move to another organisation
+move_allow_account_switch = "same-org"       # off | same-org | any: when a moved -p session gets --allow-account-switch
 move_cap_5h = 95                             # and the other move_* numbers of setup.md 8.6 (caps, burn window,
                                              # spike filter, cooldown, no-return, account rate, notices)
 

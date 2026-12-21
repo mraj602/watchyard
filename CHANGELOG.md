@@ -8,6 +8,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
+- **A moved `claude -p` session is no longer refused as "started with another account"**
+  (setup.md 8.6, Account switch). New key `account.move_allow_account_switch` (`off`,
+  `same-org` default, `any`) says when the resume passes `--allow-account-switch`; an account
+  it does not allow is not a destination. To move `-p` sessions across organisations, set
+  `any`.
+
 - **`wy move`: a destination that does not trust the workspace is refused before the session
   is stopped** (setup.md 8.6, Trust). The switch and a move by hand no longer write the new
   account's `.claude.json` to carry trust over: trust the folder there once yourself.

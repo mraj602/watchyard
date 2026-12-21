@@ -39,11 +39,18 @@ func (f moveProc) StartTime(pid int) (string, error) {
 	return strconv.Itoa(p[1]), nil
 }
 
+// moveArgv is the command line of the move fixture's session.
+var moveArgv []string
+
 // recHost records the steps of a move; no process is ever touched.
 type recHost struct {
 	calls  []string
 	killed map[int]bool
+	// noSwitch: its claude has no --allow-account-switch.
+	noSwitch bool
 }
+
+func (h *recHost) KnowsSwitchFlag(mover.Launch) bool { return !h.noSwitch }
 
 func (h *recHost) Alive(l mover.Launch) bool { return !h.killed[l.PID] }
 func (h *recHost) Kill(pid int) error {
@@ -117,13 +124,14 @@ func moveFixture(t *testing.T, five float64, status string) (*nextFixture, *recH
 	// off here and covered by the mover package's tests; the pass counts are what they check.
 	f.set("account.move_spike_far_hold_min", "0")
 	h := &recHost{}
+	moveArgv = []string{"claude", "--model", "opus", "--resume", "old", "hello"}
 	run := func(args ...string) (string, string, int) {
 		var out, errOut bytes.Buffer
 		e := moveEnv{nextEnv: nextEnv{home: f.home, dirs: f.dirs, getenv: func(k string) string { return moveTestVars[k] }, now: func() time.Time { return nextNow },
 			stdout: &out, stderr: &errOut, lookPath: func(n string) (string, error) { return "/usr/bin/" + n, nil },
 			environ: func() []string { return nil }, authRun: f.authStatus},
 			sys: &mover.Sys{FS: identity.OSFS{}, Proc: moveProc{100: {90, 5}, 101: {90, 6}, 90: {1, 1}}, State: mover.NewState(f.dirs.State.Path),
-				Cmdline: func(int) []string { return []string{"claude", "--model", "opus", "--resume", "old", "hello"} },
+				Cmdline: func(int) []string { return moveArgv },
 				Panes:   func() map[int]string { return map[int]string{100: "%7"} }},
 			host: h, tags: func() map[string][]string { return nil }}
 		err := moveCmd(e, args)
@@ -553,5 +561,34 @@ func TestMoveUntrustedDestination(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(claudeJSON); !bytes.Equal(before, after) {
 		t.Fatalf(".claude.json changed: %s", after)
+	}
+}
+
+// A print-mode session goes to another organisation only with
+// account.move_allow_account_switch = any, and then with the flag.
+func TestMoveHeadlessAccountSwitch(t *testing.T) {
+	sid := "5e55a0a0-0000-4000-8000-000000000001"
+	setup := func(mode string) (*recHost, string, string, int) {
+		f, h, run := moveFixture(t, 40, "idle")
+		reg := filepath.Join(f.home, ".claude", "sessions", "100.json")
+		body := `{"pid":100,"sessionId":"` + sid + `","cwd":"/work","procStart":"5","kind":"interactive","name":"lane-a","status":"idle"}`
+		if err := os.WriteFile(reg, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		moveArgv = []string{"claude", "-p", "task"}
+		if mode != "" {
+			f.set("account.move_allow_account_switch", mode)
+		}
+		out, errOut, code := run("lane-a", "2")
+		return h, out, errOut, code
+	}
+	for _, mode := range []string{"", "off"} {
+		if h, _, errOut, code := setup(mode); code == 0 || !strings.Contains(errOut, "move_allow_account_switch") || len(h.calls) != 0 {
+			t.Fatalf("%q: %d %q %q", mode, code, errOut, h.calls)
+		}
+	}
+	h, out, errOut, code := setup("any")
+	if code != 0 || !strings.Contains(strings.Join(h.calls, "\n"), "--resume "+sid+" --allow-account-switch") {
+		t.Fatalf("any: %d %q %q %q", code, out, errOut, h.calls)
 	}
 }

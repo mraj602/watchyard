@@ -122,10 +122,11 @@ func TestCommandTemplate(t *testing.T) {
 
 // fakeHost records what a move does; it never touches a process.
 type fakeHost struct {
-	calls  []string
-	dead   bool
-	killed bool
-	fail   string
+	noSwitch bool
+	calls    []string
+	dead     bool
+	killed   bool
+	fail     string
 	// copyUntil: a restarted copy (pid 77) runs until this many StopJob calls.
 	copyUntil, stops int
 	// stopIgnored: claude stop does not end the process (an older claude).
@@ -143,7 +144,8 @@ func (h *fakeHost) rec(s string) error {
 	}
 	return nil
 }
-func (h *fakeHost) Alive(Launch) bool { return !h.dead && !h.killed }
+func (h *fakeHost) Alive(Launch) bool           { return !h.dead && !h.killed }
+func (h *fakeHost) KnowsSwitchFlag(Launch) bool { return !h.noSwitch }
 func (h *fakeHost) Kill(pid int) error {
 	h.killed = true
 	return h.rec("kill " + strconv.Itoa(pid))

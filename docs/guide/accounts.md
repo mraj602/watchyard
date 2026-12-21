@@ -203,6 +203,7 @@ that are burning it to an account with room, so they never stall at the limit:
 wy move --plan                         # each account's projection, the moves and notices a pass would make
 wy config set account.smart_switch on  # let it move sessions by itself (off: nothing moves)
 wy config set account.move_orgs same-first   # any (default) | same-first | same
+wy config set account.move_allow_account_switch any   # off | same-org (default) | any: claude -p sessions
 wy move <session> [<account>]          # move one by hand
 wy move --list --since 7d              # this machine's log of moves (default: the last day)
 wy move --selftest                     # run --plan in the timer's own environment: is claude found there?

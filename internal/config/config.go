@@ -149,7 +149,10 @@ type Config struct {
 		// MoveOrgs: the organisations a session may move to: any (the default), same-first or
 		// same. The Move* numbers are the decision rules of setup.md 8.6 (each key's default and
 		// reason are in its Decision table).
-		MoveOrgs           string  `toml:"move_orgs"`
+		MoveOrgs string `toml:"move_orgs"`
+		// MoveAllowSwitch: when a resume may pass --allow-account-switch: off, same-org (the
+		// default) or any.
+		MoveAllowSwitch    string  `toml:"move_allow_account_switch"`
 		MoveCap5h          float64 `toml:"move_cap_5h"`
 		MoveCap7d          float64 `toml:"move_cap_7d"`
 		MoveCap5hProtected float64 `toml:"move_cap_5h_protected"`
@@ -297,6 +300,7 @@ func Defaults() Config {
 	c.Hook.ProvidersLine = true
 	c.Account.SmartSwitchScope = "all"
 	c.Account.MoveOrgs = "any"
+	c.Account.MoveAllowSwitch = "same-org"
 	c.Account.MoveNotify = true
 	c.Account.MoveDigest = true
 	for k, v := range moveDefaults {
@@ -330,53 +334,54 @@ type spec struct {
 }
 
 var known = map[string]spec{
-	"version":                    {kind: kInt, def: int64(Version), readOnly: true},
-	"hub.url":                    {kind: kString, def: ""},
-	"hub.insecure_lan":           {kind: kBool, def: false},
-	"hub.reach":                  {kind: kString, def: ReachDirect},
-	"hub.dial":                   {kind: kString, def: ""},
-	"push.direct.enabled":        {kind: kBool, def: false},
-	"push.direct.server":         {kind: kString, def: DefaultDirectServer},
-	"push.direct.private":        {kind: kBool, def: true},
-	"push.direct.after_s":        {kind: kInt, def: int64(DefaultDirectAfterS)},
-	"update.base_url":            {kind: kString, def: ""},
-	"update.verify_attestation":  {kind: kBool, def: true},
-	"machines.hub_admin":         {kind: kString, def: ""},
-	"privacy.last_message":       {kind: kBool, def: true},
-	"hooks.tool_events":          {kind: kBool, def: false},
-	"statusline.wrap":            {kind: kString, def: ""},
-	"statusline.show":            {kind: kBool, def: true},
-	"outbox.fsync":               {kind: kBool, def: true},
-	"outbox.max_mb":              {kind: kInt, def: int64(50)},
-	"outbox.keep_days":           {kind: kInt, def: int64(7)},
-	"slots.extra":                {kind: kStrings, def: []any{}},
-	"share.primary":              {kind: kString, def: ""},
-	"share.mcp":                  {kind: kMCP, def: ""},
-	"share.mcp_exclude":          {kind: kStrings, def: []any{}},
-	"terminal.titles":            {kind: kBool, def: false, managed: "wy term titles on|off"},
-	"next.may_launch":            {kind: kBool, def: false},
-	"hook.providers_line":        {kind: kBool, def: true},
-	"terminal.band":              {kind: kBool, def: true},
-	"terminal.pane_auto_open":    {kind: kBool, def: true},
-	"terminal.source":            {kind: kString, def: TerminalSourceAuto},
-	"terminal.ascii":             {kind: kBool, def: false},
-	"peers.enabled":              {kind: kBool, def: false},
-	"peers.delivery":             {kind: kString, def: "honest"},
-	"peers.hub_may_widen":        {kind: kBool, def: true},
-	"account.smart_switch":       {kind: kBool, def: false},
-	"account.move_launch":        {kind: kString, def: ""},
-	"account.smart_switch_scope": {kind: kString, def: "all"},
-	"account.move_orgs":          {kind: kString, def: "any"},
-	"account.move_notify":        {kind: kBool, def: true},
-	"account.move_digest":        {kind: kBool, def: true},
-	"next.strategy":              {kind: kString, def: NextStrategyLanes},
-	"next.model":                 {kind: kString, def: ""},
-	"next.session_5h":            {kind: kFloat, def: float64(15)},
-	"next.session_7d":            {kind: kFloat, def: float64(2)},
-	"next.session_min":           {kind: kFloat, def: float64(120)},
-	"next.stale_min":             {kind: kFloat, def: float64(30)},
-	"next.reserve_min":           {kind: kFloat, def: float64(12)},
-	"next.sticky_margin":         {kind: kFloat, def: float64(10)},
+	"version":                           {kind: kInt, def: int64(Version), readOnly: true},
+	"hub.url":                           {kind: kString, def: ""},
+	"hub.insecure_lan":                  {kind: kBool, def: false},
+	"hub.reach":                         {kind: kString, def: ReachDirect},
+	"hub.dial":                          {kind: kString, def: ""},
+	"push.direct.enabled":               {kind: kBool, def: false},
+	"push.direct.server":                {kind: kString, def: DefaultDirectServer},
+	"push.direct.private":               {kind: kBool, def: true},
+	"push.direct.after_s":               {kind: kInt, def: int64(DefaultDirectAfterS)},
+	"update.base_url":                   {kind: kString, def: ""},
+	"update.verify_attestation":         {kind: kBool, def: true},
+	"machines.hub_admin":                {kind: kString, def: ""},
+	"privacy.last_message":              {kind: kBool, def: true},
+	"hooks.tool_events":                 {kind: kBool, def: false},
+	"statusline.wrap":                   {kind: kString, def: ""},
+	"statusline.show":                   {kind: kBool, def: true},
+	"outbox.fsync":                      {kind: kBool, def: true},
+	"outbox.max_mb":                     {kind: kInt, def: int64(50)},
+	"outbox.keep_days":                  {kind: kInt, def: int64(7)},
+	"slots.extra":                       {kind: kStrings, def: []any{}},
+	"share.primary":                     {kind: kString, def: ""},
+	"share.mcp":                         {kind: kMCP, def: ""},
+	"share.mcp_exclude":                 {kind: kStrings, def: []any{}},
+	"terminal.titles":                   {kind: kBool, def: false, managed: "wy term titles on|off"},
+	"next.may_launch":                   {kind: kBool, def: false},
+	"hook.providers_line":               {kind: kBool, def: true},
+	"terminal.band":                     {kind: kBool, def: true},
+	"terminal.pane_auto_open":           {kind: kBool, def: true},
+	"terminal.source":                   {kind: kString, def: TerminalSourceAuto},
+	"terminal.ascii":                    {kind: kBool, def: false},
+	"peers.enabled":                     {kind: kBool, def: false},
+	"peers.delivery":                    {kind: kString, def: "honest"},
+	"peers.hub_may_widen":               {kind: kBool, def: true},
+	"account.smart_switch":              {kind: kBool, def: false},
+	"account.move_launch":               {kind: kString, def: ""},
+	"account.smart_switch_scope":        {kind: kString, def: "all"},
+	"account.move_orgs":                 {kind: kString, def: "any"},
+	"account.move_allow_account_switch": {kind: kString, def: "same-org"},
+	"account.move_notify":               {kind: kBool, def: true},
+	"account.move_digest":               {kind: kBool, def: true},
+	"next.strategy":                     {kind: kString, def: NextStrategyLanes},
+	"next.model":                        {kind: kString, def: ""},
+	"next.session_5h":                   {kind: kFloat, def: float64(15)},
+	"next.session_7d":                   {kind: kFloat, def: float64(2)},
+	"next.session_min":                  {kind: kFloat, def: float64(120)},
+	"next.stale_min":                    {kind: kFloat, def: float64(30)},
+	"next.reserve_min":                  {kind: kFloat, def: float64(12)},
+	"next.sticky_margin":                {kind: kFloat, def: float64(10)},
 }
 
 // moveDefaults are the defaults of the account.move_* numbers (setup.md 8.6, Decision).
@@ -900,6 +905,10 @@ func parse(key string, k kind, args []string) (any, error) {
 	case "account.move_orgs":
 		if v != "any" && v != "same-first" && v != "same" {
 			return nil, fmt.Errorf("account.move_orgs: want any, same-first or same, got %q", v)
+		}
+	case "account.move_allow_account_switch":
+		if v != "off" && v != "same-org" && v != "any" {
+			return nil, fmt.Errorf("account.move_allow_account_switch: want off, same-org or any, got %q", v)
 		}
 	}
 	if key == "hub.url" && v != "" {
