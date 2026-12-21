@@ -55,9 +55,9 @@ function rulesWith(snoozeMin: number) {
 
 function hubReplies(opts: { snoozeMin?: number; widgets?: boolean } = {}) {
   return (url: string, init: { method?: string }) => {
-    if (url.endsWith('/v1/overview')) return response(200, overviewFx);
+    if (url.includes('/v1/overview?')) return response(200, overviewFx);
     if (url.includes('/v1/sessions')) return response(200, sessionsFx);
-    if (url.endsWith('/v1/accounts')) return response(200, accountsFx);
+    if (url.includes('/v1/accounts?')) return response(200, accountsFx);
     if (url.includes('/v1/alerts')) return response(200, alertsFx);
     if (url.endsWith('/v1/rules')) return response(200, rulesWith(opts.snoozeMin ?? 15));
     const me = meWith('widgets' in opts ? { widgets: opts.widgets } : { widgets: true });

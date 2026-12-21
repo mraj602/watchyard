@@ -26,9 +26,9 @@ const ACTION = 'a1.abcDEF_-123.sig_-456';
 function hubReplies(url: string, init: { method?: string }) {
   if (url.endsWith('/v1/me')) return response(200, { device: { id: 'dev_phone', prefs: { widgets: false } }, owner: false, hub: {} });
   if (url.endsWith('/v1/devices/self') && init.method === 'PATCH') return response(200, { id: 'dev_phone', prefs: { widgets: true } });
-  if (url.endsWith('/v1/overview')) return response(200, overviewFx);
+  if (url.includes('/v1/overview?')) return response(200, overviewFx);
   if (url.includes('/v1/sessions')) return response(200, sessionsFx);
-  if (url.endsWith('/v1/accounts')) return response(200, accountsFx);
+  if (url.includes('/v1/accounts?')) return response(200, accountsFx);
   if (url.endsWith('/v1/alerts') || url.includes('/v1/alerts?')) return response(200, alertsFx);
   if (url.includes('/seen') || url.includes('/snooze')) return response(200, { id: needsAlert, status: 'seen' });
   if (url.endsWith('/v1/devices/self') && init.method === 'DELETE') return response(204);
@@ -201,7 +201,7 @@ describe('pairing and unpairing', () => {
     expect(h.api().status).toBe('paired');
     expect(h.api().notice).toBeNull();
     expect(JSON.parse(h.secureMem.dump()[SECURE_HUB_KEY]!)).toEqual(stored);
-    expect(h.fetch.calls.some((c) => c.url.endsWith('/v1/overview'))).toBe(true);
+    expect(h.fetch.calls.some((c) => c.url.includes('/v1/overview?'))).toBe(true);
     expect(onPaired).toHaveBeenCalledTimes(1);
     expect(onPaired.mock.calls[0]![1]).toEqual(stored);
   });
@@ -323,7 +323,7 @@ describe('pairing and unpairing', () => {
     let releaseDelete: () => void = () => {};
     const deleteGate = new Promise<void>((r) => (releaseDelete = r));
     h.fetch.handler = async (url, init) => {
-      if (url.endsWith('/v1/overview')) await gate;
+      if (url.includes('/v1/overview?')) await gate;
       if (init.method === 'DELETE') await deleteGate; // a slow hub: the unpair is still going on
       return hubReplies(url, init);
     };
@@ -454,7 +454,7 @@ describe('notification bridge', () => {
     expect(post.url).toBe(`${ORIGIN}/v1/actions/${ACTION}`);
     expect(post.init.headers?.Authorization).toBeUndefined();
     expect(post.init.body).toBe('{}');
-    expect(h.fetch.calls.slice(before).some((c) => c.url.endsWith('/v1/overview'))).toBe(true);
+    expect(h.fetch.calls.slice(before).some((c) => c.url.includes('/v1/overview?'))).toBe(true);
   });
 
   it('snooze dismisses that notification too; without a response nothing is dismissed', async () => {
@@ -515,7 +515,7 @@ describe('a hub that moved (machines.md 8.1)', () => {
   const movedHandler = (meStatus = 200): FakeFetch['handler'] => (url, init) => {
     if (url === `${ORIGIN}/health`) return response(200, { ok: true, frozen: { since: 't', moved_to: NEW } });
     if (url === `${NEW}/v1/me`) return meStatus === 200 ? response(200, { device: { id: 'dev_phone', prefs: {} }, owner: false, hub: {} }) : response(meStatus, { code: 'unauthorized' });
-    if (url.startsWith(NEW)) return response(200, url.endsWith('/v1/overview') ? overviewFx : url.includes('/v1/sessions') ? sessionsFx : url.endsWith('/v1/accounts') ? accountsFx : alertsFx);
+    if (url.startsWith(NEW)) return response(200, url.includes('/v1/overview?') ? overviewFx : url.includes('/v1/sessions') ? sessionsFx : url.includes('/v1/accounts?') ? accountsFx : alertsFx);
     return hubReplies(url, init);
   };
 
