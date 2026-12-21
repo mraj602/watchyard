@@ -2040,6 +2040,13 @@ environment of another process is never read (keys.md 8).
   are whole percents: one point of rise read over 10 minutes is 6 points per hour, which is why
   a slope over a longer span, held over passes, replaced the rise of the last two readings
   (1.3.3-pre3 moved sessions off accounts whose sessions ran on another machine on that alone).
+  The other way round, when that burn is over twice the slope (and over 1 point per hour) and
+  the newest reading is not older than `move_stale_min`, every projection of the account (P5,
+  P7, the hit) uses R5 for the next 30 minutes and after that the **mean of the two**: a burst
+  the meter sees seldom lasts, and the readings bound what is left of the window (measured on
+  this data: in such passes the mean predicted the next 30 to 90 minutes of readings better
+  than either alone, the meter high and the slope low). Burn a move would add counts in full.
+  `--plan` shows both numbers.
 - **P5** = the 5-hour level now + R5 × hours to the 5-hour reset (a window not started: 0 + R5 ×
   5 h).
 - **P7** = the weekly level now + R5 / ρ × min(hours to the weekly reset, `move_week_span_h` =

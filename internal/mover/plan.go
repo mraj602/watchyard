@@ -239,6 +239,9 @@ type Account struct {
 	Rate float64
 	// RateNote says which measure Rate is when they disagreed (for --plan).
 	RateNote string
+	// FarRate (0: none): the meter is over twice the readings' slope, and past FarBurnAfter a
+	// projection runs the account at this, their mean, instead of Rate (FarBurn).
+	FarRate float64
 	// Meter is the token meter's burn (this machine's sessions and other machines' the hub
 	// measured); FromReadings: Rate is the readings' slope instead (over twice the meter). A
 	// trigger that only the readings make needs ReadingPasses passes (they are noisy).
@@ -671,6 +674,9 @@ func GateYoung(in Input) Input {
 			continue
 		}
 		as[i].Rate, as[i].Meter = math.Max(0, a.Rate-x+y), math.Max(0, a.Meter-x+y)
+		if a.FarRate > 0 {
+			as[i].FarRate = math.Max(0, a.FarRate-x+y)
+		}
 		var note string
 		if x-y > 0 || y <= 0 {
 			note = fmt.Sprintf("%.1f points/h of sessions under %d min left out (a session's first minutes burn far above its steady rate)",
@@ -1538,6 +1544,10 @@ func resetIn(w Window, now time.Time, length time.Duration) time.Duration {
 	return w.Reset.Sub(now)
 }
 
+// FarBurnAfter is how long a projection trusts a meter burn that is over twice the readings'
+// slope (setup.md 8.6, Burn).
+const FarBurnAfter = 30 * time.Minute
+
 // Project is account a's projections with the sessions ss on it and extra 5-hour points per
 // hour added (moves planned in and out): P5 = h + R5 × hours to the 5-hour reset, P7 = w +
 // R5/ρ × min(hours to the weekly reset, WeekSpan).
@@ -1550,7 +1560,13 @@ func (p Params) Project(a Account, ss []Session, extra float64, now time.Time) P
 		}
 	}
 	r5 = math.Max(r5, sum)
+	// over is how much of r5 the readings do not bear out past FarBurnAfter (Account.FarRate).
+	over := 0.0
+	if a.FarRate > 0 && a.FarRate < r5 {
+		over = r5 - a.FarRate
+	}
 	r5 = math.Max(0, r5+extra)
+	over = math.Min(over, r5)
 	c5, c7 := p.caps(a, now)
 	c5, c7 = math.Max(0, c5-math.Max(0, a.Reserve5)), math.Max(0, c7-math.Max(0, a.Reserve7))
 	ign5 := a.Ignores5h(now)
@@ -1581,6 +1597,11 @@ func (p Params) Project(a Account, ss []Session, extra float64, now time.Time) P
 			pr.P7 -= s.Rate / pr.ratio * math.Max(0, math.Min(pr.Reset7.Hours(), p.WeekSpan.Hours())-e)
 		}
 	}
+	if over > 0 {
+		near := FarBurnAfter.Hours()
+		pr.P5 = math.Max(pr.Level5, pr.P5-over*math.Max(0, pr.Reset5.Hours()-near))
+		pr.P7 = math.Max(pr.Level7, pr.P7-over/pr.ratio*math.Max(0, math.Min(pr.Reset7.Hours(), p.WeekSpan.Hours())-near))
+	}
 	pr.Hard = pr.Level5 >= c5 || pr.Level7 >= c7
 	switch {
 	case pr.P5 > c5 || pr.Level5 >= c5:
@@ -1593,10 +1614,21 @@ func (p Params) Project(a Account, ss []Session, extra float64, now time.Time) P
 	}
 	if r5 > 0 {
 		hit := math.Inf(1)
-		if t := (100 - pr.Level5) / r5; t <= pr.Reset5.Hours() && !ign5 {
+		// hours until room points are used: at r5, past FarBurnAfter at r5-over.
+		until := func(room, per float64) float64 {
+			t := room / (r5 / per)
+			if near := FarBurnAfter.Hours(); over > 0 && t > near {
+				if far := (r5 - over) / per; far > 0 {
+					return near + (room-r5/per*near)/far
+				}
+				return math.Inf(1)
+			}
+			return t
+		}
+		if t := until(100-pr.Level5, 1); t <= pr.Reset5.Hours() && !ign5 {
 			hit = math.Max(0, t)
 		}
-		if t := (100 - pr.Level7) / (r5 / pr.ratio); t <= h7 && t < hit {
+		if t := until(100-pr.Level7, pr.ratio); t <= h7 && t < hit {
 			hit = math.Max(0, t)
 		}
 		if !math.IsInf(hit, 1) {

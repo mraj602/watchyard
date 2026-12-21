@@ -730,7 +730,13 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 			a.RateNote = fmt.Sprintf("the readings rose %.1f points/h, over twice the meter's %.1f on %d passes: used the readings", rd, a.Rate, readStreak[a.Key])
 			a.Rate, a.FromReadings = rd, true
 		case a.Rate > 2*rd && a.Rate > 1:
-			a.RateNote = fmt.Sprintf("the meter's %.1f points/h is over twice the readings' %.1f: used the meter", a.Rate, rd)
+			if !a.ReadAt.IsZero() && now.Sub(a.ReadAt) <= params.StaleAfter {
+				a.FarRate = (a.Rate + rd) / 2
+				a.RateNote = fmt.Sprintf("the meter's %.1f points/h is over twice the readings' %.1f: used the meter for %d min, then %.1f (their mean)",
+					a.Rate, rd, int(mover.FarBurnAfter.Minutes()), a.FarRate)
+			} else {
+				a.RateNote = fmt.Sprintf("the meter's %.1f points/h is over twice the readings' %.1f: used the meter", a.Rate, rd)
+			}
 		}
 	}
 	w.sw.ReadStreak = readStreak

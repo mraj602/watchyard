@@ -163,6 +163,9 @@ All notable changes to Watchyard are recorded here. The format follows
   optional `peers_list` field `find`; an older hub ignores it.
 - CI: the Windows setup end-to-end job no longer needs `unzip`, which the runner's Git Bash
   does not have.
+- **The switch no longer stretches a short burst over a whole window.** When the token meter reads
+  over twice the usage readings' slope, projections use the meter for 30 minutes and then the mean
+  of the two.
 - **Two commands that change `config.toml` at the same moment no longer lose one change** (`wy
   account mode`, `drain`, `wy config set` and the others): each loads, changes and saves it under
   one lock.
