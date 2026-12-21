@@ -160,6 +160,10 @@ All notable changes to Watchyard are recorded here. The format follows
   optional `peers_list` field `find`; an older hub ignores it.
 - CI: the Windows setup end-to-end job no longer needs `unzip`, which the runner's Git Bash
   does not have.
+- **Switch: a destination keeps real headroom** (setup.md 8.6, Destination). Burn on its way
+  to an account (a moved session still restarting, a lane just leased) counts there, and among
+  aggressive accounts one that keeps 15 points under its caps goes before one that only just
+  fits, so a moved session is not moved again minutes later.
 - **Smart Account Switch: no move onto an account just before its 5-hour reset that its next
   window cannot hold** (setup.md 8.6, Destination near its reset). A destination resetting
   within 30 minutes was judged only to its reset, so any burn fit (live: claude-7, resetting at

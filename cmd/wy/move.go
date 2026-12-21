@@ -600,6 +600,11 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 		}
 	}
 	firstLeases(started, ls2)
+	for _, l := range ls2 {
+		if l.MovedFrom == "" && l.Ended.IsZero() && !l.Dropped(now) && now.Sub(l.At) < mover.GrantWait {
+			w.input.Granted = append(w.input.Granted, mover.Grant{Session: l.SessionID, Account: l.Key, At: l.At})
+		}
+	}
 	expect := laneExpect(lanes, ls2, now)
 	log := st.Log(now.Add(-6 * time.Hour))
 	failed := mover.WithForks(st.Failed(now.Add(-failedBar)))

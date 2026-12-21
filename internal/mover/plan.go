@@ -94,6 +94,10 @@ type Params struct {
 	// off it at 06:35, "5h projected 111%").
 	DestHorizon time.Duration
 	oldDest     bool
+	// DestComfort: among destinations of one kind, one that stays this many points under its
+	// caps with the moved burn goes before one that only just fits (live 2026-12-13: three
+	// lanes onto claude-5 at 45%, one moved off again 24 minutes later). 0: no preference.
+	DestComfort float64
 	// noYoungDest (simulator): the destination counts young lanes at 0, as 1.3.3-pre9.
 	noYoungDest bool
 	// pullMargin: a pull onto a draining account keeps Hysteresis (PullMargin) under its caps
@@ -202,7 +206,7 @@ var DefaultParams = Params{
 	StoppedWait: 20 * time.Minute, StepWait: 3 * time.Minute, PassWait: 90 * time.Second, Orgs: OrgsAny,
 	PinReserve5: 10, PinReserve7: 5, PinAlertWithin: 2 * time.Hour,
 	CheapMoves: true, YoungGate: 15 * time.Minute, MinBurn: 1, PullMinBurn: 3, PullMargin: 10, PullQuiet: 15 * time.Minute,
-	DrainDestMargin: 2, ResetSkip: 10 * time.Minute, DestResetWithin: 30 * time.Minute, DrainAim7: projection.DrainAimFar, DrainCapMax7: projection.DrainCapMax7,
+	DestComfort: 15, DrainDestMargin: 2, ResetSkip: 10 * time.Minute, DestResetWithin: 30 * time.Minute, DrainAim7: projection.DrainAimFar, DrainCapMax7: projection.DrainCapMax7,
 }
 
 // PinIdle: a pinned session idle this long holds no reserve (the caller counts the live pins).
@@ -375,6 +379,62 @@ type Input struct {
 	// out of the trigger's projection) at it, not 0: in a few minutes it will count. 0: at
 	// its measured burn.
 	LaneRate float64
+	// Granted: the lanes `wy account next` leased on this machine lately that have not ended
+	// (not moves). One whose session is not among Sessions yet counts at LaneRate on its
+	// account in the destination check.
+	Granted []Grant
+}
+
+// Grant is a new lane leased on an account.
+type Grant struct {
+	Session string // "" when not named yet (claude --bg)
+	Account string
+	At      time.Time
+}
+
+// RestartWait is how long a moved session that is not listed counts as still on its way.
+const RestartWait = 3 * time.Minute
+
+// GrantWait is how long a granted lane whose session is not seen counts on its account (the
+// ledger's unlaunched time).
+const GrantWait = 10 * time.Minute
+
+// unseen is, per account, the burn on its way that neither the meter nor the session list
+// shows: sessions moved there within RestartWait that are not listed yet (still restarting), at
+// the burn they moved with, and lanes granted within GrantWait whose session has not started,
+// at LaneRate.
+func (p Params) unseen(in Input) map[string]float64 {
+	listed := map[string]bool{}
+	for _, s := range in.Sessions {
+		listed[s.ID] = true
+	}
+	last := map[string]Record{}
+	forked := map[string]bool{} // moves whose session goes on under another id that is listed
+	for _, r := range in.Recent {
+		if r.Alias {
+			if listed[r.Session] {
+				forked[r.To+" "+r.At.String()] = true
+			}
+			continue
+		}
+		if l, ok := last[r.Session]; !ok || r.At.After(l.At) {
+			last[r.Session] = r
+		}
+	}
+	out := map[string]float64{}
+	for id, r := range last {
+		if !listed[id] && !forked[r.To+" "+r.At.String()] && r.RateKnown && r.To != "" && in.Now.Sub(r.At) < RestartWait {
+			out[r.To] += math.Max(0, r.Rate)
+		}
+	}
+	for _, g := range in.Granted {
+		if !listed[g.Session] && in.Now.Sub(g.At) < GrantWait {
+			if _, moved := last[g.Session]; !moved || g.Session == "" {
+				out[g.Account] += math.Max(0, in.LaneRate)
+			}
+		}
+	}
+	return out
 }
 
 // Projection is one account's projections at its burn now.
@@ -1597,10 +1657,11 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 	// moves planned this pass in delta), the moved session at its burn until its expected end
 	// as the trigger counts it there, Hysteresis under the caps: the next pass's trigger does
 	// not fire on it for this move.
+	coming := p.unseen(in)
 	room := func(a Account) (Projection, bool) {
 		r := math.Max(0, s.Rate)
 		a.Rate += young[a.Key]
-		pr := p.Project(a, byAcc[a.Key], delta[a.Key]+r, now)
+		pr := p.Project(a, byAcc[a.Key], delta[a.Key]+coming[a.Key]+r, now)
 		if p.MinBurn >= 0 && !p.IdleMoves && s.Expected > 0 && r > 0 {
 			e := max(s.Expected, ExpectFloor).Hours()
 			pr.P5 -= r * math.Max(0, pr.Reset5.Hours()-e)
@@ -1610,7 +1671,7 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 		ok := pr.P5 <= pr.Cap5-h5 && pr.P7 <= pr.Cap7-h7 && pr.Level5 < pr.Cap5-h5 && pr.Level7 < pr.Cap7-h7
 		if p.resetsSoon(a, now) {
 			// The burn goes on past the reset: the next window must hold it too.
-			nx := p.nextWindow(a, byAcc[a.Key], delta[a.Key]+r, now)
+			nx := p.nextWindow(a, byAcc[a.Key], delta[a.Key]+coming[a.Key]+r, now)
 			if s.Expected > 0 && r > 0 {
 				e := max(s.Expected, ExpectFloor) - pr.Reset5
 				nx.P5 -= r * math.Max(0, 5-math.Max(0, e.Hours()))
@@ -1668,6 +1729,9 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 		}
 		if p.Orgs == OrgsSameFirst && (x.Org() == from) != (y.Org() == from) {
 			return x.Org() == from
+		}
+		if cx, cy := p.comfortable(head[x.Key]), p.comfortable(head[y.Key]); cx != cy {
+			return cx
 		}
 		if x.Drain != y.Drain {
 			return x.Drain
@@ -1763,6 +1827,9 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 	}
 	return "", why
 }
+
+// comfortable: a destination with head points under its caps is not just fitting.
+func (p Params) comfortable(head float64) bool { return p.DestComfort <= 0 || head >= p.DestComfort }
 
 // BestMargin is how much longer than the source a best-available destination must stay under
 // its caps with the session; BestFloor the least it must (a move re-reads the whole context).
