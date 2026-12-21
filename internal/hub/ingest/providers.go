@@ -32,7 +32,9 @@ func (t *typer) providerUsage(c *ctx) error {
 	}
 	if r := p.Reading; r != nil {
 		if !r.At.IsZero() {
-			snap.At = r.At.UnixMilli()
+			// Never after the record's own (clamped, record.md 1.6) time: a reading dated in the
+			// future would block every later reading of the seat.
+			snap.At = min(r.At.UnixMilli(), c.at)
 		}
 		b, err := json.Marshal(r)
 		if err != nil {
