@@ -721,8 +721,12 @@ profiles, no `extra.eas.projectId`, no `googleServicesFile` and no push credenti
 - The glue uses the `wy-link` module only on Android, when the module is present (`systemLink`).
 - **Build:** `make phone-apk-release` (run it by hand): `expo prebuild --platform
   android --clean` with `WY_APP_VARIANT=production`, then `./gradlew
-  assembleRelease` in `phone/android`. Output `phone/dist/watchyard-<version>.apk`, its
-  `SHA256SUMS` (the APK's line) and `manifest.json` (P16.1). A development build for a manual check is
+  assembleRelease -Pwy.abiSplits=true` in `phone/android`. The property turns on Gradle's ABI
+  splits (added by `plugins/with-wy-native.js`; other builds make one APK). Output in
+  `phone/dist/`: the universal `watchyard-<version>.apk`, `watchyard-<version>-<abi>.apk` for
+  `arm64-v8a`, `armeabi-v7a` and `x86_64`, `SHA256SUMS` (one line per APK) and `manifest.json`
+  (P16.1). Every APK goes through the certificate, manifest and no-Google checks below; a
+  missing or failing one stops the release. A development build for a manual check is
   `expo prebuild` + `./gradlew assembleDebug`.
 - **Signing:** your own release keystore, outside the repo. The make target refuses to start
   without it: `WY_ANDROID_KEYSTORE` (path), `WY_ANDROID_KEY_ALIAS` and
@@ -743,7 +747,7 @@ profiles, no `extra.eas.projectId`, no `googleServicesFile` and no push credenti
   debuggable, or `allowBackup` is not `false`. It also stops when `aapt2` is missing.
 - **Version:** `app.config.ts` sets Android's `versionCode` (the manifest's `build`) to
   `MAJOR*10000 + MINOR*100 + PATCH` of `version`, so it only rises with the version.
-- **Release:** a GitHub release tagged `phone-vX.Y.Z` with the APK, `SHA256SUMS` and
+- **Release:** a GitHub release tagged `phone-vX.Y.Z` with the APKs, `SHA256SUMS` and
   `manifest.json`, made by you.
 
 ## P14. Tests and fixtures
@@ -822,23 +826,31 @@ The app is sideloaded (no store), so it updates itself, with your confirmation e
 
 ```json
 {"v":1,"version":"0.9.0","build":14,"min_sdk":31,"apk":"watchyard-0.9.0.apk","size":48213004,
- "sha256":"<64 hex>","cert_sha256":"<64 hex, signing certificate>","notes":"…","published_at":"…"}
+ "sha256":"<64 hex>","cert_sha256":"<64 hex, signing certificate>","notes":"…","published_at":"…",
+ "abis":{"arm64-v8a":{"apk":"watchyard-0.9.0-arm64-v8a.apk","size":…,"sha256":"<64 hex>"},
+         "armeabi-v7a":{…},"x86_64":{…}}}
 ```
+
+The top-level `apk`, `size` and `sha256` are the **universal** APK (every CPU type), which is all
+that older apps and hubs read. `abis` (optional) lists smaller APKs, one per CPU type, of the
+same version, `versionCode` (`build`) and signing certificate (`cert_sha256`). Each entry has
+its own plain file name and SHA-256; readers ignore ABI names they do not know.
 
 ### P16.2 Hub mirror
 
 - Once a day (and at `wy hub serve` start), the hub asks GitHub for the project's releases
   (`GET https://api.github.com/repos/<owner>/<repo>/releases?per_page=20`, no token,
   `netguard` client), takes the newest non-draft, non-prerelease release whose tag matches
-  `^phone-v\d+\.\d+\.\d+$`, downloads `manifest.json`, `SHA256SUMS` and the APK, checks the
-  APK's SHA-256 against both, and keeps it in `<data>/app/android/` (the current and the
+  `^phone-v\d+\.\d+\.\d+$`, downloads `manifest.json`, `SHA256SUMS`, the universal APK and every
+  `abis` APK, checks each APK's SHA-256 against both, and keeps them in `<data>/app/android/` (the current and the
   previous version only). The build pins the release signing certificate
   (`appmirror.ReleaseCertSHA256`, set in `pin.go`; a fork may build it empty). With no pin the
   mirror makes no request and logs that it is off, once per run. With a pin, a release is
   published only when `manifest.json`'s `cert_sha256` and the first certificate of every
   signer in the APK's v3 (or v2) signing block all equal the pin. The mirror reads the
   certificate from the file; it does not verify the signature, which Android and the phone
-  do. The repository comes from the build (`version.Repo`); setting
+  do. Every APK is checked the same way, and one that fails (or is missing) means none of the
+  release is published. A release already mirrored without its `abis` files is fetched again. The repository comes from the build (`version.Repo`); setting
   `app.android_mirror = false` turns the mirror off.
 - The off switch and the repository also exist as `wy hub serve` flags (`--no-app-mirror`,
   `--app-repo owner/name`) and as the settings `app.android_mirror` (JSON bool) and
@@ -846,8 +858,10 @@ The app is sideloaded (no store), so it updates itself, with your confirmation e
   redirect to a CDN) and still refuse non-public addresses (`netguard`). A release that does
   not verify is never published, and what is already mirrored stays.
 - `GET /v1/app/android` (any device token with `read`) → the manifest plus `"url":
-  "/v1/app/android/apk"`, or 404 when nothing is mirrored. `GET /v1/app/android/apk` streams
-  the APK (`Content-Type: application/vnd.android.package-archive`, `ETag` = sha256).
+  "/v1/app/android/apk"` and, in each `abis` entry that is mirrored, `"url":
+  "/v1/app/android/apk?abi=<abi>"` (other entries are dropped); 404 when nothing is mirrored.
+  `GET /v1/app/android/apk` streams the universal APK, or with `?abi=` that ABI's (404 when
+  not mirrored) (`Content-Type: application/vnd.android.package-archive`, `ETag` = sha256).
 - The hub never re-signs or changes the APK; it only serves what the release holds.
 
 ### P16.3 In the app
@@ -858,6 +872,10 @@ The app is sideloaded (no store), so it updates itself, with your confirmation e
   than the installed `versionCode` and `min_sdk` fits.
   `origin` must be the paired hub's stored origin (`ERR_WY_UPDATE` otherwise), so the bearer
   token can go nowhere else; with no stored hub the check uses GitHub only.
+- **Which APK:** the first of the phone's `Build.SUPPORTED_ABIS` that has a usable `abis`
+  entry (from the hub: one with a `url`; from GitHub: one whose file the release holds), else
+  the universal APK. The chosen file's `size` and `sha256` replace the universal ones in the
+  offer; `cert_sha256` and the checks below are the same for every file.
 - The app (`src/lib/update`) calls it on start when paired and at most every 24 hours, and the
   offer is remembered until installed. A failed check does not count as a check.
 - Settings → App version has an **Updates** row (Android): the state ("Not

@@ -2150,8 +2150,14 @@ paths:
     get:
       tags: [app]
       operationId: getAndroidApk
-      summary: The mirrored APK, unchanged
+      summary: The mirrored APK, unchanged (universal, or one CPU type's)
       x-scopes: [owner, read, push]
+      parameters:
+        - name: abi
+          in: query
+          required: false
+          description: An ABI listed in `abis`; without it, the universal APK. `404` when not mirrored.
+          schema: {type: string, enum: [arm64-v8a, armeabi-v7a, x86_64]}
       responses:
         "200":
           description: The APK; `ETag` is its SHA-256.
@@ -4088,3 +4094,14 @@ components:
         notes: {type: string}
         published_at: {type: string, format: date-time}
         url: {type: string}
+        abis:
+          type: object
+          description: Per-ABI APKs next to the universal one, by Android ABI name (P16.1).
+          additionalProperties:
+            type: object
+            required: [apk, sha256, url]
+            properties:
+              apk: {type: string}
+              size: {type: integer}
+              sha256: {type: string, pattern: "^[0-9a-f]{64}$"}
+              url: {type: string}

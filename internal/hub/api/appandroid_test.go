@@ -90,3 +90,39 @@ func TestAndroidMirrorRoutes(t *testing.T) {
 		t.Fatalf("apk: %d %q %v", res.StatusCode, body, res.Header)
 	}
 }
+
+func TestAndroidMirrorRoutesPerABI(t *testing.T) {
+	dir := t.TempDir()
+	uni, arm := filepath.Join(dir, "w.apk"), filepath.Join(dir, "w-arm64-v8a.apk")
+	for p, b := range map[string]string{uni: "UNIVERSAL", arm: "ARM64"} {
+		if err := os.WriteFile(p, []byte(b), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// x86_64 is in the manifest but its file is not mirrored: it is not offered.
+	raw := `{"v":1,"version":"0.9.0","build":14,"apk":"w.apk","sha256":"` + strings.Repeat("a", 64) + `","cert_sha256":"` + strings.Repeat("b", 64) + `",` +
+		`"abis":{"arm64-v8a":{"apk":"w-arm64-v8a.apk","sha256":"` + strings.Repeat("c", 64) + `"},"x86_64":{"apk":"w-x86_64.apk","sha256":"` + strings.Repeat("d", 64) + `"}}}`
+	mf, err := appmirror.ParseManifest([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := appHub(t, fakeMirror{appmirror.Release{Manifest: mf, Raw: []byte(raw), APKPath: uni, ABIPaths: map[string]string{"arm64-v8a": arm}}, true})
+	owner := ownerToken(t, h)
+	res, body := getWith(t, h.http.URL+"/v1/app/android", owner)
+	if res.StatusCode != 200 || !strings.Contains(body, `"url":"/v1/app/android/apk?abi=arm64-v8a"`) ||
+		!strings.Contains(body, `"url":"/v1/app/android/apk"`) || strings.Contains(body, "x86_64") {
+		t.Fatalf("manifest: %d %s", res.StatusCode, body)
+	}
+	res, body = getWith(t, h.http.URL+"/v1/app/android/apk?abi=arm64-v8a", owner)
+	if res.StatusCode != 200 || body != "ARM64" || res.Header.Get("ETag") != `"`+strings.Repeat("c", 64)+`"` {
+		t.Fatalf("arm64 apk: %d %q %v", res.StatusCode, body, res.Header)
+	}
+	if res, body = getWith(t, h.http.URL+"/v1/app/android/apk", owner); body != "UNIVERSAL" {
+		t.Fatalf("universal apk: %d %q", res.StatusCode, body)
+	}
+	for _, q := range []string{"x86_64", "mips", "..%2F..%2Fw.apk"} {
+		if res, _ := getWith(t, h.http.URL+"/v1/app/android/apk?abi="+q, owner); res.StatusCode != 404 {
+			t.Fatalf("abi=%s: %d", q, res.StatusCode)
+		}
+	}
+}

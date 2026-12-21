@@ -30,9 +30,15 @@ for `wy` and the desktop app). It is signed with the maintainer's own key, not b
 refuses an update signed by a different key, so the maintainer uses the same key for every
 release.
 
+A release has the universal `watchyard-<version>.apk`, which runs on every phone, and smaller
+ones for a single CPU type, `watchyard-<version>-<abi>.apk`. Most phones are `arm64-v8a`
+(`adb shell getprop ro.product.cpu.abi` says which); `armeabi-v7a` is for old 32-bit phones and
+`x86_64` for emulators and Chromebooks. All are signed with the same key, and the app's updater
+picks the right one itself.
+
 ### Verify the APK
 
-1. Download `watchyard-<version>.apk` and `SHA256SUMS` from the
+1. Download `watchyard-<version>.apk` (or your CPU type's) and `SHA256SUMS` from the
    [`phone-v*` release](https://github.com/mraj602/watchyard/releases). Check the hash:
 
    ```sh
@@ -123,8 +129,8 @@ phone must uninstall and reinstall).
    `WY_ANDROID_KEY_PASSWORD` is needed only when the key password differs. A properties file
    named by `WY_ANDROID_SIGNING_PROPERTIES` works too (see [phone/README.md](../../phone/README.md)).
 
-3. The output is in `phone/dist/`: `watchyard-<version>.apk`, `SHA256SUMS` and
-   `manifest.json`. The signing certificate's fingerprint is printed; note it.
+3. The output is in `phone/dist/`: `watchyard-<version>.apk`, one
+   `watchyard-<version>-<abi>.apk` per CPU type, `SHA256SUMS` and `manifest.json`. The signing certificate's fingerprint is printed; note it.
 
 The published app's package name is `io.github.mraj602.watchyard`; a development build is
 `io.github.mraj602.watchyard.dev`, so both can be installed side by side. `WY_APP_ID` overrides

@@ -193,9 +193,33 @@ function alignWorkVersions(gradle) {
   return gradle.includes(WORK_MARKER) ? gradle : gradle + WORK_GRADLE;
 }
 
+// Smaller APKs, one per CPU type, next to the universal one (phone.md P13): only when the build
+// asks (`-Pwy.abiSplits=true`, release-apk.sh), so every other build still makes app-release.apk.
+// All share the versionCode and the signing config.
+const SPLITS_MARKER = 'wy-abi-splits';
+const SPLITS_GRADLE = `
+// ${SPLITS_MARKER}
+if (findProperty('wy.abiSplits') == 'true') {
+    android {
+        splits {
+            abi {
+                enable true
+                reset()
+                include 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+                universalApk true
+            }
+        }
+    }
+}
+`;
+
+function addAbiSplits(gradle) {
+  return gradle.includes(SPLITS_MARKER) ? gradle : gradle + SPLITS_GRADLE;
+}
+
 function withWyWorkAlignment(config) {
   return withAppBuildGradle(config, (c) => {
-    c.modResults.contents = alignWorkVersions(c.modResults.contents);
+    c.modResults.contents = addAbiSplits(alignWorkVersions(c.modResults.contents));
     return c;
   });
 }
@@ -250,6 +274,7 @@ module.exports.dataExtractionRulesXml = dataExtractionRulesXml;
 module.exports.fullBackupContentXml = fullBackupContentXml;
 module.exports.patchWidgetProvider = patchWidgetProvider;
 module.exports.alignWorkVersions = alignWorkVersions;
+module.exports.addAbiSplits = addAbiSplits;
 module.exports.brandSplash = brandSplash;
 module.exports.setColor = setColor;
 module.exports.BRAND_INK = BRAND_INK;

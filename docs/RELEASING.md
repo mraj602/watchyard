@@ -130,20 +130,21 @@ read -rs WY_ANDROID_KEYSTORE_PASSWORD && export WY_ANDROID_KEYSTORE_PASSWORD
 WY_RELEASE_NOTES="Short notes for the in-app updater" make phone-apk-release
 ```
 
-This writes `watchyard-X.Y.Z.apk`, `SHA256SUMS` and `manifest.json` to `phone/dist/`, and
+This writes the universal `watchyard-X.Y.Z.apk`, `watchyard-X.Y.Z-<abi>.apk` for `arm64-v8a`,
+`armeabi-v7a` and `x86_64`, `SHA256SUMS` and `manifest.json` to `phone/dist/`, and
 prints the signing certificate's fingerprint. It must match the one you recorded.
 
 Check before publishing:
 
 ```sh
-apksigner verify --print-certs phone/dist/watchyard-X.Y.Z.apk   # fingerprint matches
+for f in phone/dist/watchyard-X.Y.Z*.apk; do apksigner verify --print-certs "$f"; done   # fingerprint matches
 (cd phone/dist && sha256sum -c SHA256SUMS)
 ```
 
 Publish:
 
 ```sh
-gh release create phone-vX.Y.Z phone/dist/watchyard-X.Y.Z.apk phone/dist/SHA256SUMS \
+gh release create phone-vX.Y.Z phone/dist/watchyard-X.Y.Z*.apk phone/dist/SHA256SUMS \
   phone/dist/manifest.json --title "Android X.Y.Z" --notes-file <notes with the fingerprint>
 ```
 

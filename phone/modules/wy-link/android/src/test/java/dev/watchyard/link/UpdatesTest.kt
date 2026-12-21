@@ -232,6 +232,56 @@ class UpdateCheckTest {
   }
 }
 
+/** Which APK of a release this phone takes (P16.1, P16.3). */
+class AbiChoiceTest {
+  private val arm = "c".repeat(64)
+  private fun abis(url: Boolean) =
+    ""","abis":{"arm64-v8a":{"apk":"watchyard-0.9.0-arm64-v8a.apk","size":4,"sha256":"$arm"${if (url) ""","url":"/v1/app/android/apk?abi=arm64-v8a"""" else ""}},"x86_64":{"apk":"../x.apk","sha256":"$arm"}}"""
+
+  private val phone = listOf("arm64-v8a", "armeabi-v7a")
+
+  @Test fun theFirstSupportedAbiWithAnEntryWinsElseTheUniversalApk() {
+    val m = Updates.parseManifest(manifestJson(extra = abis(url = false)))!!
+    assertEquals(setOf("arm64-v8a"), m.abis.keys) // the malformed entry is dropped
+    val (chosen, abi) = Updates.forAbis(m, phone) { true }
+    assertEquals("watchyard-0.9.0-arm64-v8a.apk", chosen.apk)
+    assertEquals(arm, chosen.sha256)
+    assertEquals(4L, chosen.size)
+    assertEquals(m.certSha256, chosen.certSha256)
+    assertNotNull(abi)
+    for (other in listOf(listOf("x86_64"), emptyList())) assertEquals(m to null, Updates.forAbis(m, other) { true })
+    assertEquals(m to null, Updates.forAbis(m, phone) { false })
+  }
+
+  @Test fun theHubsPerAbiUrlIsUsedAndAnOlderHubMeansUniversal() {
+    val url = ""","url":"/v1/app/android/apk""""
+    val (m, u) = Updates.hubOffer("https://hub.ts.net", manifestJson(extra = abis(url = true) + url), phone)!!
+    assertEquals("https://hub.ts.net/v1/app/android/apk?abi=arm64-v8a", u)
+    assertEquals(arm, m.sha256)
+    // an older hub passes `abis` through but has no url for them
+    val (old, oldUrl) = Updates.hubOffer("https://hub.ts.net", manifestJson(extra = abis(url = false) + url), phone)!!
+    assertEquals("https://hub.ts.net/v1/app/android/apk", oldUrl)
+    assertEquals(H_A, old.sha256)
+  }
+
+  @Test fun gitHubUsesTheAbiFileOnlyWhenTheReleaseHoldsIt() {
+    fun check(vararg assets: String): UpdateOffer {
+      val list = (listOf("manifest.json", "watchyard-0.9.0.apk") + assets)
+        .joinToString(",") { """{"name":"$it","browser_download_url":"https://gh/$it"}""" }
+      val net = object : Fetcher {
+        override fun get(url: String, token: String?) =
+          Fetched(200, if (url.endsWith("manifest.json")) manifestJson(extra = abis(url = false)) else """[{"tag_name":"phone-v0.9.0","assets":[$list]}]""")
+        override fun download(url: String, token: String?, dest: java.io.File, maxBytes: Long): String? = null
+      }
+      return UpdateClient(net).check(null, null, 800, 34, phone)!!
+    }
+    assertEquals("https://gh/watchyard-0.9.0-arm64-v8a.apk", check("watchyard-0.9.0-arm64-v8a.apk").url)
+    assertEquals(arm, check("watchyard-0.9.0-arm64-v8a.apk").manifest.sha256)
+    assertEquals("https://gh/watchyard-0.9.0.apk", check().url)
+    assertEquals(H_A, check().manifest.sha256)
+  }
+}
+
 /** installUpdate's order: download, checksum, certificate, then the session (P16.3). */
 class InstallTest {
   private val apk = "the real apk".toByteArray()

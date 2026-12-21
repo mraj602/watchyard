@@ -44,7 +44,20 @@ type Manifest struct {
 	CertSHA256  string `json:"cert_sha256"`
 	Notes       string `json:"notes"`
 	PublishedAt string `json:"published_at"`
+	// ABIs are the smaller per-CPU APKs next to the universal one (APK), by Android ABI name.
+	// Releases without them have none; all are signed by CertSHA256.
+	ABIs map[string]File `json:"abis,omitempty"`
 }
+
+// File is one per-ABI APK of a release.
+type File struct {
+	APK    string `json:"apk"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+// abiNames are the CPU types a release may carry an APK for. Other names in a manifest are ignored.
+var abiNames = []string{"arm64-v8a", "armeabi-v7a", "x86_64"}
 
 // ParseManifest checks the shape a mirror (and the phone) relies on.
 func ParseManifest(b []byte) (Manifest, error) {
@@ -62,6 +75,20 @@ func ParseManifest(b []byte) (Manifest, error) {
 	case !hexRE.MatchString(m.SHA256) || !hexRE.MatchString(m.CertSHA256):
 		return m, errors.New("manifest: sha256 and cert_sha256 must be 64 lower-case hex digits")
 	}
+	abis := map[string]File{}
+	names := map[string]bool{m.APK: true, ManifestName: true, SumsName: true}
+	for _, abi := range abiNames {
+		f, ok := m.ABIs[abi]
+		if !ok {
+			continue
+		}
+		if !fileRE.MatchString(f.APK) || names[f.APK] || !hexRE.MatchString(f.SHA256) {
+			return m, fmt.Errorf("manifest: abis.%s needs its own plain file name and a 64 hex digit sha256", abi)
+		}
+		names[f.APK] = true
+		abis[abi] = f
+	}
+	m.ABIs = abis
 	return m, nil
 }
 
@@ -117,11 +144,13 @@ func New(c Config) *Mirror {
 	return &Mirror{c}
 }
 
-// Release is a mirrored release: its manifest (raw, as released) and the APK path.
+// Release is a mirrored release: its manifest (raw, as released), the universal APK's path and
+// the paths of the per-ABI APKs that are mirrored.
 type Release struct {
 	Manifest Manifest
 	Raw      []byte
 	APKPath  string
+	ABIPaths map[string]string
 }
 
 // Current returns the mirrored release with the highest build, or ok=false. A directory
@@ -144,14 +173,25 @@ func (m *Mirror) Current() (Release, bool) {
 			continue
 		}
 		apk := filepath.Join(d, mf.APK)
-		if st, err := os.Stat(apk); err != nil || !st.Mode().IsRegular() {
+		if !regular(apk) {
 			continue
 		}
+		abis := map[string]string{}
+		for abi, f := range mf.ABIs {
+			if p := filepath.Join(d, f.APK); regular(p) {
+				abis[abi] = p
+			}
+		}
 		if !found || mf.Build > best.Manifest.Build {
-			best, found = Release{Manifest: mf, Raw: raw, APKPath: apk}, true
+			best, found = Release{Manifest: mf, Raw: raw, APKPath: apk, ABIPaths: abis}, true
 		}
 	}
 	return best, found
+}
+
+func regular(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && st.Mode().IsRegular()
 }
 
 type ghRelease struct {
@@ -251,23 +291,31 @@ func (m *Mirror) Sync(ctx context.Context) error {
 	if mf.CertSHA256 != pin {
 		return fmt.Errorf("appmirror: %s: signed by certificate %s, not the pinned release certificate; not mirrored", rel.Tag, mf.CertSHA256)
 	}
-	if cur, ok := m.Current(); ok && cur.Manifest.Build >= mf.Build && cur.Manifest.SHA256 == mf.SHA256 {
+	// A release mirrored by a hub that did not know per-ABI APKs is fetched again for them.
+	if cur, ok := m.Current(); ok && cur.Manifest.Build >= mf.Build && cur.Manifest.SHA256 == mf.SHA256 && len(cur.ABIPaths) == len(mf.ABIs) {
 		return nil // already mirrored
 	}
 	sums, err := m.get(ctx, su, 1<<20)
 	if err != nil {
 		return err
 	}
-	want, ok := ParseSums(sums)[mf.APK]
-	if !ok || want != mf.SHA256 {
-		return fmt.Errorf("appmirror: %s: SHA256SUMS and the manifest disagree about %s", rel.Tag, mf.APK)
+	files := []File{{APK: mf.APK, Size: mf.Size, SHA256: mf.SHA256}}
+	for _, abi := range abiNames {
+		if f, ok := mf.ABIs[abi]; ok {
+			files = append(files, f)
+		}
 	}
-	au := asset(mf.APK)
-	if au == "" {
-		return fmt.Errorf("appmirror: %s has no %s", rel.Tag, mf.APK)
+	listed := ParseSums(sums)
+	for _, f := range files {
+		if want, ok := listed[f.APK]; !ok || want != f.SHA256 {
+			return fmt.Errorf("appmirror: %s: SHA256SUMS and the manifest disagree about %s", rel.Tag, f.APK)
+		}
+		if asset(f.APK) == "" {
+			return fmt.Errorf("appmirror: %s has no %s", rel.Tag, f.APK)
+		}
 	}
-	// Download into a scratch folder, verify, then rename into place: a reader never sees
-	// a half-written release.
+	// Download into a scratch folder, verify every file, then rename into place: a reader never
+	// sees a half-written release, and one bad file publishes none of them.
 	if err := os.MkdirAll(m.c.Dir, 0o700); err != nil {
 		return err
 	}
@@ -276,20 +324,9 @@ func (m *Mirror) Sync(ctx context.Context) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	got, err := m.download(ctx, au, filepath.Join(tmp, mf.APK))
-	if err != nil {
-		return err
-	}
-	if got != mf.SHA256 {
-		return fmt.Errorf("appmirror: %s: %s hashes to %s, expected %s; not published", rel.Tag, mf.APK, got, mf.SHA256)
-	}
-	certs, err := APKSignerCerts(filepath.Join(tmp, mf.APK))
-	if err != nil {
-		return fmt.Errorf("appmirror: %s: %w; not published", rel.Tag, err)
-	}
-	for _, c := range certs {
-		if c != pin {
-			return fmt.Errorf("appmirror: %s: the APK is signed by certificate %s, not the pinned release certificate; not published", rel.Tag, c)
+	for _, f := range files {
+		if err := m.fetchAPK(ctx, asset(f.APK), filepath.Join(tmp, f.APK), f.SHA256, pin); err != nil {
+			return fmt.Errorf("appmirror: %s: %w; not published", rel.Tag, err)
 		}
 	}
 	for name, b := range map[string][]byte{ManifestName: raw, SumsName: sums} {
@@ -306,6 +343,28 @@ func (m *Mirror) Sync(ctx context.Context) error {
 	}
 	m.c.Log("app mirror: %s published (build %d)", rel.Tag, mf.Build)
 	m.prune()
+	return nil
+}
+
+// fetchAPK downloads one APK and checks its digest and every signer against the pin.
+func (m *Mirror) fetchAPK(ctx context.Context, url, path, sha, pin string) error {
+	got, err := m.download(ctx, url, path)
+	if err != nil {
+		return err
+	}
+	name := filepath.Base(path)
+	if got != sha {
+		return fmt.Errorf("%s hashes to %s, expected %s", name, got, sha)
+	}
+	certs, err := APKSignerCerts(path)
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	for _, c := range certs {
+		if c != pin {
+			return fmt.Errorf("%s is signed by certificate %s, not the pinned release certificate", name, c)
+		}
+	}
 	return nil
 }
 
