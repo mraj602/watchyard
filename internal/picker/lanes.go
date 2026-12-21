@@ -690,6 +690,16 @@ func (p LaneParams) fullAtLastReading(acc LaneAccount, c cleanSample, now time.T
 	return ""
 }
 
+// ordinary5 is acc's 5-hour cap without what a drain adds near a reset: the hard limit (no
+// higher than the switch's cap, less the pin reserve), and an aggressive account's own cap_5h.
+func (p LaneParams) ordinary5(acc LaneAccount) float64 {
+	_, h5 := p.hard(acc)
+	if _, lim5 := p.limits(acc); !acc.Protected && lim5 < h5 {
+		return lim5
+	}
+	return h5
+}
+
 // limits of an account: weekly limit (aggressive) or target (protected), and the 5-hour
 // limit (aggressive) or floor (protected).
 func (p LaneParams) limits(acc LaneAccount) (lim7, lim5 float64) {
@@ -1060,6 +1070,22 @@ func RankLanes(in LaneInput) (LaneResult, error) {
 						soft = hardOK && (!prot || v.h < p.Backstop5h)
 					case prot && level == 2 && len(v.unknown) == 0 && !v.stale:
 						soft = hardOK && v.h < p.Backstop5h
+					}
+				}
+				// A lane that outlives the 5-hour window must fit under the ordinary cap until the
+				// reset: what a draining account's caps gain near a reset is for lanes that end
+				// before it.
+				if (!skip || soft) && len(v.unknown) == 0 && !acc.Ignores5h() && v.fiveRst.After(now) {
+					sl := p.switchLane(lr, lclass, ldur, in.Stats)
+					if t5 := v.fiveRst.Sub(now); sl.dur > t5 {
+						limit := p.ordinary5(acc)
+						if f := v.hM + sl.rate*t5.Hours(); f > limit {
+							skip, level, capped, soft = true, 3, false, false
+							why = fmt.Sprintf("5h %s%%: a lane of %s min outlives the reset in %s min and would be at %s%% by then, over its cap %s%%",
+								f0(v.hM), f0(sl.dur.Minutes()), f0(math.Ceil(t5.Minutes())), f0(f), f0(limit))
+							t := v.fiveRst
+							fwdFree = &t
+						}
 					}
 				}
 				// The switch's projection (setup.md 8.5): with this lane's burn added, the account

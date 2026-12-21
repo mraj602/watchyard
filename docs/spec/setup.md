@@ -1232,6 +1232,12 @@ projection*) with everything already leased counted: a soft limit never lets in 
 switch would move off, so a draining account takes no more lanes once its projection reaches
 the aim.
 
+*A lane that outlives the reset* (live 2026-12: lanes placed at ~98% of the 5 hours minutes
+before the reset). A draining account's 5-hour ceiling rises near its reset and the scaled pin
+reserve shrinks; a lane expected to run past that reset (medium without `--expect`) must also
+fit, at the new-lane burn until the reset, under the ordinary cap (98 or the switch's, less the
+reserve; an aggressive account's own `cap_5h` when lower). No soft limit or `--urgent` passes it.
+
 Such a pick is **over** (`"over": true`, "over (no account free under its soft limits)" in the
 pick line); it never counts against drain capacity or the spill limit. `--urgent` still comes
 first for a burst-capped aggressive account. Exit 4 only when every account is at a hard limit or
