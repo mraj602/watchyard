@@ -118,6 +118,9 @@ All notable changes to Watchyard are recorded here. The format follows
 - Desktop app: Electron 45.4.1, electron-builder 26.18.0, playwright-core 1.65.1, cross-spawn
   7.1.2; the build tool's `tar` is held at 8.0.5, which fixes its published advisories.
 - CI: pinned actions and pyyaml 6.0.4 updated.
+- Android app: Expo SDK 57 patch updates (expo 57.0.34, expo-router 57.0.32 and the matching
+  modules), and newer node-forge, ws, terser and cross-spawn. React stays at 19.2.3 to match
+  React Native 0.86.
 
 ### Fixed
 
