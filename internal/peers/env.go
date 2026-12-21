@@ -39,6 +39,12 @@ type Env struct {
 	// PastSlots lists the slot folders a session ran in before Watchyard moved it to another
 	// account (setup.md 8.6), newest first; nil: none known.
 	PastSlots func(sessionID string) []string
+	// PastIDs lists the session ids a session had before Claude Code resumed it under a new
+	// one during a move (the move log's resumed_as), newest first. Nil: none known.
+	PastIDs func(sessionID string) []string
+	// HubUnasked is why the other machines' sessions cannot be asked for although this
+	// machine has a hub (Remote nil: the wy agent is not running). Nil otherwise.
+	HubUnasked error
 	// MarkerTags are tags this machine reads as settings (the account.smart_switch_scope tag):
 	// adding one sends no notice to other holders (peers.md 3.4). no-move always is one.
 	MarkerTags []string

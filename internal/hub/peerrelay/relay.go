@@ -81,6 +81,11 @@ func (r *Relay) Up(ctx context.Context, device string, u link.Up) (string, any, 
 		if err != nil {
 			return "", nil, err
 		}
+		if q.Find != "" {
+			if rep.Ended, err = r.ended(ctx, q.Find); err != nil {
+				return "", nil, err
+			}
+		}
 		return link.TypePeers, rep, nil
 	case link.TypePeerTag:
 		var q peers.PeerTagUp
@@ -146,6 +151,40 @@ func (r *Relay) Directory(ctx context.Context) ([]peers.WireSession, error) {
 	if err != nil {
 		return nil, err
 	}
+	return r.wireSessions(ctx, ss)
+}
+
+// maxEnded is the most ended sessions one Find is answered with.
+const maxEnded = 5
+
+// ended are the sessions of the directory window that are ended or gone and that find names
+// (peers.md 3.3): by session id or a prefix of at least 8 characters, handle or alias.
+func (r *Relay) ended(ctx context.Context, find string) ([]peers.WireSession, error) {
+	ss, err := r.Store.EndedPeerSessions(ctx, r.Now().Add(-DirectoryWindow).UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	var out []peers.WireSession
+	for _, s := range ss {
+		// One at a time: ended sessions that shared a name must not take -2 suffixes.
+		ws, err := r.wireSessions(ctx, []store.PeerSession{s})
+		if err != nil {
+			return nil, err
+		}
+		w := ws[0]
+		named := strings.EqualFold(w.Handle, find) || slices.ContainsFunc(w.Aliases, func(a string) bool { return strings.EqualFold(a, find) })
+		if named || w.Session == find || (len(find) >= 8 && strings.HasPrefix(w.Session, find)) {
+			w.Device, w.Tags = nil, nil
+			if out = append(out, w); len(out) == maxEnded {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+// wireSessions names the sessions of ss as the directory shows them.
+func (r *Relay) wireSessions(ctx context.Context, ss []store.PeerSession) ([]peers.WireSession, error) {
 	agents, err := r.Store.AgentDevices(ctx)
 	if err != nil {
 		return nil, err

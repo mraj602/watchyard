@@ -2,6 +2,7 @@ package peers
 
 import (
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,6 +23,9 @@ type Session struct {
 	// newest first; they are in Aliases too. A send to one of them tells the sender the new
 	// handle (SendResult.Via).
 	MovedFrom []string
+	// PastIDs are the session ids this session had before it was resumed under a new one
+	// (Env.PastIDs): a send to one of them reaches it.
+	PastIDs []string
 	// PastAccounts are the accounts the session left (local: its past slots; the hub's stale
 	// account for it): a message addressed to it under one of them is still its (Receive).
 	PastAccounts []string
@@ -226,6 +230,9 @@ func (e Env) nameLocal(out []Session, slots map[string]slotName) {
 		}
 	}
 	for i := range out {
+		if e.PastIDs != nil {
+			out[i].PastIDs = e.PastIDs(out[i].Entry.SessionID)
+		}
 		for _, dir := range e.pastSlots(out[i].Entry.SessionID, out[i].Entry.Slot.Dir, slots) {
 			sn, ok := slots[dir]
 			if !ok || dir == out[i].Entry.Slot.Dir {
@@ -359,6 +366,8 @@ func (e Env) directoryWith(fresh bool) (local, all []Session, remoteErr error) {
 		} else {
 			rs, remoteErr = e.Remote.Sessions()
 		}
+	} else {
+		remoteErr = e.HubUnasked
 	}
 	local = e.Directory()
 	all = append([]Session(nil), local...)
@@ -482,6 +491,7 @@ func Resolve(dir []Session, to string) (Session, []string, *Refusal) {
 			return pick(func(s Session) bool { return anyAlias(s, func(a string) bool { return a == lower }) })
 		},
 		func() []Session { return pick(func(s Session) bool { return s.Entry.SessionID == to }) },
+		func() []Session { return pick(func(s Session) bool { return slices.Contains(s.PastIDs, to) }) },
 		func() []Session {
 			if strings.HasPrefix(to, "@") && len(to) > 1 {
 				n := strings.ToLower(to[1:])
@@ -500,6 +510,14 @@ func Resolve(dir []Session, to string) (Session, []string, *Refusal) {
 				return nil
 			}
 			return pick(func(s Session) bool { return strings.HasPrefix(s.Entry.SessionID, to) })
+		},
+		func() []Session {
+			if len(to) < 8 {
+				return nil
+			}
+			return pick(func(s Session) bool {
+				return slices.ContainsFunc(s.PastIDs, func(id string) bool { return strings.HasPrefix(id, to) })
+			})
 		},
 	}
 	for _, step := range steps {

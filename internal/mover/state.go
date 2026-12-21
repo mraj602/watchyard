@@ -330,6 +330,21 @@ func (s State) PastSlots(sessionID string, since time.Time) []string {
 	return out
 }
 
+// PastIDs are the session ids sessionID had before Claude Code resumed it under a new one
+// in a move since since (resumed_as), newest first.
+func (s State) PastIDs(sessionID string, since time.Time) []string {
+	var out []string
+	es := s.Log(since)
+	cur := sessionID
+	for i := len(es) - 1; i >= 0; i-- {
+		if es[i].ResumedAs == cur && es[i].SessionID != cur && es[i].SessionID != sessionID {
+			cur = es[i].SessionID
+			out = append(out, cur)
+		}
+	}
+	return out
+}
+
 // Records are the log's moves as Plan's Recent.
 func Records(es []LogEntry) []Record {
 	out := make([]Record, 0, len(es))

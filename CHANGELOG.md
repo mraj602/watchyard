@@ -98,6 +98,11 @@ All notable changes to Watchyard are recorded here. The format follows
   installed unit is stopped (#20).
 - `wy agent enable` restarts an agent that is already running, so a link that stopped after three
   4401 closes connects with the newly registered keys (#25).
+- `wy peers send` to a session that is no longer under that address says what happened: a
+  session id from before a move resumed it under a new one reaches it (on its own machine), an
+  ended session is `target_gone` ("has ended"), and when the hub cannot be asked (also: the
+  agent is not running) it says so instead of "no session matches". The hub answers the new
+  optional `peers_list` field `find`; an older hub ignores it.
 - **Smart Account Switch: no move onto an account just before its 5-hour reset that its next
   window cannot hold** (setup.md 8.6, Destination near its reset). A destination resetting
   within 30 minutes was judged only to its reset, so any burn fit (live: claude-7, resetting at

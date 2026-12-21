@@ -354,6 +354,23 @@ ignores case. The first step that matches decides, so a canonical handle always 
 another session's alias. Several matches in a step (an alias two sessions share, a prefix)
 → ambiguous, exit 2, the line naming the candidates by their canonical handles.
 
+A session id also reaches a session that had it before: when Claude Code resumed a session
+under a new id during a move (the move log's `resumed_as`, setup.md 8.6), its own machine
+takes the old id, or a prefix of it, as naming the new one (after the current ids of the same
+step). The hub does not know these ids, so this holds on the session's own machine only.
+
+When nothing matches, the refusal says what is known, in this order:
+
+- the hub cannot be asked (no answer; or the machine has `hub.url` and no running agent):
+  `hub_unreachable`, saying that the other machines' sessions cannot be asked for, never that
+  no session matches; `target_gone` instead when this machine's folders show the id ran here,
+  saying it is not running here and the hub cannot be asked whether it goes on elsewhere;
+- the hub knows ended or gone sessions of the last 7 days that the address names
+  (`peers_list` with `find`, link.md 6.2): `target_gone`, "<handle> on <machine> has ended";
+- the address is the id (or a prefix) of a session one of this machine's config folders keeps
+  `session-env` or `file-history` of: `target_gone`, not running on this machine now;
+- otherwise `unknown_target`.
+
 ### 3.4 Tags
 
 A session can give itself short **tags**, so other sessions (and local tools such as a
