@@ -115,6 +115,8 @@ All notable changes to Watchyard are recorded here. The format follows
 
 - Go modules updated: coder/websocket 1.8.16, golang.org/x/sys 0.51.0, golang.org/x/term
   0.48.0, modernc.org/sqlite 1.64.0.
+- Desktop app: Electron 45.4.1, electron-builder 26.18.0, playwright-core 1.65.1, cross-spawn
+  7.1.2; the build tool's `tar` is held at 8.0.5, which fixes its published advisories.
 
 ### Fixed
 
