@@ -1,7 +1,8 @@
 // The sentences and the matrix arithmetic of Settings → Peers (docs/spec/peers.md 5, 10, 11).
 // Pure, so node can test it (peers-fmt.test.cjs): no imports.
 
-// The accounts that make the rows and columns: the board's visible seats, then any account the
+// The accounts that make the rows and columns: the board's visible Claude seats (a Grok or
+// Antigravity seat's account is not one the matrix knows, peers.md 3.1), then any account the
 // matrix names that no seat does (a pair or a label from another time). `nameOf` gives a seat's
 // short name (the board's seatName); by default its label or email.
 export function peerAccounts(seats, matrix, nameOf = (s) => s.label || s.email) {
@@ -12,7 +13,7 @@ export function peerAccounts(seats, matrix, nameOf = (s) => s.label || s.email) 
     seen.add(account);
     out.push({ account, label: label || (matrix && matrix.accounts && matrix.accounts[account]) || account.slice(0, 8) });
   };
-  for (const s of seats || []) if (!s.hidden) add(s.account, nameOf(s));
+  for (const s of seats || []) if (!s.hidden && (s.provider || 'claude') === 'claude') add(s.account, nameOf(s));
   for (const p of (matrix && matrix.allow) || []) { add(p[0]); add(p[1]); }
   return out;
 }

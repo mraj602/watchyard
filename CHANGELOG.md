@@ -79,6 +79,8 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
+- **Peers: no rows for Grok and Antigravity accounts.** Settings → Peers listed them in the
+  account matrix although they cannot be peers.
 - **Smart Account Switch: no move onto an account just before its 5-hour reset that its next
   window cannot hold** (setup.md 8.6, Destination near its reset). A destination resetting
   within 30 minutes was judged only to its reset, so any burn fit (live: claude-7, resetting at

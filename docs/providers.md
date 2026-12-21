@@ -109,8 +109,8 @@ tab per provider that has a seat (`#/accounts/grok`, `#/accounts/agy`; Claude st
 `#/accounts`). A provider account shows "<Provider> signed in" or "signed out", its models,
 the reading note and an Open link to its `open_url` (https only; otherwise the provider's
 default origin). Window bars use the provider's own labels (for example "Gemini 5h" or
-"Local spend 5h"); an estimated window with no plan limit shows its spend and tokens with an
-empty hatched bar and "(est.)". A session card links "Open in <Provider>" when a session link
+"Local spend 5h"). An estimated window is never shown as a limit: an account with no real
+limit window reads "limit information not available; try running it to see". A session card links "Open in <Provider>" when a session link
 exists (none for Grok). The board TUI and `wy board` open claude.ai and antigravity.google.com
 links only.
 
