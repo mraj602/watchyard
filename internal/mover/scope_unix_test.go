@@ -36,7 +36,7 @@ func TestStartInOwnScope(t *testing.T) {
 			t.Fatalf("%s: output %q", c.name, b)
 		}
 		b, _ := os.ReadFile(calls)
-		if got := strings.Contains(string(b), "--user --scope --collect --quiet --expand-environment=no -- echo"); got != c.scoped {
+		if got := strings.Contains(string(b), "--user --scope --collect --quiet --description=Watchyard: a moved session --expand-environment=no -- echo"); got != c.scoped {
 			t.Fatalf("%s: calls %q", c.name, b)
 		}
 	}

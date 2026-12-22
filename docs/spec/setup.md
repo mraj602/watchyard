@@ -2530,7 +2530,8 @@ it (a drop-in `watchyard-flush.service.d/*.conf` with `KillMode=process` counts)
 
 **Own scope.** A session the move starts (`-p`, `--bg`, and what `claude --bg` starts) runs,
 on Linux with a systemd user manager, in its own scope (`systemd-run --user --scope
---collect`), not in the cgroup of the timer's service; without `systemd-run` it starts as a
+--collect`, with a fixed description: systemd logs the command line as the default one), not in
+the cgroup of the timer's service; without `systemd-run` it starts as a
 detached process, as before. The timer's service sets no `Nice=`: a child cannot raise its
 priority again (a unit an older wy wrote is rewritten by `wy update`).
 
