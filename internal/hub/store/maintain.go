@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -96,7 +97,7 @@ func (s *Store) Prune(ctx context.Context, before time.Time, dryRun bool) (Prune
 			table string
 			cut   int64
 			dst   *int64
-		}{{"limit_sample", ms, &res.LimitSamples}, {"web_usage", ms, &res.WebUsage}, {"token_row", tokenMS, &res.TokenRows},
+		}{{"limit_sample", ms, &res.LimitSamples}, {"web_usage", ms, &res.WebUsage},
 			{"limit_hit", ms, &res.LimitHits}, {"account_lease", ms, &res.AccountLeases}} {
 			q := `DELETE FROM ` + t.table + ` WHERE rowid IN (SELECT rowid FROM ` + t.table + ` WHERE ts < ? LIMIT ?)`
 			for {
@@ -120,7 +121,7 @@ func (s *Store) Prune(ctx context.Context, before time.Time, dryRun bool) (Prune
 				}
 			}
 		}
-		return nil
+		return s.pruneTokenRows(ctx, tokenMS, &res)
 	}()
 	if err != nil {
 		return res, fmt.Errorf("store: prune: %w", err)
@@ -132,6 +133,41 @@ func (s *Store) Prune(ctx context.Context, before time.Time, dryRun bool) (Prune
 		s.mu.Unlock()
 	}
 	return res, nil
+}
+
+// pruneTokenRows deletes the token rows before cut, about pruneRows a transaction but always
+// whole 15-minute buckets: rowWasPruned takes a bucket that still has rows as not pruned, so
+// a bucket half deleted (a prune stopped or paused there) would count a resent row twice.
+func (s *Store) pruneTokenRows(ctx context.Context, cut int64, res *PruneResult) error {
+	for {
+		start := time.Now()
+		var n int64
+		end := cut
+		if err := s.Write(ctx, func(tx *Tx) error {
+			var ts int64
+			err := tx.queryRow(`SELECT ts FROM token_row WHERE ts < ? ORDER BY ts LIMIT 1 OFFSET ?`, cut, pruneRows-1).Scan(&ts)
+			switch {
+			case err == nil:
+				end = min(cut, ts/BucketMS*BucketMS+BucketMS)
+			case !errors.Is(err, sql.ErrNoRows):
+				return err
+			}
+			r, err := tx.exec(`DELETE FROM token_row WHERE ts < ?`, end)
+			if err == nil {
+				n, err = r.RowsAffected()
+			}
+			return err
+		}); err != nil {
+			return err
+		}
+		res.TokenRows += n
+		if end == cut {
+			return nil
+		}
+		if err := pause(ctx, time.Since(start)); err != nil {
+			return err
+		}
+	}
 }
 
 // pause leaves the writer to others for as long as the last step took, at least prunePause.
