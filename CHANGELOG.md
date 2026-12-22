@@ -111,6 +111,17 @@ All notable changes to Watchyard are recorded here. The format follows
   owner-drain end check and the switch's caps all follow them, so an owner drain can fill the
   week to 100 now instead of only in the last 6 hours. The defaults keep today's behaviour.
 
+### Changed
+
+- Go modules updated: coder/websocket 1.8.16, golang.org/x/sys 0.51.0, golang.org/x/term
+  0.48.0, modernc.org/sqlite 1.64.0.
+- Desktop app: Electron 45.4.1, electron-builder 26.18.0, playwright-core 1.65.1, cross-spawn
+  7.1.2; the build tool's `tar` is held at 8.0.5, which fixes its published advisories.
+- CI: pinned actions and pyyaml 6.0.4 updated.
+- Android app: Expo SDK 57 patch updates (expo 57.0.34, expo-router 57.0.32 and the matching
+  modules), and newer node-forge, ws, terser and cross-spawn. React stays at 19.2.3 to match
+  React Native 0.86.
+
 ### Fixed
 
 - `wy tick` removes temporary files older than a day that a killed write left in the state folder.
@@ -147,6 +158,8 @@ All notable changes to Watchyard are recorded here. The format follows
   ended session is `target_gone` ("has ended"), and when the hub cannot be asked (also: the
   agent is not running) it says so instead of "no session matches". The hub answers the new
   optional `peers_list` field `find`; an older hub ignores it.
+- CI: the Windows setup end-to-end job no longer needs `unzip`, which the runner's Git Bash
+  does not have.
 - **Smart Account Switch: no move onto an account just before its 5-hour reset that its next
   window cannot hold** (setup.md 8.6, Destination near its reset). A destination resetting
   within 30 minutes was judged only to its reset, so any burn fit (live: claude-7, resetting at
