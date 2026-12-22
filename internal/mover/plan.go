@@ -407,7 +407,8 @@ const GrantWait = 10 * time.Minute
 // unseen is, per account, the sessions on their way that neither the meter nor the session list
 // shows: sessions moved there within RestartWait that are not listed yet (still restarting), at
 // the burn they moved with, and lanes granted within GrantWait whose session has not started,
-// at LaneRate.
+// at LaneRate. A grant without a session id is taken as started when a session no grant names
+// started on its account since.
 func (p Params) unseen(in Input) map[string][]Session {
 	listed := map[string]bool{}
 	for _, s := range in.Sessions {
@@ -432,9 +433,22 @@ func (p Params) unseen(in Input) map[string][]Session {
 			out[r.To] = append(out[r.To], Session{ID: id, Account: r.To, Rate: math.Max(0, r.Rate)})
 		}
 	}
+	taken := map[string]bool{} // sessions that answer for a grant
+	for _, g := range in.Granted {
+		taken[g.Session] = true
+	}
+	started := func(g Grant) bool {
+		for _, s := range in.Sessions {
+			if s.Account == g.Account && !taken[s.ID] && !s.Started.IsZero() && !s.Started.Before(g.At) {
+				taken[s.ID] = true
+				return true
+			}
+		}
+		return false
+	}
 	for _, g := range in.Granted {
 		if !listed[g.Session] && in.Now.Sub(g.At) < GrantWait {
-			if _, moved := last[g.Session]; !moved || g.Session == "" {
+			if _, moved := last[g.Session]; g.Session == "" && !started(g) || g.Session != "" && !moved {
 				out[g.Account] = append(out[g.Account], Session{ID: g.Session, Account: g.Account, Rate: math.Max(0, in.LaneRate), Expected: g.Expected})
 			}
 		}
