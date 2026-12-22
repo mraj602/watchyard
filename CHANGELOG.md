@@ -8,6 +8,16 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
+- A hub prune stopped half way could count resent usage twice.
+- A refold after a prune no longer drops a session's older history.
+- Command lines of moved sessions are no longer written to the system journal.
+- Two accounts with an unknown organisation are no longer treated as the same organisation.
+- A failed move no longer sends the command line or launch output to the hub.
+- A move that is given up no longer leaves the session running on both accounts.
+- `wy run`: going back after a failed move keeps the work done and does not restart a closed
+  terminal.
+- A slow link between hub and machine is no longer dropped after one missed reply.
+- A git worktree of a trusted repository counts as trusted when choosing where to move.
 - **A drain no longer runs its week past the aim** (setup.md 8.5 and 8.6). The switch counts the
   lanes committed to a draining account up to its weekly reset, not only 5 hours ahead, before it
   pulls or moves a session there; an over pick stops at the drain's aim, not at the hard limit.
