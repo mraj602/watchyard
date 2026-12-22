@@ -99,7 +99,7 @@ describe('Now', () => {
   });
 
   it('Open in Claude and Copy resume command', async () => {
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     await show(<NowScreen />);
     await fireEvent.press(screen.getByTestId(`open-${ID3}`));
     expect(open).toHaveBeenCalledWith('https://claude.ai/code/session_demo');
@@ -232,7 +232,7 @@ describe('Sessions', () => {
 
 describe('Session', () => {
   it('shows the question, the history and the links; Seen works from here', async () => {
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     const p = await show(<SessionScreen id={ID3} alert="al_pending" />);
     expect(await screen.findByText('Waiting on you')).toBeTruthy();
     expect(screen.getAllByText(/Should I also update the migration/).length).toBeGreaterThan(0);
@@ -248,7 +248,7 @@ describe('Session', () => {
   });
 
   it('never opens a link that is not https', async () => {
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     const detail = { ...fx.session, remote_url: 'javascript:alert(1)' };
     await show(<SessionScreen id={ID3} />, { client: fakeClient({ session: jest.fn(async () => detail) }) });
     await screen.findByText('State history');

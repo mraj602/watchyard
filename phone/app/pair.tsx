@@ -175,7 +175,7 @@ export default function PairScreen() {
 
   return (
     <SafeAreaView style={styles.root}>
-      <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
+      <StatusBar barStyle="light-content" />
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <Logo size={32} colour={C.text} />
         <Text accessibilityRole="header" style={styles.h1}>

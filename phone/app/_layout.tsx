@@ -73,7 +73,7 @@ export default function RootLayout() {
   return (
     <HubProvider deps={deps} navigate={navigate} openUrl={openUrl}>
       <HubGlue glue={glue}>
-        <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} backgroundColor="transparent" translucent />
+        <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
         <Gate />
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="(tabs)" />

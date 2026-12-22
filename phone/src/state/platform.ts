@@ -37,7 +37,7 @@ export const systemClock: Clock = {
 };
 
 export const systemAppState: AppStateSource = {
-  current: () => AppState.currentState,
+  current: () => AppState.currentState ?? 'unknown',
   subscribe(fn) {
     const sub = AppState.addEventListener('change', fn);
     return () => sub.remove();
