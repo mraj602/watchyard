@@ -530,8 +530,9 @@ func (p LaneParams) drainInfo(acc LaneAccount, c cleanSample, v laneState, in La
 	}
 	d.Capacity, d.LimitedBy = C, by
 	// Overflow (NoStall): full by its drain capacity, but one more lane stays under the hard
-	// limits (weekly 98 or the switch's cap, the 5-hour limit and backstop, the landing guard).
-	d.over = C <= 0 && !landed && v.wM+(F+n1)/rho <= full7 && fit5 && (ign5 || v.hM < full)
+	// limits (the 5-hour limit and backstop, the landing guard) and, with the lanes already
+	// committed counted to the reset, at or under the drain's aim: a drain never overshoots it.
+	d.over = C <= 0 && !landed && v.wM+(F+n1)/rho <= d.AimNow && fit5 && (ign5 || v.hM < full)
 	if C > 0 {
 		return d
 	}

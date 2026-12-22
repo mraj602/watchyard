@@ -487,8 +487,9 @@ type Projection struct {
 	StaleFor time.Duration `json:",omitempty"`
 	// Left: it stays over its target after this pass's moves because no move can lower it
 	// further ("only pinned burn left ...").
-	Left  string `json:",omitempty"`
-	ratio float64
+	Left    string `json:",omitempty"`
+	ratio   float64
+	pastAim bool // a draining account's week would pass its aim (destination)
 	// nextFit: a destination check's time under its 5-hour cap counting the window after its
 	// reset (DestResetWithin; 0: not counted), for fitFor.
 	nextFit time.Duration
@@ -1690,6 +1691,18 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 	// as the trigger counts it there, Hysteresis under the caps: the next pass's trigger does
 	// not fire on it for this move.
 	coming := p.unseen(in)
+	// past reports whether s on draining a would take its week over the drain's aim before the
+	// reset (a near hit's rescue: over its weekly cap), with the lanes committed there.
+	past := func(a Account, pr Projection) bool {
+		if !pr.Draining || !a.W7.Reset.After(now) {
+			return false
+		}
+		stop := pr.Cap7
+		if !u.near {
+			stop = math.Min(stop, projection.DrainAim7With(p.DrainAim7, a.W7.Reset.Sub(now).Hours())-pr.Reserve7)
+		}
+		return p.committed7(a, byAcc[a.Key], s, delta[a.Key]+coming[a.Key], pr.ratio, now) > stop
+	}
 	room := func(a Account) (Projection, bool) {
 		r := math.Max(0, s.Rate)
 		a.Rate += young[a.Key]
@@ -1715,6 +1728,9 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 				nx.Cap5 -= n5
 				pr.nextFit = pr.Reset5 + min(p.fitFor(nx), 5*time.Hour)
 			}
+		}
+		if past(a, pr) {
+			ok, pr.pastAim = false, true
 		}
 		return pr, ok
 	}
@@ -1798,7 +1814,7 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 				continue
 			}
 			pr, _ := room(b)
-			if f := p.fitFor(pr); f >= need && f > bestFit {
+			if f := p.fitFor(pr); !pr.pastAim && f >= need && f > bestFit {
 				best, bestFit, label = b.Key, f, b.Label
 			}
 		}
@@ -1880,6 +1896,37 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 		}
 	}
 	return "", why
+}
+
+// CommittedRem is how long a session with no expected time left (none given, or overrun) is
+// counted to run on in a draining account's weekly total.
+const CommittedRem = time.Hour
+
+// committed7 is the weekly level draining account a is committed to reach by its reset with s
+// there too: its level now plus what each session on it burns until its expected end
+// (CommittedRem when unknown), however far that is beyond WeekSpan, at most to the reset.
+// extra is burn on its way there (moves of this pass, unseen ones) and, with the account's own
+// rate over its sessions' (other machines), counted for CommittedRem.
+func (p Params) committed7(a Account, ss []Session, s Session, extra, ratio float64, now time.Time) float64 {
+	left := a.W7.Reset.Sub(now)
+	hours := func(x Session) float64 {
+		d := x.Expected
+		if d <= 0 {
+			d = CommittedRem
+		}
+		return min(max(d, ExpectFloor), left).Hours()
+	}
+	listed, points := 0.0, 0.0
+	for _, x := range ss {
+		if x.ID == s.ID || x.Stopped || x.Rate <= 0 {
+			continue
+		}
+		listed += x.Rate
+		points += x.Rate * hours(x)
+	}
+	other := math.Max(0, math.Max(0, a.Rate-listed)+extra)
+	points += other*min(CommittedRem, left).Hours() + math.Max(0, s.Rate)*hours(s)
+	return a.W7.Level + points/ratio
 }
 
 // comfortable: a destination with head points under its caps is not just fitting.

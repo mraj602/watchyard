@@ -8,6 +8,9 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
+- **A drain no longer runs its week past the aim** (setup.md 8.5 and 8.6). The switch counts the
+  lanes committed to a draining account up to its weekly reset, not only 5 hours ahead, before it
+  pulls or moves a session there; an over pick stops at the drain's aim, not at the hard limit.
 - **A moved session no longer lives in the timer service's cgroup** (setup.md 8.6, Own scope):
   on Linux it starts in its own systemd scope, and the timer service no longer sets `Nice=10`.
 
