@@ -230,3 +230,73 @@ func TestPinSetFolder(t *testing.T) {
 		t.Fatalf("live pins %v", got)
 	}
 }
+
+// A pinned session moved by hand stays pinned on its new account (Watchyard's own state), is
+// listed as needing a new pin, and is released when pinned there or ended.
+func TestMoveKeepsPin(t *testing.T) {
+	sid := "5e55a0a0-0000-4000-8000-000000000001"
+	f, h, run := moveFixture(t, 40, "idle")
+	pinsFile := filepath.Join(f.home, ".claude", "jobs", "pins.json")
+	if err := os.MkdirAll(filepath.Dir(pinsFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pinsFile, []byte(`["5e55a0a0"]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, code := run("--force", "lane-a", "2")
+	if code != 0 || !strings.Contains(out, "pin it again in Claude Code on claude-2") || !strings.Contains(h.calls[0], "Watchyard keeps it pinned") {
+		t.Fatalf("move: %d %q %q %q", code, out, errOut, h.calls)
+	}
+	st := mover.NewState(f.dirs.State.Path)
+	two := filepath.Join(f.home, ".claude-2")
+	if k := st.KeptPins(); len(k) != 1 || k[0].Session != sid || k[0].Dir != two {
+		t.Fatalf("kept %+v", k)
+	}
+	// It now runs on claude-2.
+	reg := filepath.Join(f.home, ".claude", "sessions", "100.json")
+	body, err := os.ReadFile(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(reg); err != nil {
+		t.Fatal(err)
+	}
+	reg2 := filepath.Join(two, "sessions", "100.json")
+	if err := os.MkdirAll(filepath.Dir(reg2), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(reg2, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, _, _ = run("--list")
+	if !strings.Contains(out, "kept by Watchyard after a move: pin it again in Claude Code on claude-2") {
+		t.Fatalf("list: %q", out)
+	}
+	// Pinned there in Claude Code: that pin takes over.
+	if err := os.MkdirAll(filepath.Join(two, "jobs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(two, "jobs", "pins.json"), []byte(`["5e55a0a0"]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, _, _ = run("--list"); !strings.Contains(out, "in Claude Code") || len(st.KeptPins()) != 0 {
+		t.Fatalf("native takes over: %q %+v", out, st.KeptPins())
+	}
+}
+
+// A kept pin of a session that ended is dropped.
+func TestKeptPinReleasedWhenEnded(t *testing.T) {
+	st := mover.NewState(t.TempDir())
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	if err := keepPin(st, "a", "b", "/x", now); err != nil {
+		t.Fatal(err)
+	}
+	loadPins(nil, st, nil).release(st, nil, now.Add(time.Minute))
+	if len(st.KeptPins()) != 1 {
+		t.Fatal("dropped while it may still be starting")
+	}
+	loadPins(nil, st, nil).release(st, nil, now.Add(time.Hour))
+	if len(st.KeptPins()) != 0 {
+		t.Fatal("kept after it ended")
+	}
+}

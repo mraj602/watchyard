@@ -81,6 +81,9 @@ func wrap(st mover.State, argv, env []string, stderr io.Writer) (int, error) {
 	fwd := make(chan os.Signal, 4)
 	signal.Notify(fwd, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(fwd)
+	// fallback is the last order's: taken when its claude fails within fallbackWithin.
+	var fallback *mover.RunOrder
+	var ordered time.Time
 	for {
 		cmd := exec.Command(argv[0], argv[1:]...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.Env = os.Stdin, os.Stdout, os.Stderr, env
@@ -101,7 +104,13 @@ func wrap(st mover.State, argv, env []string, stderr io.Writer) (int, error) {
 				break wait
 			}
 		}
-		if o, ok := st.TakeOrder(me); ok {
+		o, ok := st.TakeOrder(me)
+		if !ok && fallback != nil && werr != nil && time.Since(ordered) < fallbackWithin {
+			o, ok = *fallback, true
+		}
+		fallback = nil
+		if ok {
+			fallback, ordered = o.Fallback, time.Now()
 			if o.Message != "" {
 				fmt.Fprintf(stderr, "\n%s\n\n", o.Message)
 			} else {
@@ -110,9 +119,6 @@ func wrap(st mover.State, argv, env []string, stderr io.Writer) (int, error) {
 			if o.FromDir != "" {
 				if err := mover.CarryTranscript(o.FromDir, o.ConfigDir, o.SessionID); err != nil {
 					fmt.Fprintf(stderr, "wy run: the transcript could not be copied to %s: %v\n", o.ConfigDir, err)
-				}
-				if _, err := mover.CarryTrust(o.FromDir, o.ConfigDir, dir); err != nil {
-					fmt.Fprintf(stderr, "wy run: this folder's trust could not be carried to %s: %v\n", o.ConfigDir, err)
 				}
 			}
 			argv, env = o.Argv, mover.CleanEnv(env)
@@ -195,3 +201,7 @@ func removeShim(dir string, stdout io.Writer) error {
 	fmt.Fprintln(stdout, "removed "+shim)
 	return nil
 }
+
+// fallbackWithin: a moved session's claude that fails this soon did not resume, and the
+// wrapper starts it on its own account again.
+var fallbackWithin = time.Minute

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -66,6 +67,12 @@ type Launch struct {
 	// MidTurn: the move stops it in the middle of a turn: it resumes with the note as its
 	// prompt (set by the caller for one move).
 	MidTurn bool
+	// AllowSwitch: the account this move goes to may continue the session
+	// (account.move_allow_account_switch; set by the caller for one move).
+	AllowSwitch bool
+	// SavedJob: the destination keeps this background session's job with its own options, so
+	// it is resumed without flags (set for one launch).
+	SavedJob bool
 	// Message is what the human sees where the session ran (its tmux pane, its terminal):
 	// where it went and how to reach it (set by the caller for one move; "" none).
 	Message string
@@ -154,7 +161,9 @@ var variadic = map[string]bool{"--add-dir": true, "--allowedTools": true, "--all
 // (--worktree, --tmux): it is resumed in that folder, not in a new worktree.
 var dropFlags = map[string]bool{"--resume": true, "-r": true, "--continue": true, "-c": true, "--session-id": true,
 	"--fork-session": true, "--bg": true, "--background": true, "--bg-spare": true, "--from-pr": true, "--teleport": true,
-	"--worktree": true, "-w": true, "--tmux": true}
+	"--worktree": true, "-w": true, "--tmux": true,
+	// Set again per move, by account.move_allow_account_switch.
+	SwitchFlag: true}
 
 // KeptArgs are the session's flags without what a resume replaces and without its first
 // prompt (a positional argument): cwd, model, permission mode, settings, MCP and plugin
@@ -230,8 +239,20 @@ func HasPrompt(argv []string) bool {
 // moved mid-turn (l.MidTurn) gets the note as its prompt in every kind, so it goes on by
 // itself (a positional prompt starts a turn).
 func ResumeArgs(l Launch, note string) []string {
+	prompt := note + PromptTail
+	if l.MidTurn {
+		prompt = note // the mid-turn note ends "Carry on with your task."
+	}
+	// A flag would make claude --bg start a copy instead ("keeps its own saved options").
+	if l.SavedJob && (l.Kind == KindBackground || l.Kind == KindTerminal) {
+		return []string{"--resume", l.SessionID, "--bg", prompt}
+	}
 	args := KeptArgs(l.Argv)
 	args = append(args, "--resume", l.SessionID)
+	// Claude Code takes it in print mode only.
+	if l.AllowSwitch && l.Kind == KindHeadless {
+		args = append(args, SwitchFlag)
+	}
 	// The resumed session opens a new Remote Control session, titled from its first prompt (the
 	// move note) unless the flag names it: --name does not name it (live test, 2.1.332), so a
 	// session that had Remote Control gets --remote-control <its name>.
@@ -240,10 +261,6 @@ func ResumeArgs(l Launch, note string) []string {
 		args = append(args, "--name", n)
 	}
 	args = nameRemoteControl(args, n, l.RemoteControl)
-	prompt := note + PromptTail
-	if l.MidTurn {
-		prompt = note // the mid-turn note ends "Carry on with your task."
-	}
 	switch l.Kind {
 	case KindBackground, KindTerminal:
 		args = append(args, "--bg", prompt)
@@ -288,6 +305,16 @@ func nameRemoteControl(args []string, name string, had bool) []string {
 		args = append(args, "--remote-control", name)
 	}
 	return args
+}
+
+// hasSavedJob says whether config folder dir has a background job record of the session.
+// Only the file's presence is looked at.
+func hasSavedJob(dir, sid string) bool {
+	if len(sid) < 8 || !jobRe.MatchString(sid[:8]) {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(dir, "jobs", sid[:8], "state.json"))
+	return err == nil
 }
 
 // PromptTail ends the note where it is the resumed session's prompt (background, headless):
@@ -343,6 +370,10 @@ func Command(template string, t Target, args []string) []string {
 			}
 		}
 		out = append(out, f)
+	}
+	// A template that passes the account switch itself: never twice.
+	if slices.Contains(out, SwitchFlag) {
+		args = slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == SwitchFlag })
 	}
 	return append(out, args...)
 }
@@ -413,6 +444,16 @@ const HandPrefix = "This session was moved by hand by the owner"
 // IsNote says whether a prompt is a move note (automatic or by hand).
 func IsNote(s string) bool {
 	return strings.HasPrefix(s, NotePrefix) || strings.HasPrefix(s, HandPrefix)
+}
+
+// BackNote is the note of a session started on its own account again after its move to
+// another failed.
+func BackNote(from, to string, at time.Time, mv Move) string {
+	s := fmt.Sprintf(NotePrefix+" back to %s at %s: the move to %s failed.", from, at.Local().Format("15:04"), to)
+	if mv.MidTurn {
+		s += " Your last step may not have finished: check its result before redoing it. Carry on with your task."
+	}
+	return s
 }
 
 // Note is the one line a moved session gets: as SessionStart context on resume, or as the

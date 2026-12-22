@@ -53,34 +53,31 @@ func TestCarryTranscript(t *testing.T) {
 	}
 }
 
-// Trust follows the session only where it was trusted before, and only that one value is
-// written.
-func TestCarryTrust(t *testing.T) {
+// Trust is read only: the folder or one above it, per account.
+func TestTrusted(t *testing.T) {
 	home := t.TempDir()
-	a, b := filepath.Join(home, ".claude-3"), filepath.Join(home, ".claude-4")
-	write(t, filepath.Join(a, ".claude.json"), `{"oauthAccount": {"x": 1}, "projects": {"/w": {"hasTrustDialogAccepted": true}}}`)
-	write(t, filepath.Join(b, ".claude.json"), `{"oauthAccount": {"y": 2}, "projects": {"/other": {"hasTrustDialogAccepted": true}}}`)
-	if err := os.MkdirAll(filepath.Join(b, "sessions"), 0o700); err != nil {
-		t.Fatal(err)
+	def, two := filepath.Join(home, ".claude"), filepath.Join(home, ".claude-2")
+	for p, body := range map[string]string{
+		filepath.Join(home, ".claude.json"): `{"projects":{"/d":{"hasTrustDialogAccepted":true}}}`,
+		filepath.Join(two, ".claude.json"):  `{"projects":{"/w":{"hasTrustDialogAccepted":true},"/no":{"hasTrustDialogAccepted":false}}}`,
+	} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	ok, err := CarryTrust(a, b, "/w/sub")
-	if err != nil || !ok {
-		t.Fatalf("carry: %v %v", ok, err)
-	}
-	got, _ := os.ReadFile(filepath.Join(b, ".claude.json"))
-	if !strings.Contains(string(got), `"/w/sub"`) || !strings.Contains(string(got), `"oauthAccount": {"y": 2}`) || !trusted(filepath.Join(b, ".claude.json"), "/w/sub") {
-		t.Fatalf("after: %s", got)
-	}
-	if ok, _ := CarryTrust(a, b, "/w/sub"); ok {
-		t.Fatal("written twice")
-	}
-	if ok, _ := CarryTrust(a, b, "/untrusted"); ok || trusted(filepath.Join(b, ".claude.json"), "/untrusted") {
-		t.Fatal("an untrusted folder became trusted")
+	for _, c := range []struct {
+		dir, cwd string
+		want     bool
+	}{{two, "/w/sub", true}, {two, "/no", false}, {two, "/d", false}, {def, "/d/x", true}, {def, "/w", false}} {
+		if got := Trusted(c.dir, c.cwd); got != c.want {
+			t.Errorf("Trusted(%s, %s) = %v", c.dir, c.cwd, got)
+		}
 	}
 }
 
-// A background job's own flags come from its supervisor record (its process may be a spare
-// started with --bg-spare only); nothing else of the record is used.
 func TestJobFlags(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "jobs", "fd7a3b01", "state.json"), `{"providerEnv": {"X": "y"}, "respawnFlags": ["--model", "haiku", "-n", "lane-c"]}`)

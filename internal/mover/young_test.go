@@ -1,6 +1,8 @@
 package mover
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -58,5 +60,32 @@ func TestGateYoung(t *testing.T) {
 	in.Sessions[0].Started = time.Time{}
 	if g := GateYoung(in); g.Sessions[0].Rate != 40 {
 		t.Fatal("unknown age gated")
+	}
+}
+
+func TestSessionBegan(t *testing.T) {
+	dir := t.TempDir()
+	proj := filepath.Join(dir, "projects", "-work")
+	if err := os.MkdirAll(proj, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"type":"summary"}` + "\n" + `{"type":"user","timestamp":"2026-12-11T07:36:33.810Z"}` + "\n" + `{"timestamp":"2026-12-11T07:39:00Z"}` + "\n"
+	if err := os.WriteFile(filepath.Join(proj, "s1.jsonl"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := SessionBegan(dir, "s1"); !got.Equal(time.Date(2026, 12, 11, 7, 36, 33, 810e6, time.UTC)) {
+		t.Fatalf("began %v", got)
+	}
+	if got := SessionBegan(dir, "none"); !got.IsZero() {
+		t.Fatalf("no transcript: %v", got)
+	}
+}
+
+// A finished session is never a candidate, however much it burned (the trigger and the pull).
+func TestFinishedIsNotMoved(t *testing.T) {
+	p := DefaultParams
+	s := Session{ID: "s1", Account: "acct:a/o", Rate: 50, Movable: true, Finished: true}
+	if got := p.excluded(s, &moveState{}, time.Unix(0, 0)); got != FinishedText {
+		t.Fatalf("excluded = %q", got)
 	}
 }

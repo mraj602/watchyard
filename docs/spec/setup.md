@@ -1957,6 +1957,38 @@ resumed under another organisation goes on with its conversation intact, but Cla
 its earlier thinking blocks ("Claude can't use thinking from another organization"); its move
 note says so.
 
+**Confirmed.** A move is a success only once the session is seen going on there. For `-p`:
+within 45 s the command has not failed, no refusal ("Failed to resume session", "Workspace
+not trusted", "No conversation found") is in its log without the transcript moving on, and it
+is still running or the transcript moved on; a command that ends with status 0 must have
+written to the transcript or left a session in the registry. For every other kind the session
+appears in the destination's registry and is still there 5 s later (a background session not
+seen whose transcript moved on is kept, with a warning). When it is not confirmed, the move is
+recorded in `moves.jsonl` as failed with the reason (no account addresses), reported like any
+failed move, anything of it on the destination is stopped, and the session is **started again
+on its own account** (tmux: the same pane; `-p`: the same command line; background: as above);
+under `wy run` the order carries that restart and the wrapper uses it when the moved claude
+fails within a minute. The switch then keeps the session off that account for an hour, and off
+every account after two failed moves in that hour (`wy move --force` still tries). The lease
+is not moved.
+
+**Background copies.** `claude --resume <id> --bg` with flags, on an account that keeps the
+session's job (`jobs/<id8>/state.json`), starts a copy ("keeps its own saved options").
+There the session is resumed with `--resume <id> --bg <note>` only. If claude still says it
+started a copy (a launcher added flags), the copy is the moved session: its id is recorded as
+`resumed_as`, and it is confirmed like any resume.
+
+**Account switch.** Claude Code refuses to continue, in print mode (`claude -p`), a session
+another account started ("This session was started with another account, and this run would
+send its history using ..."), also within one organisation, unless `--allow-account-switch` is
+passed. `account.move_allow_account_switch` says when a move of a `-p` session passes it:
+`off` (never), `same-org` (the default: only to an account of the session's organisation) or
+`any`. An account it does not allow is not a destination of that session, by the switch or by
+`wy move`, `--force` too. The flag is passed only when the installed `claude` lists it in
+`--help` (asked once per version, kept in `<state>/move/claude_flags.json`); an older one is
+not gated. A template or session command line that already has it never gets it twice (a
+launcher may add it itself).
+
 **Inputs.** Per account, the lanes picker's own measured levels now (the reading, the token
 meter since it with its margins and the unexplained use; no lease charges), the resets, the
 calibrated ratio ρ (5-hour points per weekly point) and f (5-hour points per token unit), read
@@ -2053,7 +2085,8 @@ weekly cap; **hard now** when its 5-hour or weekly level already is at its cap.
 | --- | --- | --- |
 | Pass | every 60 s while the switch is on (each `wy tick`) | the burn changes in minutes; a pass reads local files and the hub once |
 | Burn window | `move_burn_min` 10 min | long enough to smooth one turn, short enough to see a lane start burning hot |
-| Young sessions | a session under `move_young_min` = 15 min old (since its first lease in the ledger, across moves, else unknown: old; a session moved onto its account within 15 min is never young: its burn counts at once, at the burn it moved with; live pre9 10:47: 54c4e1e8, moved onto claude-6 at 10:35 at 21.9 points/h, "under 15 min old" while claude-6 was over its cap) has its burn left out of its account's R5 (not of a rate from the readings, which are still compared with the full meter) | a lane's first minutes (reading the codebase, cache writes) burn several times its steady rate, and the burn window then holds only those minutes: live 2026-11-25 two lanes moved 3 minutes after launch. Simulator (300 runs × 7 patterns, a start-up burst of 3-6× for 3-8 minutes): moves of lanes under 15 minutes whose source was under its caps at its steady burn 3.65 → 0.23 a day, all stopped minutes 1172 → 1164, protected minutes over 80 +0.9%; 10 and 12 minutes left 1.85 and 1.32, the rate × min(1, age/10) 2.89, cache writes weighted 0.25 for 10 minutes 2.68, the picker's estimate while young 3.52 |
+| Young sessions | a session under `move_young_min` = 15 min old (since the earlier of its first lease in the ledger, across moves, and the first timestamp in its transcript, else unknown: old; live 2026-12-11 13:09: c008c80e, 3 minutes old with no lease that knew its id, was moved; a session moved onto its account within 15 min is never young: its burn counts at once, at the burn it moved with; live pre9 10:47: 54c4e1e8, moved onto claude-6 at 10:35 at 21.9 points/h, "under 15 min old" while claude-6 was over its cap) has its burn left out of its account's R5 (not of a rate from the readings, which are still compared with the full meter) | a lane's first minutes (reading the codebase, cache writes) burn several times its steady rate, and the burn window then holds only those minutes: live 2026-11-25 two lanes moved 3 minutes after launch. Simulator (300 runs × 7 patterns, a start-up burst of 3-6× for 3-8 minutes): moves of lanes under 15 minutes whose source was under its caps at its steady burn 3.65 → 0.23 a day, all stopped minutes 1172 → 1164, protected minutes over 80 +0.9%; 10 and 12 minutes left 1.85 and 1.32, the rate × min(1, age/10) 2.89, cache writes weighted 0.25 for 10 minutes 2.68, the picker's estimate while young 3.52 |
+| Finished sessions | a session whose last turn-boundary event is a normal `Stop` and whose registry status is `idle` (not `busy`, not `shell`: background shells running) is never moved by the switch, not for a trigger and not for a pull; `wy move <session>` still moves it | restarting a finished session only re-reads its context and ends it |
 | Burn floor | `move_min_burn` = 1 point/h: a running session is a candidate only when its own measured burn over the burn window is at least this; a session under `move_young_min` is never one (its burn does not count yet); the greedy stops at a pick that would not lower the source's projection | moving a session that burns nothing frees nothing and costs a re-read: live 2026-11-25 a mid-turn headless lane at 0.0 points/h was moved with a 4.6 points/h one |
 | Trigger | P5 > `move_cap_5h` (95; protected 80) or P7 > `move_cap_7d` (98; protected 80) | owner rule 1: the projected 5-hour level must stay at 95-98 or under; rule 2: the weekly 98 (aggressive) or 80 (protected); a protected account's 5-hour level never over 80 |
 | Hard now | the level is at its cap now: trigger at once | the projection cannot be under the cap any more |
@@ -2091,6 +2124,13 @@ one that cannot be read or parsed is no pins and a warning (`--plan`, `--list`; 
 has it once, until it changes). A pin counts only for the folder whose list has it: after a move
 the session is not pinned on its new account until it is pinned there.
 
+A pinned session that is moved anyway (`wy move --force`) stays pinned: Watchyard cannot write
+`pins.json`, so it keeps the pin itself (`<state>/move/kept-pins.json`, under the id and folder
+it runs as now). It counts like Claude Code's pin (no switch moves, the pin reserve), and the
+move note, the move's output and `wy move --list` say to pin it again in Claude Code on the new
+account. It is dropped when the owner pins it there (unpinning it then releases it) or when
+the session has ended (not running 15 minutes after its move or later).
+
 Retired: `wy move --pin-account` and `--unpin` (they print where to pin instead and change
 nothing), wy's own `<state>/move/pins.json` (left in place, not read; `--plan` and `--list` warn
 while it lists sessions) and the peers tag `no-move` as a pin (it pins nothing; it stays a marker
@@ -2100,7 +2140,8 @@ tag, so adding it notifies no holder).
 on claude-3 (in Claude Code; holds a reserve)`); `--json` adds `pins` (`session`, `name`,
 `account`, `from` = `claude`, `live`; `--list --json` is `{"moves": [...], "pins": [...],
 "warnings": [...]}`). A skip says `pinned (in Claude Code)`. A by-hand `wy move` of a pinned
-session needs `--force` and warns that the pin stays on the old account's Claude Code list.
+session needs `--force` and warns that the pin stays on the old account's Claude Code list (the
+moved session stays pinned by Watchyard, below).
 Pin the long-running sessions that burn little but must not stop: a Slack watcher, an
 orchestrator, a CI watcher. Each *live* pinned session (running, and not idle for 6 hours) keeps a
 reserve free on its account: `account.pin_reserve_5h` (default 10) points of the 5-hour window
@@ -2328,11 +2369,14 @@ the session's own flags (cwd, `--model`, `--permission-mode`, `--settings`, `--m
 resumed in the worktree it runs in), and without its first prompt) under the new account. Resume keeps the
 session id. **Carried:** the transcript (`projects/<project>/<id>.jsonl` and its `<id>/` folder)
 when the new folder's `projects/` is not the same folder (one that `wy account add` did not
-link); and folder trust, for every kind but `-p`: when the old account trusts the cwd (or a
-folder above it) and the new one does not, `projects["<cwd>"].hasTrustDialogAccepted` is set in
-the new folder's `.claude.json` (that one value, through the same JSON editor as `wy setup`).
-Without it a resumed interactive session waits at "Do you trust this folder?" (default "No,
-exit") and `claude --bg` refuses with "Workspace not trusted" (e2e). The command is `account.move_launch` with `{dir}`,
+link). **Trust:** Claude Code asks "Do you trust this folder?" per account, a resumed
+interactive session waits at that question (default "No, exit") and `claude --bg` refuses with
+"Workspace not trusted". So for every kind but `-p` (which skips the question) an account is a
+destination only when its `.claude.json` trusts the session's cwd or a folder above it
+(`projects["<dir>"].hasTrustDialogAccepted`; only that key is read; for `~/.claude` either
+`.claude.json` counts). It is checked before the session is stopped, `--plan` and `wy move`
+say why an account cannot take it, `--force` does not override it, and Watchyard never writes
+Claude Code's files. The command is `account.move_launch` with `{dir}`,
 `{n}` (the N of `~/.claude-N`) and `{label}` filled and the arguments appended (e.g.
 `~/bin/claude-launch {n}`; a leading `~/` or `$HOME/` is expanded), else `env
 CLAUDE_CONFIG_DIR=<dir> claude`; started processes get this environment without
@@ -2448,6 +2492,12 @@ systemd service has `KillMode=process`: with the default (`control-group`) syste
 detached pass when `wy tick` exits, and no timer pass ever finishes (live run, 1.3.3-pre3). A
 unit an older wy wrote is rewritten by the next `wy update`; `wy doctor` warns about one without
 it (a drop-in `watchyard-flush.service.d/*.conf` with `KillMode=process` counts).
+
+**Own scope.** A session the move starts (`-p`, `--bg`, and what `claude --bg` starts) runs,
+on Linux with a systemd user manager, in its own scope (`systemd-run --user --scope
+--collect`), not in the cgroup of the timer's service; without `systemd-run` it starts as a
+detached process, as before. The timer's service sets no `Nice=`: a child cannot raise its
+priority again (a unit an older wy wrote is rewritten by `wy update`).
 
 Why: SIGKILL ends claude, not the foreground command of its running tool call, which finishes
 on its own a little later; a resumed session that checks at once may not see its result and runs
@@ -2649,6 +2699,7 @@ move_launch = ""            # command a moved session starts with ({dir}, {n}, {
 move_notify = true          # push each automatic move to the phone, at most one push per 5 minutes (8.6)
 move_digest = true          # push a daily digest at 09:00 local (8.6)
 move_orgs = "any"           # any | same-first | same: may a session move to another organisation
+move_allow_account_switch = "same-org"  # off | same-org | any: when a moved -p session is resumed with --allow-account-switch
 move_cap_5h = 95            # every number of the decision (8.6, "Decision table") is a key:
 move_cap_7d = 98            #   move_cap_5h_protected 80, move_cap_7d_protected 80, move_hysteresis 5,
                             #   move_burn_min 10, move_week_span_h 5, move_spike_passes 2,

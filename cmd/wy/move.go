@@ -223,11 +223,16 @@ func moveCmd(e moveEnv, args []string) error {
 			acc = "~/" + filepath.Base(l.Slot)
 		}
 		file := "~/" + filepath.Base(l.Slot) + "/jobs/pins.json"
-		if !*force {
-			return fmt.Errorf("%s is pinned to %s in Claude Code (%s): pass --force to move it anyway", short(l.SessionID), acc, file)
+		where := "in Claude Code (" + file + ")"
+		stays := "The pin stays on " + acc + "'s list (" + file + "): unpin it there in Claude Code, Watchyard does not change that file."
+		if !w.pinSet.nativePinned(l) {
+			where = "by Watchyard after an earlier move"
+			stays = "Watchyard keeps it pinned."
 		}
-		fmt.Fprintf(e.stderr, "wy move: %s is pinned to %s in Claude Code; moving it anyway (--force). The pin stays on %s's list (%s): unpin it there in Claude Code, Watchyard does not change that file.\n",
-			short(l.SessionID), acc, acc, file)
+		if !*force {
+			return fmt.Errorf("%s is pinned to %s %s: pass --force to move it anyway", short(l.SessionID), acc, where)
+		}
+		fmt.Fprintf(e.stderr, "wy move: %s is pinned to %s %s; moving it anyway (--force). %s\n", short(l.SessionID), acc, where, stays)
 	}
 	if w.outScope[l.SessionID] && !w.scope.all {
 		return fmt.Errorf("%s is outside account.smart_switch_scope (%s): it is not moved", short(l.SessionID), w.scope)
@@ -248,6 +253,9 @@ func moveCmd(e moveEnv, args []string) error {
 			return exitWith(exitNoAccount, fmt.Errorf("no account can take %s: %s", short(l.SessionID), why))
 		}
 		t = w.targets[key]
+	}
+	if x := w.byID[l.SessionID].Barred[t.Key]; x != "" && !(*force && w.failedTo[l.SessionID][t.Key]) {
+		return fmt.Errorf("%s cannot take %s: %s", t.Label, short(l.SessionID), x)
 	}
 	if t.Dir == l.Slot {
 		return fmt.Errorf("%s already runs on %s", short(l.SessionID), t.Label)
@@ -297,6 +305,7 @@ func moveCmd(e moveEnv, args []string) error {
 		if !l.Kind.Movable() && !*dry {
 			fmt.Fprintf(e.stderr, "wy move: %s is a %s session: Watchyard cannot restart it; the steps:\n", short(l.SessionID), l.Kind)
 		}
+		l.AllowSwitch = mover.SwitchAllowed(cfg.Account.MoveAllowSwitch, w.keyOfDir[l.Slot], t.Key) && moveHost(e, st).KnowsSwitchFlag(l)
 		for _, s := range mover.Manual(l, t, cfg.Account.MoveLaunch, note) {
 			fmt.Fprintln(e.stdout, s)
 		}
@@ -370,6 +379,9 @@ type moveWorld struct {
 	// the forecasts but never move).
 	scope    switchScope
 	outScope map[string]bool
+	// failedTo are the accounts (by session, by key) barred only because a move there just
+	// failed: a move by hand with --force tries again.
+	failedTo map[string]map[string]bool
 	// handles are the sessions' peers handles before any move (none when peers are off).
 	handles map[string]string
 	// tokens are the outbox's token rows of the last week and f5 each account's 5-hour points
@@ -386,7 +398,7 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 	cfg := e.config()
 	now := e.now()
 	w := &moveWorld{builtAt: built, noHub: noHub, targets: map[string]mover.Target{}, keyOfDir: map[string]string{}, labelOfDir: map[string]string{},
-		proj: map[string]mover.Projection{}, byID: map[string]mover.Session{}, outScope: map[string]bool{},
+		proj: map[string]mover.Projection{}, failedTo: map[string]map[string]bool{}, byID: map[string]mover.Session{}, outScope: map[string]bool{},
 		scope: parseScope(cfg.Account.SmartSwitchScope)}
 	inject, err := loadMoveTest(e.getenv, w.scope)
 	if err != nil {
@@ -470,10 +482,11 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 	for _, s := range slots {
 		dirs = append(dirs, s.Dir)
 	}
-	pins := loadPins(dirs, func(msg string) {
+	pins := loadPins(dirs, st, func(msg string) {
 		w.warnings = append(w.warnings, msg)
 		w.pinWarns = append(w.pinWarns, msg)
 	})
+	pins.release(st, w.launches, now)
 	if x := ignoredPins(st); x != "" {
 		w.warnings = append(w.warnings, x)
 	}
@@ -539,6 +552,7 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 	burns := burnStats(ob.Tokens, now, params.BurnWindow)
 	ctx := map[string]float64{}
 	limitStop := map[string]bool{} // its last turn ended on a limit reply
+	ended := map[string]bool{}     // its last turn-boundary event is a normal Stop
 	prompts := map[string][]promptSeen{}
 	if recs, err := status.Load(filepath.Join(e.dirs.State.Path, "outbox"), now.Add(-status.Window)); err == nil {
 		lastEnd := map[string]time.Time{}
@@ -563,6 +577,7 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 				if !t.Before(lastEnd[p.SessionID]) {
 					lastEnd[p.SessionID] = t
 					limitStop[p.SessionID] = p.Event == "StopFailure" && p.Error == "rate_limit"
+					ended[p.SessionID] = p.Event == "Stop"
 				}
 			}
 			if p.Event == "UserPromptSubmit" {
@@ -587,6 +602,7 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 	firstLeases(started, ls2)
 	expect := laneExpect(lanes, ls2, now)
 	log := st.Log(now.Add(-6 * time.Hour))
+	failed := mover.WithForks(st.Failed(now.Add(-failedBar)))
 	last := map[string]mover.LogEntry{}
 	for _, x := range mover.WithForks(log) {
 		last[x.SessionID] = x
@@ -602,7 +618,13 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 		}
 		s := mover.Session{ID: l.SessionID, Account: key, Name: l.Name, Expected: expect[l.SessionID]}
 		s.Rate = burns[l.SessionID].rate(f5[key])
+		// Its age: the earlier of its first lease and its transcript's first line. A session
+		// with no lease that knows its id (started by hand or by a script, or its lease not yet
+		// bound) has only the transcript.
 		s.Started = started[l.SessionID]
+		if b := mover.SessionBegan(l.Slot, l.SessionID); !b.IsZero() && (s.Started.IsZero() || b.Before(s.Started)) {
+			s.Started = b
+		}
 		s.ModelFactor = mover.ModelFactor(topModel(burns[l.SessionID].Calls, l.Argv))
 		if inject != nil {
 			if r, ok := inject.rate(l.SessionID); ok {
@@ -610,6 +632,8 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 			}
 		}
 		s.Busy = l.Status == "busy"
+		// "shell" is idle with background shells running: not finished.
+		s.Finished = l.Status == "idle" && ended[l.SessionID]
 		// Its first prompt was its task when it is a lane, or when it was started with a prompt
 		// (a moved session's command line carries the move note instead: its own lease decides).
 		_, moved := last[l.SessionID]
@@ -618,8 +642,13 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 		if p, ok := ctx[l.SessionID]; ok {
 			s.Context = p / 100 * 200_000
 		}
+		s.Barred = w.barred(l, key, cfg.Account.MoveAllowSwitch, func() bool { return moveHost(e, st).KnowsSwitchFlag(l) })
+		w.barFailed(&s, failed)
 		if pins.pinned(l) {
 			s.Pinned, s.PinFrom = true, "in Claude Code"
+			if !pins.nativePinned(l) {
+				s.PinFrom = "kept by Watchyard after a move"
+			}
 		}
 		if !w.scope.in(l.SessionID, tags[l.SessionID]) {
 			s.Pinned, w.outScope[l.SessionID] = true, true
@@ -712,6 +741,60 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 		w.proj[a.Key] = params.Project(a, byAcc[a.Key], 0, now)
 	}
 	return w, nil
+}
+
+// failedBar is how long a failed move keeps its session off that account; after two failures
+// in that time it is kept off every account.
+const failedBar = time.Hour
+
+// barFailed bars the accounts session s just failed to move to: without it the next pass would
+// stop and restart it again.
+func (w *moveWorld) barFailed(s *mover.Session, failed []mover.LogEntry) {
+	var mine []mover.LogEntry
+	for _, x := range failed {
+		if x.SessionID == s.ID {
+			mine = append(mine, x)
+		}
+	}
+	bar := func(key, why string) {
+		if _, ok := s.Barred[key]; ok || key == s.Account {
+			return
+		}
+		s.Barred[key] = why
+		if w.failedTo[s.ID] == nil {
+			w.failedTo[s.ID] = map[string]bool{}
+		}
+		w.failedTo[s.ID][key] = true
+	}
+	for _, x := range mine {
+		bar(x.To, "its move there failed at "+x.At.Local().Format("15:04")+" (tried again after an hour, or by hand with --force)")
+	}
+	if len(mine) >= 2 {
+		for key := range w.targets {
+			bar(key, "two of its moves failed in the last hour (tried again later, or by hand with --force)")
+		}
+	}
+}
+
+// barred are the accounts that cannot take session l (on account from), by key, with why.
+// switchMode is account.move_allow_account_switch; knowsSwitch whether l's claude has the flag
+// (an older one does not refuse a resume on another account).
+func (w *moveWorld) barred(l mover.Launch, from, switchMode string, knowsSwitch func() bool) map[string]string {
+	out := map[string]string{}
+	for key, t := range w.targets {
+		if key == from {
+			continue
+		}
+		// claude -p skips the trust question; every other kind stops at it, and claude --bg
+		// refuses the folder outright ("Workspace not trusted").
+		if l.Kind != mover.KindHeadless && l.CWD != "" && !mover.Trusted(t.Dir, l.CWD) {
+			out[key] = mover.Untrusted
+		}
+		if l.Kind == mover.KindHeadless && !mover.SwitchAllowed(switchMode, from, key) && knowsSwitch() {
+			out[key] = mover.SwitchBarred(switchMode)
+		}
+	}
+	return out
 }
 
 // promptSeen is one UserPromptSubmit of a session: owner is false for a peer message or a
@@ -892,20 +975,34 @@ type planMove struct {
 
 func (w *moveWorld) planDoc(r mover.Result) map[string]any {
 	var ms []planMove
+	barred := map[string][]string{}
 	for _, m := range r.Moves {
 		pm := planMove{Move: m, ToName: w.targets[m.To].Label}
 		if l, ok := w.launch(m.Session); ok {
 			pm.Kind = l.Kind
 		}
 		ms = append(ms, pm)
+		if x := w.barredNotes(m.Session); len(x) > 0 {
+			barred[m.Session] = x
+		}
 	}
 	alerts := []map[string]any{}
 	for _, a := range r.Alerts {
 		alerts = append(alerts, map[string]any{"session": a.Session, "account": a.Account, "window": a.Window, "projected": a.P,
 			"rate": a.Rate, "hit_at": a.HitAt, "reset_at": a.ResetAt, "command": w.pinCommand(a.Session)})
 	}
-	return map[string]any{"accounts": r.Accounts, "moves": ms, "alerts": alerts, "warnings": w.warnings,
+	return map[string]any{"accounts": r.Accounts, "moves": ms, "barred": barred, "alerts": alerts, "warnings": w.warnings,
 		"pins": pinRows(w.launches, w.labelOfDir, w.keyOfDir, w.pinSet, w.pins)}
+}
+
+// barredNotes are "<account>: <why>" for the accounts that cannot take session id.
+func (w *moveWorld) barredNotes(id string) []string {
+	var out []string
+	for key, why := range w.byID[id].Barred {
+		out = append(out, w.accLabel(key)+": "+why)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // accLabel is the label of account key (the key when none is known here).
@@ -1025,6 +1122,9 @@ func (w *moveWorld) printPlan(out io.Writer, r mover.Result, cfg config.Config) 
 			kind += ", interactive: goes on in place; it gets a message there"
 		}
 		fmt.Fprintf(out, "%s %s (%s): %s -> %s: %s\n", short(m.Session), l.Name, kind, w.accLabel(m.From), to, m.Reason)
+		for _, x := range w.barredNotes(m.Session) {
+			fmt.Fprintln(out, "  not "+x)
+		}
 	}
 	for _, x := range w.warnings {
 		fmt.Fprintln(out, "warning: "+x)
@@ -1313,6 +1413,7 @@ func moveHost(e moveEnv, st mover.State) mover.Host {
 // a new one on t carries the session) and the note.
 func (w *moveWorld) carryOut(e moveEnv, cfg config.Config, st mover.State, l mover.Launch, t mover.Target, note, reason string, auto bool, mv mover.Move) (laneNotice, error) {
 	host := moveHost(e, st)
+	l.AllowSwitch = mover.SwitchAllowed(cfg.Account.MoveAllowSwitch, w.keyOfDir[l.Slot], t.Key)
 	// The steps in flight now are the old process's: it is stopped next, and no PostToolUse
 	// comes for them.
 	st.EndSteps(l.SessionID, e.now())
@@ -1321,25 +1422,38 @@ func (w *moveWorld) carryOut(e moveEnv, cfg config.Config, st mover.State, l mov
 		l.Message = w.humanMessage(cfg, l, t, mv, e.now())
 	}
 	log := filepath.Join(st.Dir, "logs", l.SessionID+".log")
-	launched := time.Now()
-	argv, err := mover.Execute(host, l, t, cfg.Account.MoveLaunch, note, log)
 	from := w.labelOfDir[l.Slot]
+	pinned := w.pinSet.pinned(l)
+	repin := ""
+	if pinned {
+		repin = "It was pinned on " + w.slotLabel(l.Slot) + ": Watchyard keeps it pinned; pin it again in Claude Code on " + t.Label + "."
+		note += " " + repin
+	}
+	back := mover.Back{Target: mover.Target{Key: w.keyOfDir[l.Slot], Label: w.slotLabel(l.Slot), Dir: l.Slot},
+		AllowSwitch: cfg.Account.MoveAllowSwitch != mover.SwitchOff}
+	back.Note = mover.BackNote(back.Label, t.Label, e.now(), mv)
+	if l.Message != "" {
+		back.Message = "[Watchyard] The move to " + t.Label + " failed. This session goes on here under " + back.Label + "."
+	}
+	moved, err := mover.Relocate(host, l, t, back, cfg.Account.MoveLaunch, note, log)
 	entry := mover.LogEntry{At: e.now(), SessionID: l.SessionID, Name: l.Name, From: w.keyOfDir[l.Slot], To: t.Key, FromDir: l.Slot, ToDir: t.Dir,
-		Kind: l.Kind, Auto: auto, Reason: reason, Argv: argv, Rate: mv.Rate, RateKnown: true, Recheck: mv.Recheck}
+		Kind: l.Kind, Auto: auto, Reason: reason, Argv: moved.Argv, Rate: mv.Rate, RateKnown: true, Recheck: mv.Recheck,
+		ResumedAs: moved.ResumedAs, Warn: moved.Warn}
 	if err != nil {
 		entry.Error = err.Error()
 		_ = st.Append(entry)
 		w.reportMove(e, cfg, entry, l, t, mv)
 		return laneNotice{}, fmt.Errorf("move %s: %w", short(l.SessionID), err)
 	}
-	if l.Kind == mover.KindBackground {
-		// Claude Code may resume the session under a new id (live 2026-11-26): record it, or
-		// that it was not seen, instead of a bare success.
-		switch id := mover.AwaitResumed(host, l, t, launched); {
-		case id == "":
-			entry.Warn = "resumed session not seen on " + t.Label + "; see " + log
-		case id != l.SessionID:
-			entry.ResumedAs = id
+	if pinned {
+		id := moved.ResumedAs
+		if id == "" {
+			id = l.SessionID
+		}
+		if err := keepPin(st, l.SessionID, id, t.Dir, e.now()); err != nil {
+			fmt.Fprintf(e.stdout, "warning: the pin of %s could not be kept: %v\n", short(id), err)
+		} else {
+			fmt.Fprintf(e.stdout, "%s %s: %s\n", short(id), l.Name, repin)
 		}
 	}
 	_ = st.Append(entry)

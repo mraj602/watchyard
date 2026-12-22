@@ -1,11 +1,14 @@
 package mover
 
 import (
+	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
+	"time"
 )
 
 // CarryTranscript makes the session's transcript readable from toDir before it is resumed
@@ -51,6 +54,35 @@ func CarryTranscript(fromDir, toDir, sessionID string) error {
 		})
 	}
 	return nil
+}
+
+// SessionBegan is when the session's conversation began: the first timestamp in the first
+// lines of its transcript under config folder dir (zero: none found). It survives resumes and
+// moves, unlike the process's start time.
+func SessionBegan(dir, sessionID string) time.Time {
+	if !sidRe.MatchString(sessionID) {
+		return time.Time{}
+	}
+	f, err := os.Open(newest(filepath.Join(dir, "projects", "*", sessionID+".jsonl")))
+	if err != nil {
+		return time.Time{}
+	}
+	defer f.Close()
+	// Bounded: the first lines carry a timestamp (the first few may be summaries without one).
+	dec := json.NewDecoder(io.LimitReader(f, 1<<20))
+	for i := 0; i < 50; i++ {
+		var l struct {
+			Timestamp time.Time `json:"timestamp"`
+		}
+		var te *time.ParseError
+		if err := dec.Decode(&l); err != nil && !errors.As(err, &te) {
+			break
+		}
+		if !l.Timestamp.IsZero() {
+			return l.Timestamp
+		}
+	}
+	return time.Time{}
 }
 
 // newest is the most recently written file matching pattern ("" when none).

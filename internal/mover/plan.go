@@ -331,6 +331,12 @@ type Session struct {
 	MovedFrom string
 	// YoungRate: its measured burn while it is under Params.YoungGate (GateYoung set Rate to 0).
 	YoungRate float64
+	// Barred: the accounts (by key) that cannot take this session, each with why (the folder
+	// is not trusted there, the account switch is not allowed...).
+	Barred map[string]string
+	// Finished: its last turn ended (a Stop event) and nothing runs or is queued: moving it
+	// would only restart it to exit, so the switch never moves it (by hand it moves).
+	Finished bool
 	// MovedIn: GateYoung found it moved onto its account within YoungGate: its burn counts at
 	// once (at the rate it moved with), so it is never young.
 	MovedIn bool
@@ -1160,9 +1166,14 @@ func stoppedWindow(a Account, now time.Time) (string, time.Duration) {
 	return Win5h, resetIn(a.W5, now, 5*time.Hour)
 }
 
+// FinishedText is why a finished session stays.
+const FinishedText = "finished: its last turn ended and nothing is running"
+
 // excluded is why the switch never moves s now ("" when it may).
 func (p Params) excluded(s Session, st *moveState, now time.Time) string {
 	switch {
+	case s.Finished:
+		return FinishedText
 	case s.Pinned && s.PinFrom != "":
 		return "pinned (" + s.PinFrom + ")"
 	case s.Pinned:
@@ -1552,6 +1563,10 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 		}
 		if p.Orgs == OrgsSame && a.Org() != from {
 			why = "no account of its organisation has room (account.move_orgs = same)"
+			continue
+		}
+		if x := s.Barred[a.Key]; x != "" {
+			why = a.Label + " cannot take it: " + x
 			continue
 		}
 		accs = append(accs, a)

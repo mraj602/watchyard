@@ -6,6 +6,40 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A moved session no longer lives in the timer service's cgroup** (setup.md 8.6, Own scope):
+  on Linux it starts in its own systemd scope, and the timer service no longer sets `Nice=10`.
+
+- **A pinned session keeps its pin when moved** (setup.md 8.6, Pinned sessions): Watchyard
+  keeps it in its own state until the session ends or you pin it again in Claude Code, and the
+  move note and `wy move --list` say so.
+
+- **A moved background session is continued, not copied** (setup.md 8.6, Background copies):
+  where the new account keeps its job, it is resumed without flags; a copy claude still
+  starts is followed as the session.
+
+- **`wy move` no longer records a move as done when the session never resumed** (setup.md 8.6,
+  Confirmed). The resume is confirmed; on failure the move is logged as failed with the
+  reason, the session is started again on its own account, and the switch keeps it off that
+  account for an hour.
+
+- **A moved `claude -p` session is no longer refused as "started with another account"**
+  (setup.md 8.6, Account switch). New key `account.move_allow_account_switch` (`off`,
+  `same-org` default, `any`) says when the resume passes `--allow-account-switch`; an account
+  it does not allow is not a destination. To move `-p` sessions across organisations, set
+  `any`.
+
+- **`wy move`: a destination that does not trust the workspace is refused before the session
+  is stopped** (setup.md 8.6, Trust). The switch and a move by hand no longer write the new
+  account's `.claude.json` to carry trust over: trust the folder there once yourself.
+
+- **Smart Account Switch: a finished session is not moved** (setup.md 8.6, Finished sessions),
+  neither off an account over its cap nor by a drain pull.
+
+- **Smart Account Switch: a young session with no lease is no longer moved** (setup.md 8.6,
+  Young sessions). Its age now also comes from its transcript's first line.
+
 ### Added
 
 - **Agents: task-kind advice, `wy fit`, `wy bench run` and a providers hook line**

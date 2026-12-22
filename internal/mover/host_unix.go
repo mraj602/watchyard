@@ -42,26 +42,28 @@ func (h RealHost) Tmux(args ...string) error {
 	return err
 }
 
-func (h RealHost) Start(dir string, argv []string, log string) error {
-	cmd := exec.Command(argv[0], argv[1:]...)
+func (h RealHost) Start(dir string, argv []string, log string) (<-chan error, error) {
+	cmd := detached(argv)
 	cmd.Dir = dir
 	cmd.Env = CleanEnv(os.Environ())
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if log != "" {
 		if err := os.MkdirAll(filepath.Dir(log), 0o700); err != nil {
-			return err
+			return nil, err
 		}
 		f, err := os.OpenFile(log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		defer f.Close()
 		cmd.Stdout, cmd.Stderr = f, f
 	}
 	if err := cmd.Start(); err != nil {
-		return err
+		return nil, err
 	}
-	return cmd.Process.Release()
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	return done, nil
 }
 
 func (h RealHost) StartWait(dir string, argv []string, log string, wait time.Duration) error {
@@ -73,7 +75,7 @@ func (h RealHost) StartWait(dir string, argv []string, log string, wait time.Dur
 		return err
 	}
 	defer f.Close()
-	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd := detached(argv)
 	cmd.Dir = dir
 	cmd.Env = CleanEnv(os.Environ())
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -114,6 +116,10 @@ func (h RealHost) Resumed(l Launch, to string, since time.Time) string {
 	for _, e := range peers.ReadRegistry(identity.OSFS{}, identity.Slot{Dir: to}) {
 		if e.PID <= 1 || e.SessionID == "" || e.CWD != l.CWD || e.StartedAt < since.UnixMilli() {
 			continue
+		}
+		// l.SessionID may be the short id of a copy claude --bg started.
+		if len(l.SessionID) == 8 && strings.HasPrefix(e.SessionID, l.SessionID) {
+			return e.SessionID
 		}
 		if e.SessionID != l.SessionID && (l.Name == "" || e.Name != l.Name) {
 			continue
@@ -171,16 +177,11 @@ func (h RealHost) Copies(dir, sid string, except int) []int {
 }
 
 func (h RealHost) Carry(l Launch, to string) error {
-	if err := CarryTranscript(l.Slot, to, l.SessionID); err != nil {
-		return err
-	}
-	// claude -p skips the trust check; an interactive session asks again, and claude --bg
-	// refuses an untrusted folder outright ("Workspace not trusted").
-	if l.Kind != KindHeadless {
-		_, err := CarryTrust(l.Slot, to, l.CWD)
-		return err
-	}
-	return nil
+	return CarryTranscript(l.Slot, to, l.SessionID)
+}
+
+func (h RealHost) KnowsSwitchFlag(l Launch) bool {
+	return knowsFlag(h.State, ClaudeBin(sessionExe(l.PID)), SwitchFlag)
 }
 
 func (h RealHost) Order(pid int, o RunOrder) error { return h.State.WriteOrder(pid, o) }

@@ -20,7 +20,10 @@ type Host interface {
 	// Tmux runs tmux with args.
 	Tmux(args ...string) error
 	// Start starts argv detached in dir, its output appended to log ("" discards it).
-	Start(dir string, argv []string, log string) error
+	// The channel gets the command's end (nil: exit status 0).
+	Start(dir string, argv []string, log string) (<-chan error, error)
+	// KnowsSwitchFlag says whether the claude l runs has --allow-account-switch.
+	KnowsSwitchFlag(l Launch) bool
 	// StartWait is Start for a launch command that hands the session to a supervisor and
 	// exits (claude --bg): its output goes to log, it waits up to wait for the command to end
 	// and returns its failure (exit status and the end of the log). A command still running
@@ -35,7 +38,7 @@ type Host interface {
 	// Note leaves the one-line move note for the session's SessionStart hook.
 	Note(sessionID, text string) error
 	// Carry makes the stopped session l resumable under config folder to: its transcript
-	// (CarryTranscript) and, for an interactive one, its folder's trust (CarryTrust).
+	// (CarryTranscript).
 	Carry(l Launch, to string) error
 	// StopJob runs `claude stop <session>` under config folder dir: the background
 	// supervisor of that account marks the job stopped (it restarts a job whose process just
@@ -106,6 +109,9 @@ type RunOrder struct {
 	FromDir string `json:"from_dir,omitempty"`
 	// Message: the wrapper prints it in its terminal before it relaunches.
 	Message string `json:"message,omitempty"`
+	// Fallback: the wrapper starts this instead when the ordered claude fails at once (the
+	// session goes back to its own account).
+	Fallback *RunOrder `json:"fallback,omitempty"`
 }
 
 // ErrNotMovable: the session's kind cannot be restarted by the mover (advise only).
@@ -129,12 +135,27 @@ func ErrorForHub(s string) string {
 // kind. template is account.move_launch; log is where a headless resume's output goes.
 // It returns the command line it started.
 func Execute(h Host, l Launch, t Target, template, note, log string) ([]string, error) {
+	argv, _, err := execute(h, l, t, template, note, log, nil)
+	if l.Kind == KindTmux && err == nil {
+		_ = h.Tmux("set-option", "-p", "-u", "-t", l.Pane, "remain-on-exit")
+	}
+	return argv, err
+}
+
+// execute is Execute, also returning what to watch. A tmux pane keeps remain-on-exit (the
+// caller unsets it); fallback goes into a wy run order.
+func execute(h Host, l Launch, t Target, template, note, log string, fallback *RunOrder) ([]string, started, error) {
+	var s started
 	if !l.Kind.Movable() {
-		return nil, fmt.Errorf("%s session: %w", l.Kind, ErrNotMovable)
+		return nil, s, fmt.Errorf("%s session: %w", l.Kind, ErrNotMovable)
 	}
 	if !h.Alive(l) {
-		return nil, fmt.Errorf("pid %d is no longer the session", l.PID)
+		return nil, s, fmt.Errorf("pid %d is no longer the session", l.PID)
 	}
+	if l.AllowSwitch && l.Kind == KindHeadless {
+		l.AllowSwitch = h.KnowsSwitchFlag(l)
+	}
+	l.SavedJob = hasSavedJob(t.Dir, l.SessionID)
 	argv := Command(template, t, ResumeArgs(l, note))
 	// What Start runs: claude by its full path when PATH lacks it (the timer's PATH);
 	// argv, returned and shown, keeps the plain name.
@@ -145,38 +166,36 @@ func Execute(h Host, l Launch, t Target, template, note, log string) ([]string, 
 			break // the note is its prompt
 		}
 		if err := h.Note(l.SessionID, note); err != nil {
-			return nil, fmt.Errorf("move note: %w", err)
+			return nil, s, fmt.Errorf("move note: %w", err)
 		}
+	}
+	watch := func() started {
+		return started{since: time.Now(), log: log, off: fileSize(log), size: transcriptSize(t.Dir, l.SessionID)}
 	}
 	switch l.Kind {
 	case KindTmux:
 		// The pane stays when claude dies, then gets the resumed session in place.
 		if err := h.Tmux("set-option", "-p", "-t", l.Pane, "remain-on-exit", "on"); err != nil {
-			return nil, fmt.Errorf("tmux: %w", err)
+			return nil, s, fmt.Errorf("tmux: %w", err)
 		}
 		if err := h.Kill(l.PID); err != nil {
-			return nil, err
+			return nil, s, err
 		}
 		gone(h, l)
 		if err := h.Carry(l, t.Dir); err != nil {
-			return argv, fmt.Errorf("transcript: %w"+copyByHand+"%s/projects by hand, then: cd %s && %s)", err, t.Dir, Shell([]string{l.CWD}), Shell(argv))
+			return argv, s, stoppedError{fmt.Errorf("transcript: %w"+copyByHand+"%s/projects by hand, then: cd %s && %s)", err, t.Dir, Shell([]string{l.CWD}), Shell(argv))}
 		}
-		cmd := Shell(argv)
-		if l.Message != "" {
-			// The human sees where it went in the same pane: for a few seconds before claude
-			// takes the screen (its alternate screen), and again when it ends.
-			cmd = "printf '\\n%s\\n\\n' " + Shell([]string{l.Message}) + "; sleep 4; " + cmd
+		s = watch()
+		if err := respawn(h, l, argv); err != nil {
+			return argv, s, stoppedError{fmt.Errorf("tmux respawn-pane: %w"+byHand+"cd %s && %s)", err, Shell([]string{l.CWD}), Shell(argv))}
 		}
-		if err := h.Tmux("respawn-pane", "-k", "-t", l.Pane, "-c", tmuxLiteral(l.CWD), "bash -ic "+Shell([]string{cmd})); err != nil {
-			return argv, fmt.Errorf("tmux respawn-pane: %w"+byHand+"cd %s && %s)", err, Shell([]string{l.CWD}), Shell(argv))
-		}
-		_ = h.Tmux("set-option", "-p", "-u", "-t", l.Pane, "remain-on-exit")
 	case KindWrapped:
-		if err := h.Order(l.Wrapper, RunOrder{SessionID: l.SessionID, ConfigDir: t.Dir, Argv: argv, FromDir: l.Slot, Message: l.Message}); err != nil {
-			return nil, fmt.Errorf("wy run order: %w", err)
+		if err := h.Order(l.Wrapper, RunOrder{SessionID: l.SessionID, ConfigDir: t.Dir, Argv: argv, FromDir: l.Slot, Message: l.Message, Fallback: fallback}); err != nil {
+			return nil, s, fmt.Errorf("wy run order: %w", err)
 		}
+		s = watch()
 		if err := h.Kill(l.PID); err != nil {
-			return nil, err
+			return nil, s, err
 		}
 	case KindTerminal:
 		// A plain terminal cannot get the session back: it goes on as a background session
@@ -184,18 +203,20 @@ func Execute(h Host, l Launch, t Target, template, note, log string) ([]string, 
 		// attach it there).
 		tty := h.TTY(l.PID)
 		if err := h.Kill(l.PID); err != nil {
-			return nil, err
+			return nil, s, err
 		}
 		gone(h, l)
 		if err := h.Carry(l, t.Dir); err != nil {
-			return argv, fmt.Errorf("transcript: %w"+copyByHand+"%s/projects by hand, then: cd %s && %s)", err, t.Dir, Shell([]string{l.CWD}), Shell(argv))
+			return argv, s, stoppedError{fmt.Errorf("transcript: %w"+copyByHand+"%s/projects by hand, then: cd %s && %s)", err, t.Dir, Shell([]string{l.CWD}), Shell(argv))}
 		}
-		if err := h.Start(l.CWD, run, ""); err != nil {
-			return argv, fmt.Errorf("start: %w"+byHand+"cd %s && %s)", err, Shell([]string{l.CWD}), Shell(argv))
+		s = watch()
+		s.tty = tty
+		if err := h.StartWait(l.CWD, run, log, LaunchWait); err != nil {
+			return argv, s, stoppedError{fmt.Errorf("start: %w"+byHand+"cd %s && %s)", err, Shell([]string{l.CWD}), Shell(argv))}
 		}
 		if tty != "" && l.Message != "" {
 			if err := h.WriteTTY(tty, l.Message); err != nil {
-				return argv, fmt.Errorf("moved, but its terminal %s was not told: %w", tty, err)
+				return argv, s, untoldError{fmt.Errorf("moved, but its terminal %s was not told: %w", tty, err)}
 			}
 		}
 	case KindBackground, KindHeadless:
@@ -204,33 +225,34 @@ func Execute(h Host, l Launch, t Target, template, note, log string) ([]string, 
 			// process just died, and keeps the job's background shells running. Resume
 			// nowhere while a copy still runs there (setup.md 8.6).
 			if err := stopOld(h, l); err != nil {
-				return nil, err
+				return nil, s, err
 			}
 		} else {
 			if err := h.Kill(l.PID); err != nil {
-				return nil, err
+				return nil, s, err
 			}
 			gone(h, l)
 		}
 		if err := h.Carry(l, t.Dir); err != nil {
-			return argv, fmt.Errorf("transcript: %w"+copyByHand+"%s/projects by hand, then: cd %s && %s)", err, t.Dir, Shell([]string{l.CWD}), Shell(argv))
+			return argv, s, stoppedError{fmt.Errorf("transcript: %w"+copyByHand+"%s/projects by hand, then: cd %s && %s)", err, t.Dir, Shell([]string{l.CWD}), Shell(argv))}
 		}
 		var err error
+		s = watch()
 		if l.Kind == KindHeadless {
-			err = h.Start(l.CWD, run, log)
+			s.exit, err = h.Start(l.CWD, run, log)
 		} else {
 			// The launch's own output and exit status say whether the supervisor took the
 			// job (live 2026-11-26: it was discarded, a failed launch left no trace).
 			err = h.StartWait(l.CWD, run, log, LaunchWait)
 		}
 		if err != nil {
-			return argv, fmt.Errorf("start: %w"+byHand+"cd %s && %s)", err, Shell([]string{l.CWD}), Shell(argv))
+			return argv, s, stoppedError{fmt.Errorf("start: %w"+byHand+"cd %s && %s)", err, Shell([]string{l.CWD}), Shell(argv))}
 		}
 		if l.Kind == KindBackground {
 			watchOld(h, l)
 		}
 	}
-	return argv, nil
+	return argv, s, nil
 }
 
 // tmuxLiteral escapes s where tmux expands formats (respawn-pane -c): "#(cmd)" in a folder's

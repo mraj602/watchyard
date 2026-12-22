@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -38,11 +39,22 @@ func (f moveProc) StartTime(pid int) (string, error) {
 	return strconv.Itoa(p[1]), nil
 }
 
+// moveArgv is the command line of the move fixture's session.
+var moveArgv []string
+
 // recHost records the steps of a move; no process is ever touched.
 type recHost struct {
 	calls  []string
 	killed map[int]bool
+	// noSwitch: its claude has no --allow-account-switch.
+	noSwitch bool
+	// deadOn: sessions never come up in this config folder.
+	deadOn string
+	// refuseOn: claude refuses the folder as untrusted in this config folder.
+	refuseOn string
 }
+
+func (h *recHost) KnowsSwitchFlag(mover.Launch) bool { return !h.noSwitch }
 
 func (h *recHost) Alive(l mover.Launch) bool { return !h.killed[l.PID] }
 func (h *recHost) Kill(pid int) error {
@@ -71,15 +83,23 @@ func (h *recHost) Tmux(args ...string) error {
 	h.calls = append(h.calls, "tmux "+strings.Join(args, " "))
 	return nil
 }
-func (h *recHost) Start(dir string, argv []string, log string) error {
+func (h *recHost) Start(dir string, argv []string, log string) (<-chan error, error) {
 	h.calls = append(h.calls, "start "+strings.Join(argv, " "))
-	return nil
+	return nil, nil
 }
 func (h *recHost) StartWait(dir string, argv []string, log string, wait time.Duration) error {
 	h.calls = append(h.calls, "start "+strings.Join(argv, " "))
+	if h.refuseOn != "" && strings.Contains(strings.Join(argv, " "), h.refuseOn+" claude") {
+		return errors.New("exit status 1: Workspace not trusted")
+	}
 	return nil
 }
-func (h *recHost) Resumed(l mover.Launch, to string, since time.Time) string { return l.SessionID }
+func (h *recHost) Resumed(l mover.Launch, to string, since time.Time) string {
+	if h.deadOn != "" && filepath.Base(to) == h.deadOn {
+		return ""
+	}
+	return l.SessionID
+}
 func (h *recHost) Order(pid int, o mover.RunOrder) error {
 	h.calls = append(h.calls, "order "+strconv.Itoa(pid))
 	return nil
@@ -94,6 +114,8 @@ func moveFixture(t *testing.T, five float64, status string) (*nextFixture, *recH
 	mover.Settle = 0
 	defer func(d time.Duration) { t.Cleanup(func() { mover.AfterWatch = d }) }(mover.AfterWatch)
 	mover.AfterWatch = 0
+	defer func(w, m time.Duration) { t.Cleanup(func() { mover.ConfirmWait, mover.ConfirmMin = w, m }) }(mover.ConfirmWait, mover.ConfirmMin)
+	mover.ConfirmWait, mover.ConfirmMin = 0, 0
 	f := newNextFixture(t)
 	f.usage = true
 	f.machineToken()
@@ -111,17 +133,19 @@ func moveFixture(t *testing.T, five float64, status string) (*nextFixture, *recH
 	if err := os.WriteFile(reg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	trustDir(t, filepath.Join(f.home, ".claude-2"), "/work")
 	// These tests pass a frozen clock through several passes: the far-hit hold (minutes) is
 	// off here and covered by the mover package's tests; the pass counts are what they check.
 	f.set("account.move_spike_far_hold_min", "0")
 	h := &recHost{}
+	moveArgv = []string{"claude", "--model", "opus", "--resume", "old", "hello"}
 	run := func(args ...string) (string, string, int) {
 		var out, errOut bytes.Buffer
 		e := moveEnv{nextEnv: nextEnv{home: f.home, dirs: f.dirs, getenv: func(k string) string { return moveTestVars[k] }, now: func() time.Time { return nextNow },
 			stdout: &out, stderr: &errOut, lookPath: func(n string) (string, error) { return "/usr/bin/" + n, nil },
 			environ: func() []string { return nil }, authRun: f.authStatus},
 			sys: &mover.Sys{FS: identity.OSFS{}, Proc: moveProc{100: {90, 5}, 101: {90, 6}, 90: {1, 1}}, State: mover.NewState(f.dirs.State.Path),
-				Cmdline: func(int) []string { return []string{"claude", "--model", "opus", "--resume", "old", "hello"} },
+				Cmdline: func(int) []string { return moveArgv },
 				Panes:   func() map[int]string { return map[int]string{100: "%7"} }},
 			host: h, tags: func() map[string][]string { return nil }}
 		err := moveCmd(e, args)
@@ -468,5 +492,174 @@ func TestMoveListSinceAndHubRecord(t *testing.T) {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("record lacks %s: %s", want, b)
 		}
+	}
+}
+
+// A session with no lease is young by its transcript: it is not moved in its first minutes.
+func TestMoveLeavesYoungSessionWithoutLease(t *testing.T) {
+	f, h, run := moveFixture(t, 100, "busy")
+	sid := "5e55a0a0-0000-4000-8000-000000000001"
+	writeTranscript(t, filepath.Join(f.home, ".claude"), sid, nextNow.Add(-2*time.Minute))
+	f.set("account.smart_switch", "on")
+	out, errOut, code := run("--plan")
+	if code != 0 || !strings.Contains(out, "under 15 min old") || len(h.calls) != 0 {
+		t.Fatalf("young: %d %q %q", code, out, errOut)
+	}
+}
+
+func writeTranscript(t *testing.T, dir, sid string, at time.Time) {
+	t.Helper()
+	p := filepath.Join(dir, "projects", "-work", sid+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(`{"type":"user","timestamp":"`+at.UTC().Format(time.RFC3339)+`"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An idle session whose last turn ended with Stop is finished: the switch leaves it; by hand
+// it moves.
+func TestMoveLeavesFinishedSession(t *testing.T) {
+	f, h, run := moveFixture(t, 100, "idle")
+	f.hookEvents("5e55a0a0-0000-4000-8000-000000000001", "UserPromptSubmit", "Stop")
+	f.set("account.smart_switch", "on")
+	out, errOut, code := run("--plan")
+	if code != 0 || strings.Contains(out, "-> claude-2") || len(h.calls) != 0 {
+		t.Fatalf("finished: %d %q %q", code, out, errOut)
+	}
+	if out, errOut, code := run("lane-a", "2"); code != 0 {
+		t.Fatalf("by hand: %d %q %q", code, out, errOut)
+	}
+}
+
+// trustDir marks cwd trusted in config folder dir's .claude.json, keeping its other keys.
+func trustDir(t *testing.T, dir, cwd string) {
+	t.Helper()
+	p := filepath.Join(dir, ".claude.json")
+	doc := map[string]any{}
+	if b, err := os.ReadFile(p); err == nil {
+		if err := json.Unmarshal(b, &doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	doc["projects"] = map[string]any{cwd: map[string]any{"hasTrustDialogAccepted": true}}
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A destination that does not trust the folder is not one: nothing is stopped, --plan says
+// why, --force does not override, and no Claude Code file is written.
+func TestMoveUntrustedDestination(t *testing.T) {
+	f, h, run := moveFixture(t, 100, "busy")
+	claudeJSON := filepath.Join(f.home, ".claude-2", ".claude.json")
+	trustDir(t, filepath.Join(f.home, ".claude-2"), "/elsewhere")
+	before, _ := os.ReadFile(claudeJSON)
+	out, errOut, code := run("--force", "--now", "lane-a", "2")
+	if code == 0 || !strings.Contains(errOut, "not trusted there") || len(h.calls) != 0 {
+		t.Fatalf("by hand: %d %q %q %q", code, out, errOut, h.calls)
+	}
+	f.hookEvents("5e55a0a0-0000-4000-8000-000000000001", "UserPromptSubmit", "StopFailure:rate_limit")
+	f.set("account.smart_switch", "on")
+	out, errOut, code = run("--plan")
+	if code != 0 || !strings.Contains(out, "not trusted there") || strings.Contains(out, "-> claude-2") {
+		t.Fatalf("plan: %d %q %q", code, out, errOut)
+	}
+	if after, _ := os.ReadFile(claudeJSON); !bytes.Equal(before, after) {
+		t.Fatalf(".claude.json changed: %s", after)
+	}
+}
+
+// A print-mode session goes to another organisation only with
+// account.move_allow_account_switch = any, and then with the flag.
+func TestMoveHeadlessAccountSwitch(t *testing.T) {
+	sid := "5e55a0a0-0000-4000-8000-000000000001"
+	setup := func(mode string) (*recHost, string, string, int) {
+		f, h, run := moveFixture(t, 40, "idle")
+		reg := filepath.Join(f.home, ".claude", "sessions", "100.json")
+		body := `{"pid":100,"sessionId":"` + sid + `","cwd":"/work","procStart":"5","kind":"interactive","name":"lane-a","status":"idle"}`
+		if err := os.WriteFile(reg, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		moveArgv = []string{"claude", "-p", "task"}
+		if mode != "" {
+			f.set("account.move_allow_account_switch", mode)
+		}
+		out, errOut, code := run("lane-a", "2")
+		return h, out, errOut, code
+	}
+	for _, mode := range []string{"", "off"} {
+		if h, _, errOut, code := setup(mode); code == 0 || !strings.Contains(errOut, "move_allow_account_switch") || len(h.calls) != 0 {
+			t.Fatalf("%q: %d %q %q", mode, code, errOut, h.calls)
+		}
+	}
+	h, out, errOut, code := setup("any")
+	if code != 0 || !strings.Contains(strings.Join(h.calls, "\n"), "--resume "+sid+" --allow-account-switch") {
+		t.Fatalf("any: %d %q %q %q", code, out, errOut, h.calls)
+	}
+}
+
+// A move that does not come up is logged as failed, leaves the lease alone, restarts the
+// session on its own account and keeps the switch off that account for a while.
+func TestMoveFailedResume(t *testing.T) {
+	sid := "5e55a0a0-0000-4000-8000-000000000001"
+	f, h, run := moveFixture(t, 100, "idle")
+	h.deadOn = ".claude-2"
+	_, errOut, code := run("lane-a", "2")
+	if code == 0 || !strings.Contains(errOut, "resume on claude-2 failed") || !strings.Contains(errOut, "started again on claude") {
+		t.Fatalf("%d %q %q", code, errOut, h.calls)
+	}
+	all := mover.NewState(f.dirs.State.Path).LogAll(nextNow.Add(-time.Hour))
+	if len(all) != 1 || !strings.Contains(all[0].Error, "resume on claude-2 failed") {
+		t.Fatalf("log %+v", all)
+	}
+	f.hookEvents(sid, "UserPromptSubmit", "StopFailure:rate_limit")
+	f.set("account.smart_switch", "on")
+	out, errOut, code := run("--plan")
+	if code != 0 || strings.Contains(out, "-> claude-2") || !strings.Contains(out, "its move there failed") {
+		t.Fatalf("plan after: %d %q %q", code, out, errOut)
+	}
+	h.deadOn, h.killed = "", nil
+	if out, errOut, code := run("--force", "lane-a", "2"); code != 0 {
+		t.Fatalf("by hand with --force: %d %q %q", code, out, errOut)
+	}
+}
+
+// wy move --force of a session whose folder is the home folder: an account that does not
+// trust it is refused before anything stops, and one that refuses it anyway at the resume
+// gets the session started again where it was.
+func TestMoveForceHomeFolder(t *testing.T) {
+	sid := "5e55a0a0-0000-4000-8000-000000000001"
+	setup := func() (*nextFixture, *recHost, func(args ...string) (string, string, int)) {
+		f, h, run := moveFixture(t, 40, "idle")
+		reg := filepath.Join(f.home, ".claude", "sessions", "100.json")
+		body := `{"pid":100,"sessionId":"` + sid + `","cwd":"` + f.home + `","procStart":"5","kind":"interactive","name":"lane-a","status":"idle"}`
+		if err := os.WriteFile(reg, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return f, h, run
+	}
+	_, h, run := setup()
+	if _, errOut, code := run("--force", "--bg", "lane-a", "2"); code == 0 || !strings.Contains(errOut, "not trusted there") || len(h.calls) != 0 {
+		t.Fatalf("untrusted: %d %q %q", code, errOut, h.calls)
+	}
+	f, h, run := setup()
+	trustDir(t, filepath.Join(f.home, ".claude-2"), f.home)
+	h.refuseOn = ".claude-2"
+	_, errOut, code := run("--force", "--bg", "lane-a", "2")
+	if code == 0 || !strings.Contains(errOut, "Workspace not trusted; started again on claude") {
+		t.Fatalf("refused at the resume: %d %q %q", code, errOut, h.calls)
+	}
+	last := h.calls[len(h.calls)-1]
+	if !strings.HasPrefix(last, "start env CLAUDE_CONFIG_DIR="+filepath.Join(f.home, ".claude")+" claude ") {
+		t.Fatalf("not started on its own account: %q", h.calls)
 	}
 }
