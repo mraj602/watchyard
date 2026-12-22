@@ -621,6 +621,9 @@ func namedReason(res picker.Result, in picker.Input, account string) string {
 			if why == "" {
 				why = "no room for more sessions now"
 			}
+			if r.Mode == config.NextModeOff {
+				why += " (a claude you start there yourself still runs)"
+			}
 			return account + " cannot take it: " + why
 		}
 	}

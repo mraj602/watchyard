@@ -14,6 +14,7 @@ import (
 
 	"github.com/mraj602/watchyard/internal/mover"
 	"github.com/mraj602/watchyard/internal/paths"
+	"github.com/mraj602/watchyard/internal/picker"
 )
 
 // shimMark is in every claude shim wy writes, so --remove-shim removes only its own.
@@ -60,6 +61,11 @@ func runRun(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if e, err := accountEnv(io.Discard, stderr); err == nil {
+		if note := offNote(e, os.Getenv("CLAUDE_CONFIG_DIR")); note != "" {
+			fmt.Fprintln(stderr, "wy run: "+note)
+		}
+	}
 	code, err := wrap(mover.NewState(d.State.Path), args, os.Environ(), stderr)
 	if err != nil {
 		return err
@@ -68,6 +74,32 @@ func runRun(args []string, stdout, stderr io.Writer) error {
 		return exitWith(code, nil)
 	}
 	return nil
+}
+
+// offNote is the line wy run prints when the folder claude starts in (configDir; "": the
+// default one) belongs to an Off account; "" otherwise, or when that cannot be told. It reads
+// what is kept on this machine only, so a launch is not held up: no `claude auth status`, no hub.
+func offNote(e nextEnv, configDir string) string {
+	cfg := moveEnv{nextEnv: e}.config()
+	e.lookPath = func(string) (string, error) { return "", exec.ErrNotFound }
+	slots, err := nextSlots(e, cfg)
+	if err != nil {
+		return ""
+	}
+	settings := picker.SettingsFrom(cfg.Next)
+	settings.Proposed = cfg.Slots.Modes
+	for _, s := range slots {
+		if (configDir == "" && !s.Default) || (configDir != "" && filepath.Clean(configDir) != s.Dir) {
+			continue
+		}
+		c := []picker.Candidate{{Folder: s.Folder, Label: s.Label, Account: s.Account, Org: s.Org, Email: s.Email}}
+		picker.UseHubModes(c, picker.LoadHubModes(filepath.Join(e.dirs.State.Path, "next", "modes.json")))
+		if p, _ := settings.PolicyFor(c[0]); p.Off() {
+			return s.Label + " is Off (owner): nothing is picked for it or moved into it; this launch goes on"
+		}
+		return ""
+	}
+	return ""
 }
 
 // wrap runs argv, and again with a relaunch order each time the mover leaves one, until the

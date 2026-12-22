@@ -163,6 +163,8 @@ All notable changes to Watchyard are recorded here. The format follows
   optional `peers_list` field `find`; an older hub ignores it.
 - CI: the Windows setup end-to-end job no longer needs `unzip`, which the runner's Git Bash
   does not have.
+- **An Off account is named when you aim at it**: `wy run` in its folder prints one line and goes
+  on; `wy account next --account` says it is off.
 - **The switch no longer moves a session onto a protected account hours before its hit** while an
   aggressive account can still hold it well past that hit: it waits and moves when the hit is near.
 - **The switch no longer stretches a short burst over a whole window.** When the token meter reads

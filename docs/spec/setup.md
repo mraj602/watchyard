@@ -1780,7 +1780,8 @@ Unknown fields are reported by `wy doctor` as unknown keys.
   It is judged as any account is; when it cannot take the session, its reason is printed
   ("claude-6 cannot take it: …") and the exit code is 4. A named folder is the one printed even
   when another folder shares its account. With `--provider grok|agy` it names that provider's
-  account.
+  account. An Off account says so in that line, and that a `claude` started there by hand still
+  runs; `wy run` started in an Off account's folder prints one line saying it is Off and goes on.
 - `--exclude <label,label>` (repeatable): these accounts take no pick ("left out (--exclude)"
   in `--explain` and `--json`), for example so a reviewer does not run on the author's account.
   An unknown name in either flag places nothing (exit 4). With `--provider grok|agy`: exit 2.
