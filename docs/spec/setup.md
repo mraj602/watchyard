@@ -1764,6 +1764,31 @@ Unknown fields are reported by `wy doctor` as unknown keys.
 [--urgent] [--expect short|medium|long|<duration>] [--expect-minutes <N>] [--expect-tokens <N>]
 [--env | --json | --explain] [--no-reserve] [--no-hub] [--exec [-- <cmd> [args...]]]`
 
+- **Also available for simpler work.** Every output (plain, `--explain`, `--json`), with or
+  without `--task-kind`, whether or not Claude was placed, and with the exit code unchanged,
+  adds one entry per signed-in non-Claude account (grok, agy) from the `wy providers` data:
+  signed-in state, the plan limits that exist with room and reset (agy: Gemini and
+  Claude/GPT 5h and weekly; grok has none and says "limit information not available; try
+  running it to see", never Watchyard's spend estimate; an account with no room is marked
+  not usable now), the models lightest first with the default marked (or the command that
+  lists them when long), the exact `wy grok|agy run` command, `--task-kind` to record the job,
+  and one guidance line. The account's kind is worded as a Claude row's is (protected,
+  aggressive, off, not chosen; `next.accounts.<key>.mode`). They are never picked
+  automatically and never change the Claude pick. When no Claude account can take the
+  session (exit 4) the heading says "Claude is full until HH:MM; consider handing this to one
+  of these". JSON adds the top-level `alternatives` array; `advice` is unchanged.
+  Picker modes apply to these accounts (docs/providers.md, Picker settings): off removes the
+  account (no run command, never picked, refused even when named); protected is picked only
+  when named or when no other account of that provider fits, and caps its agy 5h and weekly
+  windows at 60 and 70 (or `cap_5h`, `cap_7d` less `reserve_pct`), an agy account being not
+  usable when one more job of its usual size (median `quota_pct` of its last 7 days of jobs)
+  would pass the 5h cap in every quota group; an active drain is preferred; grok has no plan
+  window, so a cap on it is ignored and said so. JSON entries add `mode`, `drain_until`,
+  `caps` and `cap_note`, omitted when unset. `--provider grok|agy --exec` picks the account
+  this way (`--account K` names one) and passes it to the launcher.
+  `--provider grok|agy` prints only that provider's entry (no Claude table, no lease), says it
+  is never picked automatically and that `--exec` needs `next.may_launch`; it no longer needs
+  `--task-kind` (`--exec` with it still does).
 - `--n K` (1 to 50): picks for K sessions. Default: the number of `--session-id` values, else 1.
 - `--session-id <uuid>`, repeatable: the id each session will get (`claude --session-id`),
   in pick order; given at all, there must be exactly K. Each must be a UUID (exit 2).

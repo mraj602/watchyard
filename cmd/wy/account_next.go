@@ -127,7 +127,7 @@ func nextUsage(w io.Writer) {
                        [--n <K>] [--session-id <uuid>]... [--urgent] [--expect short|medium|long|<duration>]
                        [--expect-minutes <N>] [--expect-tokens <N>] [--parent <session id>]
                        [--env | --json | --explain] [--no-reserve] [--no-hub]
-                       [--task-kind <k>] [--provider claude|grok|agy]
+                       [--task-kind <k>] [--provider claude|grok|agy] [--account <key>]
        wy account next [flags] --exec [-- <command> [args...]]     (default command: claude)
 --n, --session-id, --urgent and the --expect flags are for the lanes strategy (the default).
 --expect says how big each new session will be (short: under 25 min, medium: up to 2 h, long:
@@ -187,6 +187,7 @@ func accountNext(e nextEnv, args []string) error {
 	expectTok := fs.Float64("expect-tokens", 0, "lanes: the session's expected tokens (input + output + cache)")
 	parentFlag := fs.String("parent", "", "the session that starts these (its id): told when one of them is moved to another account (default: the session this runs inside)")
 	taskKind := fs.String("task-kind", "", "add measured facts per provider/model for this task kind (tasks.kinds)")
+	account := fs.String("account", "", "with --provider grok|agy --exec: run on this account (default: chosen by its picker mode)")
 	provFlag := fs.String("provider", "", "with --task-kind: limit the facts to claude, grok or agy; with --exec, launch a grok or agy job (next.may_launch)")
 	var sids []string
 	fs.Func("session-id", "the session id (a UUID) each session will get, repeatable, in pick order", func(v string) error {
@@ -266,7 +267,22 @@ func accountNext(e nextEnv, args []string) error {
 		if len(cmdArgs) == 0 {
 			return bad("--provider " + *provFlag + " --exec needs the prompt after --")
 		}
+		if *taskKind == "" {
+			return bad("--provider " + *provFlag + " --exec needs --task-kind (the job is recorded)")
+		}
+		settings := picker.SettingsFrom(cfg.Next)
+		settings.Proposed = cfg.Slots.Modes
 		run := []string{"--task-kind", *taskKind}
+		// No signed-in account seen (not reported here): launch as before and let the
+		// launcher's own default account apply. Otherwise the picker mode decides.
+		if alts := nextAlternatives(cfg, e.dirs, settings, *taskKind, *provFlag, e.now()); len(alts) > 0 || *account != "" {
+			pick, err := picker.PickProviderAccount(alts, *provFlag, *account, e.now())
+			if err != nil {
+				return bad(err.Error())
+			}
+			fmt.Fprintf(e.stderr, "wy: using %s account %s (%s)\n", *provFlag, pick.Account, pick.Why)
+			run = []string{"--account", pick.Account, "--task-kind", *taskKind}
+		}
 		if *model != "" {
 			run = append(run, "--model", *model)
 		}
@@ -274,6 +290,9 @@ func accountNext(e nextEnv, args []string) error {
 	}
 	settings := picker.SettingsFrom(cfg.Next)
 	settings.Proposed = cfg.Slots.Modes
+	if *provFlag == "grok" || *provFlag == "agy" {
+		return nextProviderOffer(e, cfg, settings, *provFlag, *taskKind, *asJSON, *explain)
+	}
 	strat := *strategy
 	if strat == "" {
 		strat = settings.Strategy
@@ -452,10 +471,19 @@ func accountNext(e nextEnv, args []string) error {
 		}
 	}
 
+	var alts []picker.Alternative
+	if *asJSON || *explain || (!*envOut && !*doExec) {
+		alts = nextAlternatives(cfg, e.dirs, settings, *taskKind, "", e.now())
+	}
+	claudeNone := len(res.Picks) == 0 || res.Waiting > 0
 	switch {
 	case *asJSON:
 		doc := picker.NewDoc(res, data, hubErr, len(lines) > 0, skipped)
 		doc.Advice = advice
+		doc.Alternatives = alts
+		if doc.Alternatives == nil {
+			doc.Alternatives = []picker.Alternative{}
+		}
 		if err := picker.WriteJSON(e.stdout, doc); err != nil {
 			return err
 		}
@@ -464,7 +492,11 @@ func accountNext(e nextEnv, args []string) error {
 			return err
 		}
 	case len(res.Picks) == 0:
-		// below
+		// below: the none line goes to stderr; the alternatives and advice to stdout
+		if !*envOut && !*doExec {
+			picker.WriteAlternatives(e.stdout, alts, now, res.NextFree, true, false)
+			picker.WriteAdvice(e.stdout, advice)
+		}
 	case *envOut:
 		fmt.Fprintln(e.stdout, picker.EnvArgs(res.Picks[0].Ranked))
 	case *doExec:
@@ -484,9 +516,11 @@ func accountNext(e nextEnv, args []string) error {
 			}
 			fmt.Fprintln(e.stdout, line)
 		}
+		picker.WriteAlternatives(e.stdout, alts, now, res.NextFree, claudeNone, false)
 		picker.WriteAdvice(e.stdout, advice)
 	}
 	if *explain {
+		picker.WriteAlternatives(e.stdout, alts, now, res.NextFree, claudeNone, true)
 		picker.WriteAdvice(e.stdout, advice)
 	}
 	for _, p := range res.Picks {

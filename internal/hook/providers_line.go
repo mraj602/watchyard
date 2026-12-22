@@ -15,7 +15,7 @@ import (
 const maxProviderKinds = 6
 
 // ProvidersLine is the one short factual line [hook] providers_line (on by default) adds at
-// SessionStart, pointing at `wy fit` and the providers skill for the matrix: the
+// SessionStart, saying grok and agy are available for simple work (`wy account next` lists them) and pointing at `wy fit` and the providers skill for the matrix: the
 // enabled providers and, per task kind with judged jobs, each provider's pass rate (left
 // out under min_samples) and the number of judged jobs. It is "" when fewer than two
 // providers are enabled. It reads only <state>/jobs and says nothing about quality.
@@ -43,6 +43,8 @@ func ProvidersLine(env *clientenv.Env, now time.Time) string {
 			}
 		}
 	}
+	line += " Claude is the pick; grok and agy are never picked automatically but are available for simple or short work:" +
+		" `wy account next` lists them with limits, models and run commands."
 	return line + " What each is good at, per account and task kind: `wy fit` (providers skill)."
 }
 

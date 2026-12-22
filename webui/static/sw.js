@@ -41,6 +41,7 @@ const ASSETS = [
   'components/qr.js',
   'components/quiet.js',
   'components/pick-mode.js',
+  'components/reading.js',
   'components/rel-chart.js',
   'components/relation-fmt.js',
   'components/rings.js',

@@ -261,6 +261,54 @@ without changing any existing field:
 
 A hub before this release stores both kinds untyped and shows nothing new.
 
+## Picker settings for grok and agy
+
+A grok or agy account takes the same picker mode as a Claude one: the owner's mode on the board
+(hub `seat.pick_mode`, `pick_off`, `drain_until`; set with `PATCH /v1/accounts/{seat}`, which
+already accepts any provider's seat) or `next.accounts.<key>.mode` on this machine (the machine
+wins, then the hub). Nothing new is stored on the hub, so there is **no schema migration**. Caps
+stay in local config (`next.accounts.<key>.cap_5h`, `cap_7d`, `reserve_pct`), as for Claude.
+
+| Mode | Effect on `wy account next --provider grok\|agy` (and the "Also available" entries) |
+|---|---|
+| normal (none) | offered and picked while it has room; most room first |
+| protected | picked only when named (`--account K`) or when no other account of that provider can take the job. Its 5h and weekly windows get the protected caps (60 and 70) |
+| drain | an active drain (until its time) is preferred over every other account while it has room |
+| off | never offered, never picked, refused even when named; no run command or models are printed |
+| aggressive | like normal |
+
+Caps apply only to windows that exist and are measured. **agy** has a 5h and a weekly window
+per quota group (Gemini; Claude and GPT), and each is capped on its own: an account is not
+usable when every group is at or over its cap. **grok** has no plan window (usage is not
+reported), so there is nothing to cap: a `cap_5h` set on a grok account is ignored and the
+entry says so ("a cap is set but grok has no plan window to cap"). `hours`, `days` and
+`exclude` do not apply to provider accounts.
+
+`wy account next --provider grok|agy --exec` picks the account by these rules (`--account K`
+names one) and passes it to `wy <provider> run --account K`. `wy agy run` itself is not gated:
+run directly, it does what it is told. With no signed-in account seen, `--exec` launches as
+before.
+
+### Jobs and the 5-hour cap (agy)
+
+Neither the mover nor the calibration code knows grok or agy: they read Claude's measured
+5-hour burn and per-account factors. For an agy account the only burn signal is each finished
+job's `quota_pct` (the points the 5h bucket moved around the job: an estimate, other work moves
+it too), with its model's quota group. The offer uses it as a projection: the median `quota_pct`
+of the account's agy jobs of the last 7 days, per group, is what one more job is expected to
+use. A capped account (protected, or an explicit `cap_5h`) is **not offered** when
+`used + median job > cap` in every group, and `wy account next --explain` shows "cap Gemini Models 5h: 60% (55%
+used, 65% after one more job) (over)" (the plain output shows only the mode in the header and
+"not usable now: <reason>"). The weekly window has no projection, only the cap.
+A `--resume` job runs on the same account (the session lives in its folder) and is a job like
+any other for this purpose; nothing is moved mid-job.
+
+Not built: a rate-based projection for running jobs (burn per hour of a live `wy agy run`,
+checked against the cap and the reset, as the Claude mover does), and moving an agy job
+between accounts. agy sessions are bound to an account's own HOME, so a move is a new job, not
+a switch; that and the missing calibration make a mover unsound until agy burn per hour is
+measured.
+
 ## Routing facts, fit and bench
 
 These read the job records described under Jobs. They give facts only; quality stays unknown.
@@ -268,9 +316,11 @@ These read the job records described under Jobs. They give facts only; quality s
 - `wy account next --task-kind K` adds an `advice` block: per provider and model, the judged
   jobs of that kind, the pass rate (blank under `tasks.min_samples`), median cost and minutes,
   sorted by provider. The Claude pick is the same with or without it. `--provider P` is valid
-  only with `--task-kind`; with `--exec` and `grok` or `agy` it runs `wy grok run` or
+  alone it prints that provider's entry; with `--exec` (which needs `--task-kind`) and `grok` or `agy` it runs `wy grok run` or
   `wy agy run` with the task kind, and only when `next.may_launch = true` (default false). A
-  non-Claude provider is never picked automatically.
+  non-Claude provider is never picked automatically, but every `wy account next` output ends
+  with an "Also available for simpler work" section (JSON: `alternatives`) listing each
+  signed-in grok and agy account with limits, models and run commands.
 - `wy fit [--task-kind] [--provider] [--window] [--hub] [--json]` shows one row per provider,
   model and task kind from `<state>/jobs/outcomes.jsonl`, or from the hub's `GET /v1/fit` with
   `--hub`.

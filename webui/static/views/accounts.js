@@ -4,10 +4,11 @@
 
 import { h } from '../components/dom.js';
 import { seatIndex, seatName, namesCollide } from '../components/seat.js';
-import { windowRow, windowLabel, sortWindows } from '../components/windows.js';
+import { windowRow, sortWindows } from '../components/windows.js';
 import { kvList, usageMoney, noUsage, dot } from '../components/cards.js';
-import { mostRoom, tighter, tighterAny, attention, signedOutOn } from '../components/accounts-fmt.js';
-import { providerTabs, seatsOf, providerOf, providerName, tabFromHash, tabHash, openLink } from '../components/providers-fmt.js';
+import { mostRoom, tighter, attention, signedOutOn } from '../components/accounts-fmt.js';
+import { providerTabs, seatsOf, providerOf, providerName, tabFromHash, tabHash, openLink, hasModes } from '../components/providers-fmt.js';
+import { anyBar, LIMIT_UNKNOWN } from '../components/reading.js';
 import { liveCounts } from '../components/state.js';
 import { agoLabel, pct, clock, httpsUrl } from '../format.js';
 import { isOwner, ensureSessions, reorderSeats } from '../store.js';
@@ -240,20 +241,6 @@ function issueText(i, now) {
   return i.text;
 }
 
-// The bar of a Grok or agy seat: its most used window, labelled by provider.
-function anyBar(seat, now) {
-  const b = tighterAny(seat, now);
-  if (!b) return null;
-  const resets = b.phase === 'idle' ? null : b.w.resets_at || null;
-  return { key: b.w.key, label: windowLabel(b.w), used: b.used, phase: b.phase, resets_at: resets };
-}
-
-// A seat with only estimate windows has no bar: say what Watchyard's own runs cost.
-function estimateWords(seat) {
-  const w = (seat.windows || []).find((x) => x.estimate === true && x.spend_usd != null);
-  return w ? `${windowLabel(w)}: $${Number(w.spend_usd).toFixed(2)}` : '';
-}
-
 function accountRow(seat, colour, now, highlight, live, canMove) {
   const name = seatName(seat);
   const pid = providerOf(seat);
@@ -270,7 +257,7 @@ function accountRow(seat, colour, now, highlight, live, canMove) {
     h('span', { class: `mono acct-pct${hot ? ' hot' : ''}` }, pct(t.used)),
     t.phase === 'idle' ? h('span', { class: 'muted small acct-reset', 'data-key': `reset-${seat.id}` }, 'not started')
       : t.resets_at ? h('span', { class: 'muted small acct-reset', 'data-key': `reset-${seat.id}` }, `${t.phase === 'reset' ? 'reset at' : 'resets'} ${clock(t.resets_at, now)}`) : null)
-    : h('div', { class: 'acct-bar muted small', 'data-key': `nobar-${seat.id}` }, pid === 'claude' ? 'No usage yet' : estimateWords(seat) || 'No usage yet');
+    : h('div', { class: 'acct-bar muted small', 'data-key': `nobar-${seat.id}` }, pid === 'claude' ? 'No usage yet' : LIMIT_UNKNOWN);
   return h('article', { class: `seat-card acct${isOpen ? ' is-open' : ''}${highlight ? ' highlight' : ''}${drag.id === seat.id ? ' seat-dragging' : ''}${dropClass}`, id: `seat-${seat.id}`, style: { '--seat': colour }, 'aria-label': name,
     onkeydown: canMove ? (e) => { if (e.altKey) keyMove(e, seat, true); } : undefined },
     h('div', { class: 'acct-row', onclick: (e) => { if (!e.target.closest('a, button, input, label, form')) toggle(seat.id); } },
@@ -312,7 +299,8 @@ function accountDetail(seat, colour, now, live, name, detailId) {
     link ? h('p', {}, h('a', { class: 'btn', href: link, target: '_blank', rel: 'noopener noreferrer', 'data-key': `open-${seat.id}` }, `Open ${pname}`)) : null,
     h('section', { class: 'acct-sec' }, h('h3', {}, 'Limits'),
       unknown ? h('p', { class: 'small reading-note', 'data-key': `note-${seat.id}` }, seat.reading_note) : null,
-      ws.length ? ws.map((w) => windowRow(w, { seatName: name, full: true, now })) : unknown ? null : noUsage()),
+      ws.length ? ws.map((w) => windowRow(w, { seatName: name, full: true, now }))
+        : unknown ? null : pid === 'claude' ? noUsage() : h('p', { class: 'muted small no-usage', 'data-key': `nolimit-${seat.id}` }, LIMIT_UNKNOWN)),
     h('section', { class: 'acct-sec', 'data-key': `where-${seat.id}` }, h('h3', {}, 'Signed in'),
       signedIn.length || signedOut.length ? h('ul', { class: 'acct-where' },
         signedIn.map((m) => h('li', {}, h('b', {}, m), ` · ${pname} signed in`)),
@@ -321,7 +309,7 @@ function accountDetail(seat, colour, now, live, name, detailId) {
     models.length ? h('section', { class: 'acct-sec', 'data-key': `models-${seat.id}` }, h('h3', {}, 'Models'),
       h('ul', { class: 'acct-models small' }, models.map((m) => h('li', {}, h('span', { class: 'mono' }, m.id || ''), m.name && m.name !== m.id ? ` · ${m.name}` : '',
         m.quota_group ? h('span', { class: 'muted' }, ` · ${m.quota_group}`) : null)))) : null,
-    pid === 'claude' ? modeSection(seat) : null,
+    hasModes(seat) ? modeSection(seat) : null,
     h('section', { class: 'acct-sec' }, h('h3', {}, 'Details'),
       h('dl', { class: 'kv' }, rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
       extra ? h('details', { class: 'extra', open: true }, h('summary', {}, 'Extra usage'), extra) : null,

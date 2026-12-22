@@ -21,6 +21,7 @@ import (
 	"github.com/mraj602/watchyard/internal/config"
 	"github.com/mraj602/watchyard/internal/identity"
 	"github.com/mraj602/watchyard/internal/paths"
+	"github.com/mraj602/watchyard/internal/provider"
 )
 
 var nextNow = time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
@@ -51,6 +52,10 @@ type nextFixture struct {
 
 func newNextFixture(t *testing.T) *nextFixture {
 	t.Helper()
+	// never read the real grok and agy installs: tests that want them set offerReports
+	prevOffer := offerReports
+	offerReports = func(context.Context, config.Config, paths.Dirs, string) []provider.Report { return nil }
+	t.Cleanup(func() { offerReports = prevOffer })
 	home := t.TempDir()
 	write := func(rel, body string) {
 		p := filepath.Join(home, rel)

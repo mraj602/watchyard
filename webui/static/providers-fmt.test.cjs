@@ -15,14 +15,16 @@ const plain = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 const {
   PROVIDERS, providerOf, providerName, providerTabs, seatsOf, tabFromHash, tabHash,
   openLink, sessionProviderOf, sessionOpenLink, providerWindowLabel, fitRows, fitKinds,
+  PROVIDER_MODES, hasModes, providerShort,
 } = raw;
 
 const seat = (id, provider, extra) => ({ id, provider, ...extra });
 
 test('exports are the provider helpers', () => {
   assert.deepEqual(names, [
-    'PROVIDERS', 'providerOf', 'providerName', 'providerTabs', 'seatsOf', 'tabFromHash', 'tabHash',
-    'openLink', 'sessionProviderOf', 'sessionOpenLink', 'providerWindowLabel', 'fitRows', 'fitKinds',
+    'PROVIDERS', 'PROVIDER_MODES', 'hasModes', 'providerShort', 'providerOf', 'providerName', 'providerTabs', 'seatsOf',
+    'tabFromHash', 'tabHash', 'openLink', 'sessionProviderOf', 'sessionOpenLink', 'providerWindowLabel',
+    'fitRows', 'fitKinds',
   ]);
 });
 
@@ -116,12 +118,12 @@ test('openLink keeps an https open_url and drops http and javascript', () => {
   assert.equal(openLink({ provider: 'agy', open_url: 'javascript:alert(1)' }), 'https://antigravity.google.com');
   assert.equal(openLink({ provider: 'grok' }), 'https://grok.com');
   assert.equal(openLink({ provider: 'agy', open_url: '' }), 'https://antigravity.google.com');
-  assert.equal(openLink({ provider: 'claude' }), null);
-  assert.equal(openLink({ provider: 'claude', open_url: 'http://claude.ai' }), null);
-  assert.equal(openLink({ provider: 'claude', open_url: 'javascript:alert(1)' }), null);
+  assert.equal(openLink({ provider: 'claude' }), 'https://claude.ai');
+  assert.equal(openLink({ provider: 'claude', open_url: 'http://claude.ai' }), 'https://claude.ai');
+  assert.equal(openLink({ provider: 'claude', open_url: 'javascript:alert(1)' }), 'https://claude.ai');
   assert.equal(openLink({ provider: 'zeta' }), null);
   assert.equal(openLink({ provider: 'zeta', open_url: 'http://example.com' }), null);
-  assert.equal(openLink({}), null);
+  assert.equal(openLink({}), 'https://claude.ai');
 });
 
 test('sessionOpenLink is https for claude and agy, and null for grok', () => {
@@ -143,13 +145,13 @@ test('providerWindowLabel uses the listed keys, then group and span, then the ke
   assert.equal(providerWindowLabel({ key: 'agy.3p.weekly' }), 'Claude/GPT weekly');
   assert.equal(providerWindowLabel({ key: 'grok.local.5h' }), 'Local spend 5h');
   assert.equal(providerWindowLabel({ key: 'grok.local.7d' }), 'Local spend 7d');
-  assert.equal(providerWindowLabel({ key: 'grok.local.5h', estimate: true }), 'Local spend 5h (est.)');
+  assert.ok(!providerWindowLabel({ key: 'grok.local.5h', estimate: true }).includes('est.'));
   assert.equal(providerWindowLabel({ key: 'grok.local.5h', estimate: false }), 'Local spend 5h');
   assert.equal(providerWindowLabel({ key: 'custom.key', group: 'Quota', span: '5h' }), 'Quota 5h');
   assert.equal(providerWindowLabel({ key: 'custom.key', span: 'weekly' }), 'weekly');
   assert.equal(providerWindowLabel({ key: 'custom.key', group: 'Quota' }), 'custom.key');
   assert.equal(providerWindowLabel({ key: 'custom.key' }), 'custom.key');
-  assert.equal(providerWindowLabel({ key: 'custom.key', group: 'Quota', span: '5h', estimate: true }), 'Quota 5h (est.)');
+  assert.equal(providerWindowLabel({ key: 'custom.key', group: 'Quota', span: '5h', estimate: true }), 'Quota 5h');
 });
 
 test('fitRows blanks a null pass_rate, formats cost and minutes, and greys that row', () => {
@@ -228,4 +230,24 @@ test('sessionProviderOf: own provider, else the seat\'s, else claude', () => {
   assert.equal(sessionProviderOf({ seat: 's1' }, idx), 'grok');
   assert.equal(sessionProviderOf({ seat: 'zz' }, idx), 'claude');
   assert.equal(sessionProviderOf(null, idx), 'claude');
+});
+
+test('Claude seats get a plain claude.ai link; agy falls back to its site when open_url is missing or not https', () => {
+  assert.equal(openLink(seat('claude-1', 'claude')), 'https://claude.ai');
+  assert.equal(openLink(seat('agy-1', 'agy', { open_url: null })), 'https://antigravity.google.com');
+  assert.equal(openLink(seat('agy-1', 'agy', { open_url: 'https://antigravity.google.com/r/inst' })), 'https://antigravity.google.com/r/inst');
+});
+
+test('hasModes: the picker honours modes for every provider, so every seat has the section', () => {
+  assert.equal(PROVIDER_MODES, true);
+  assert.equal(hasModes(seat('claude-1', 'claude')), true);
+  assert.equal(hasModes({ id: 'old' }), true);
+  assert.equal(hasModes(seat('grok-1', 'grok')), true);
+  assert.equal(hasModes(seat('agy-1', 'agy')), true);
+});
+
+test('providerShort keeps the sidebar badge short', () => {
+  assert.equal(providerShort('agy'), 'agy');
+  assert.equal(providerShort('grok'), 'Grok');
+  assert.equal(providerShort('zeta'), 'zeta');
 });

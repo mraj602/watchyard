@@ -213,3 +213,49 @@ func TestFitAggregatesJobOutcomes(t *testing.T) {
 		}
 	}
 }
+
+// A grok or agy seat takes the same picker settings as a Claude seat: PATCH mode and drain,
+// then the machine's /v1/usage reads them back (docs/providers.md, Picker settings).
+func TestProviderSeatModePatch(t *testing.T) {
+	h := startHub(t, "")
+	machine := h.token("machine")
+	owner := ownerToken(t, h)
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	pct := 10.0
+	agy := record.ProviderUsagePayload{Provider: "agy", Account: "default",
+		Reading: &provider.Reading{Known: true, Source: "agy-cli", At: now,
+			Windows: []provider.Window{{Key: "agy.gemini.5h", Group: "gemini", Span: "5h", UsedPct: &pct}}}}
+	if rep := h.ingest(machine, providerUsage(t, h.machine, now, agy, "u00000000000000a1")); len(rep.Rejected) != 0 {
+		t.Fatalf("rejected: %+v", rep)
+	}
+	var acc struct {
+		Accounts []struct {
+			ID string `json:"id"`
+		} `json:"accounts"`
+	}
+	h.get("/v1/accounts?provider=agy", owner, &acc)
+	if len(acc.Accounts) != 1 {
+		t.Fatalf("seats: %+v", acc)
+	}
+	path := "/v1/accounts/" + acc.Accounts[0].ID
+	modeNow := func() string {
+		var u struct {
+			Seats []struct {
+				Mode *string `json:"mode"`
+			} `json:"seats"`
+		}
+		h.get("/v1/usage?provider=agy", machine, &u)
+		if len(u.Seats) != 1 || u.Seats[0].Mode == nil {
+			return ""
+		}
+		return *u.Seats[0].Mode
+	}
+	for _, mode := range []string{"protected", "off", "aggressive"} {
+		if code, b := h.do("PATCH", path, owner, []byte(`{"mode":"`+mode+`"}`)); code != 200 {
+			t.Fatalf("PATCH %s: %d %s", mode, code, b)
+		}
+		if got := modeNow(); got != mode {
+			t.Errorf("after PATCH %s the usage read says %q", mode, got)
+		}
+	}
+}

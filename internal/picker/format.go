@@ -64,6 +64,9 @@ type Doc struct {
 	Warnings           []string `json:"warnings,omitempty"`
 	// Advice is set by --task-kind only.
 	Advice *Advice `json:"advice,omitempty"`
+	// Alternatives are the signed-in grok and agy accounts offered for simpler work (never
+	// picked automatically); always present, with or without --task-kind.
+	Alternatives []Alternative `json:"alternatives"`
 }
 
 // Picked names a pick in Doc.

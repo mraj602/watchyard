@@ -100,8 +100,12 @@ func TestAccountNextAdviceFlagErrors(t *testing.T) {
 	if r := f.run("--no-reserve", "--task-kind", "nonsense"); r.code != 2 {
 		t.Errorf("unknown kind: code %d err %q", r.code, r.errOut)
 	}
-	if r := f.run("--no-reserve", "--provider", "grok"); r.code != 2 {
+	// --provider alone prints that provider's entry now; launching it still needs a kind.
+	if r := f.run("--no-reserve", "--provider", "grok"); r.code != 0 {
 		t.Errorf("--provider alone: code %d err %q", r.code, r.errOut)
+	}
+	if r := f.run("--no-reserve", "--provider", "grok", "--exec"); r.code != 2 {
+		t.Errorf("--provider --exec without a kind: code %d err %q", r.code, r.errOut)
 	}
 	if r := f.run("--no-reserve", "--task-kind", "bounded-fix", "--provider", "nobody"); r.code != 2 {
 		t.Errorf("unknown provider: code %d err %q", r.code, r.errOut)

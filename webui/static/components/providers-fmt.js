@@ -16,6 +16,15 @@ const WINDOW_LABEL = {
   'grok.local.7d': 'Local spend 7d',
 };
 
+// The one switch for the picker-mode section (Accounts page, "How the picker uses this account").
+// Claude seats always have it; set this to true when the Go picker honours modes for grok and agy.
+export const PROVIDER_MODES = true;
+
+// True when the board shows the picker-mode section for this seat.
+export function hasModes(seat) {
+  return providerOf(seat) === 'claude' || PROVIDER_MODES;
+}
+
 function providerIndex(id) {
   const i = PROVIDERS.findIndex((p) => p.id === id);
   return i === -1 ? PROVIDERS.length : i;
@@ -25,6 +34,11 @@ function byText(a, b) {
   if (a < b) return -1;
   if (a > b) return 1;
   return 0;
+}
+
+// Short badge text for tight places (sidebar): 'agy' for Antigravity, else providerName.
+export function providerShort(id) {
+  return id === 'agy' ? 'agy' : providerName(id);
 }
 
 // Known providers keep PROVIDERS order. Anything else follows, A to Z.
@@ -81,11 +95,13 @@ export function tabHash(id) {
   return id === 'claude' ? '#accounts' : `#accounts/${id}`;
 }
 
-// https open_url wins. Otherwise the provider site, or null when it has none.
+// https open_url wins. Otherwise the provider site (Claude: a plain claude.ai link, no account
+// switching), or null for a provider the board does not know.
 export function openLink(seat) {
   const url = seat && seat.open_url;
   if (typeof url === 'string' && url.startsWith('https://')) return url;
   const id = providerOf(seat);
+  if (id === 'claude') return 'https://claude.ai';
   if (id === 'grok') return 'https://grok.com';
   if (id === 'agy') return 'https://antigravity.google.com';
   return null;
@@ -107,7 +123,7 @@ export function sessionOpenLink(session, providerId) {
   return null;
 }
 
-// Label for a provider window. estimate appends ' (est.)'.
+// Label for a provider window.
 export function providerWindowLabel(w) {
   let label = WINDOW_LABEL[w.key];
   if (!label) {
@@ -115,7 +131,6 @@ export function providerWindowLabel(w) {
     else if (w.span) label = w.span;
     else label = w.key;
   }
-  if (w.estimate === true) label += ' (est.)';
   return label;
 }
 
