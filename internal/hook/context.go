@@ -59,6 +59,14 @@ func RunPeersContext(args []string, stdin io.Reader, stdout io.Writer, getenv fu
 	if env.Config.Peers.Enabled && env.Login.HasSeat {
 		text = peers.StartContext(env.Dirs.State.Path, env.Login.Seat.Account)
 	}
+	if env.Config.Hook.ProvidersLine {
+		if l := ProvidersLine(env, time.Now()); l != "" {
+			if text != "" {
+				text += "\n"
+			}
+			text += l
+		}
+	}
 	// A session Smart Account Switch moved gets its one line once, on the resume (setup.md
 	// 8.6, The moved session); nothing about the feature is said to any other session.
 	if note := mover.NewState(env.Dirs.State.Path).TakeNote(p.SessionID, time.Now()); note != "" {

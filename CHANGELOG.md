@@ -8,6 +8,57 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Added
 
+- **Agents: task-kind advice, `wy fit`, `wy bench run` and a providers hook line**
+  (docs/providers.md, Routing facts, fit and bench). `wy account next --task-kind <kind>` adds
+  a facts-only `advice` block per provider and model; `--provider grok|agy --exec -- <prompt>`
+  launches a job there only when `next.may_launch = true` (default false), and a non-Claude
+  provider is never picked automatically. `wy fit` shows n, pass rate, median cost and time per
+  provider, model and task kind (local or `--hub`). `wy bench run` runs a suite (format in
+  `examples/bench`) on named providers in scratch repos, judges each run by its check script,
+  records `source=bench` jobs and refuses plans over the suite's `spend_cap_usd`. New config
+  keys `next.may_launch` and `hook.providers_line` (both default false). Bench jobs are judged
+  by their test verdict alone; lane jobs still need a test and a reviewer pass. Peers records
+  carry `provider` and `model` for hosted sessions. `scripts/grok-lane` is now a shim over
+  `wy grok run`, and the plugin adds a `providers` skill.
+- **Board: provider tabs, open links and Fit** (docs/providers.md, Board). The web board and
+  phone app add an Accounts tab per provider (`#/accounts/<provider>`), provider sign-in state,
+  models and an https-only Open link, provider window labels (estimated windows as spend with a hatched bar),
+  "Open in <Provider>" on session cards, a provider badge in the nav, and a Fit view (`#/fit`;
+  phone Analytics) of n, pass rate, median cost and time per provider, model and task kind
+  from `GET /v1/fit`. `wy board` and the board TUI also open antigravity.google.com links.
+- **Hub: provider accounts and job outcomes** (docs/providers.md, Hub; record.md 4.14, 4.15).
+  Hub migration 0026 adds `seat.provider`, `open_url`, `models_json`, `reading_json` and
+  `reading_at`, and a `job_outcome` table. New record kinds `provider_usage` (one per Grok or
+  agy account, seat `<provider>:<stable id>`, org `<provider>`) and `job_outcome` (same
+  `record_id` with a newer `updated_at` replaces it; resends are no-ops); `wy tick` sends both
+  when `hub.url` is set, at most every 5 minutes. API additions: `Seat.provider`, `open_url`,
+  `models`, `reading_note`; `Window.group` and `estimate`; `provider` and `?provider=` on
+  `GET /v1/usage`; new `GET /v1/fit`; new `fit` stream event. Existing fields are unchanged,
+  older seat records ingest as Claude, and an older hub stores the new kinds untyped.
+- **Jobs: `wy job`, `wy agy run` and job recording in `wy grok run`** (docs/providers.md,
+  Jobs, Capability). `wy job record|verdict|list|measure|facts` keeps one record per job in
+  `<state>/jobs/outcomes.jsonl` (tokens, cost, plan quota used, duration, task kind, lane or
+  bench, verdicts from `test`, `reviewer:<handle>` and an owner override; `self` never
+  counts). `wy job measure` gives pass rate and median cost, quota and duration per provider,
+  model and task kind, null below `tasks.min_samples`. New `wy agy run` runs agy headlessly and
+  records the job (quota from the 5-hour bucket change, an estimate); it passes
+  `--remote-control` while `[providers.agy] remote_control` is true (the default; false opts
+  out). `wy grok run` records only with the new `--task-kind` or `$WY_JOB_ID`; otherwise its
+  output is unchanged. The Stop hook brings a `$WY_JOB_ID` Claude record's duration up to date.
+  New config `[tasks]` (`kinds`, `min_samples`, `window`, `defaults.<kind>`) and
+  `[capability."<provider>/<model>"]` price and `disabled` overrides of the built-in
+  capability facts.
+- **Providers: `wy providers` and `wy account list --providers`** (docs/providers.md). Claude
+  Code, Grok Build and Google's Antigravity CLI (`agy`) sit behind one provider interface
+  (`internal/provider`): install, accounts, plan usage windows, models and browser links.
+  `wy providers [--json]` reports each one; `wy account list --providers --json` prints
+  `{"folders": [...], "providers": [...]}` (`account list --json` alone is unchanged). agy
+  usage comes from `agy -p /usage|/model|/credits --output-format json`, `agy models` and
+  `agy remote-control status` (30 s timeout, answers reused for 5 minutes; an API-key login
+  shows "api-key, no plan quota"); the email from agy's log. The text `account list` lists
+  agy after grok when it is installed. New config tables `[providers.<id>]` (`enabled`, `bin`,
+  `default_model`, `open_url`, `usage_poll`, `remote_control`,
+  `accounts.<key>.label|colour`). No credential file is read and no daemon is started.
 - **`drain_ignore_5h` per account** (setup.md 8.5, Owner drain). With
   `next.accounts.<key>.drain_ignore_5h = true`, an owner-drained account ignores its 5-hour window
   while the drain is on: no 5-hour limit, switch projection, capacity or burst cap in the picker,
@@ -300,6 +351,11 @@ All notable changes to Watchyard are recorded here. The format follows
   as "done" on the first account, and its old peers handle stays an alias so messages to it are
   delivered instead of being refused with `account_mismatch`. Hub schema v22 records where it
   moved from.
+- `wy grok run` and `wy grok status`: run xAI's Grok Build CLI headlessly and read its result, so
+  Claude sessions and orchestrators can hand work to Grok (docs/grok.md).
+- Grok sessions are peers: they appear in `wy peers list` as `<name>@grok.<machine>` and take
+  `wy peers send` (injected when idle, queued when busy). `wy grok list|adopt|forget|usage`,
+  and Grok plan and session usage in `wy account list`. `wy account next` ignores Grok.
 
 ## [1.3.2] - 2026-11-24
 

@@ -51,6 +51,7 @@ func (sb *sandbox) context(args []string, payload string) string {
 
 func TestPeersContextAtSessionStart(t *testing.T) {
 	sb := newSandbox(t)
+	writeHookConfig(t, sb, "[hook]\nproviders_line = false\n") // the default line is not under test here
 	start := `{"session_id":"sess-c1","hook_event_name":"SessionStart","source":"startup"}`
 	other := "cccccccc-0000-4000-8000-000000000009"
 
@@ -141,6 +142,7 @@ func TestReachesOther(t *testing.T) {
 // off too; other sessions get nothing about the feature (setup.md 8.6, The moved session).
 func TestMoveNoteOnResume(t *testing.T) {
 	sb := newSandbox(t)
+	writeHookConfig(t, sb, "[hook]\nproviders_line = false\n")
 	note := "Watchyard moved this session from claude-4 to claude-2 at 10:31 (5h would have hit at 10:48, before its 13:59 reset). Background shells started before are still running but no longer tracked here: check their output files."
 	if err := mover.NewState(sb.state()).WriteNote("sess-m1", note, time.Now()); err != nil {
 		t.Fatal(err)

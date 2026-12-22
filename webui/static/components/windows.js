@@ -3,6 +3,7 @@
 import { h } from './dom.js';
 import { clock, until, pct, humanKey } from '../format.js';
 import { windowPhase } from './accounts-fmt.js';
+import { providerWindowLabel } from './providers-fmt.js';
 
 export { windowPhase };
 
@@ -14,7 +15,11 @@ const LABELS = {
   iguana_necktie: 'Cloud session credits',
 };
 
+// agy. and grok. keys belong to another provider; Claude keys keep the labels above.
+const isProviderKey = (k) => typeof k === 'string' && (k.startsWith('agy.') || k.startsWith('grok.'));
+
 export function windowLabel(w) {
+  if (isProviderKey(w.key) || w.estimate === true) return providerWindowLabel(w);
   if (LABELS[w.key]) return LABELS[w.key];
   if (w.label) return w.label;
   const m = /^seven_day_(.+)$/.exec(w.key);
@@ -88,7 +93,19 @@ export function resetWords(w, now = Date.now(), long = false) {
 }
 
 // One meter row. `full` adds the reset countdown and pace line (Accounts page).
+// An estimate window has no plan limit: its spend and tokens, with an empty hatched bar.
+function estimateRow(w, { seatName, full }) {
+  const label = windowLabel(w);
+  const spend = w.spend_usd != null ? `$${Number(w.spend_usd).toFixed(2)}` : 'no data';
+  const tokens = w.tokens ? ` · ${Number(w.tokens).toLocaleString('en-US')} tokens` : '';
+  return h('div', { class: 'win win-est', 'data-key': `win-${w.key}` },
+    h('div', { class: 'win-head' }, h('span', {}, label), h('span', { class: 'mono' }, spend)),
+    h('div', { class: 'meter meter-est', role: 'img', 'aria-label': `${seatName ? seatName + ' ' : ''}${label}: ${spend}, an estimate with no plan limit` }),
+    full ? h('div', { class: 'win-sub' }, `Estimate: what Watchyard's own runs cost${tokens}. The plan's limit is not known.`) : null);
+}
+
 export function windowRow(w, { seatName, full = false, now = Date.now() } = {}) {
+  if (w.estimate === true && w.used_pct == null) return estimateRow(w, { seatName, full });
   const used = shownUse(w, now);
   const hot = used != null && used >= 90;
   const label = windowLabel(w);
@@ -101,7 +118,7 @@ export function windowRow(w, { seatName, full = false, now = Date.now() } = {}) 
       h('span', { class: `mono${hot ? ' hot' : ''}` }, value, hot ? h('span', { class: 'hot-tag' }, ' high') : null,
         words && !full ? h('span', { class: 'muted win-when' }, ` · ${words}`) : null)),
     h('div', {
-      class: 'meter', role: 'meter', 'aria-valuemin': 0, 'aria-valuemax': 100,
+      class: w.estimate === true ? 'meter meter-est' : 'meter', role: 'meter', 'aria-valuemin': 0, 'aria-valuemax': 100,
       'aria-valuenow': used == null ? undefined : Math.round(used),
       'aria-label': `${seatName ? seatName + ' ' : ''}${label} used`,
     }, h('div', { class: 'meter-fill', style: { width: `${Math.min(100, Math.max(0, used || 0))}%` } })),

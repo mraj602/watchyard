@@ -13,7 +13,7 @@ import (
 var (
 	focusRe     = regexp.MustCompile(`^(warp|warppreview)://session/[0-9a-f]{32}$`)
 	tabConfigRe = regexp.MustCompile(`^(?:warp|warppreview)://tab_config/([a-z0-9-]+)$`)
-	remoteRe    = regexp.MustCompile(`^https://claude\.ai/[\x21-\x7e]*$`)
+	remoteRe    = regexp.MustCompile(`^https://(claude\.ai|antigravity\.google\.com)/[\x21-\x7e]*$`)
 )
 
 const maxURL = 128

@@ -45,6 +45,10 @@ func Fixtures(now time.Time) *Data {
 		}
 		return w
 	}
+	agyWin := func(key, label, group string, used float64, resets string) M {
+		return M{"key": key, "label": label, "group": group, "estimate": false, "used_pct": used, "peak_pct": used, "resets_at": resets,
+			"started_at": nil, "unused_pct": nil, "source": "agy", "updated_at": ago(40 * time.Second)}
+	}
 	place := func(mid, name, slot string) M {
 		return M{"machine": mid, "machine_name": name, "slot": slot, "tab_id": nil}
 	}
@@ -103,6 +107,37 @@ func Fixtures(now time.Time) *Data {
 			"extra_usage": nil, "spend": nil, "web_raw_at": ago(40 * min),
 			"places": []M{}, "live_sessions": 0,
 			"signed_out": []M{{"machine": "m_gpu", "machine_name": "gpu-box", "slot": "~/.claude-4", "since": ago(2 * hour)}},
+		},
+		{
+			// A Grok seat: the plan reading is unknown, so both windows are local estimates.
+			"id": "seat_grok", "provider": "grok", "account": "3f1c6a2e-0000-4000-8000-000000000041", "org": "9b20d4f1-0000-4000-8000-000000000003",
+			"email": "you@grok.example", "org_name": nil, "plan": "SuperGrok", "label": "grok", "colour": "#444B52", "mode": nil,
+			"order": 4, "hidden": false,
+			"open_url": "https://grok.com", "models": []string{"grok-4.7", "grok-4.7-fast"},
+			"reading_note": "Grok plan usage is not available; local spend is an estimate",
+			"windows": []M{
+				{"key": "grok.local.5h", "label": "5-hour", "group": "Local estimate", "estimate": true, "used_pct": nil, "peak_pct": nil, "resets_at": nil,
+					"started_at": nil, "unused_pct": nil, "source": "local", "updated_at": ago(40 * time.Second), "spend_usd": 0.84, "tokens": 412000},
+				{"key": "grok.local.7d", "label": "7-day", "group": "Local estimate", "estimate": true, "used_pct": nil, "peak_pct": nil, "resets_at": nil,
+					"started_at": nil, "unused_pct": nil, "source": "local", "updated_at": ago(40 * time.Second), "spend_usd": 6.12, "tokens": 3050000},
+			},
+			"extra_usage": nil, "spend": nil, "web_raw_at": nil,
+			"places": []M{place("m_gpu", "gpu-box", "~/.grok")}, "live_sessions": 0,
+		},
+		{
+			// An Antigravity seat: Gemini and third-party models have separate 5-hour and weekly bars.
+			"id": "seat_agy", "provider": "agy", "account": "3f1c6a2e-0000-4000-8000-000000000051", "org": "9b20d4f1-0000-4000-8000-000000000003",
+			"email": "you@agy.example", "org_name": nil, "plan": "AI Pro", "label": "agy", "colour": "#1A73E8", "mode": nil,
+			"order": 5, "hidden": false,
+			"open_url": "https://antigravity.google.com", "models": []string{"gemini-3-pro", "claude-sonnet-4-5"}, "reading_note": nil,
+			"windows": []M{
+				agyWin("agy.gemini.5h", "5-hour", "Gemini", 34, in(2*hour)),
+				agyWin("agy.gemini.weekly", "Weekly", "Gemini", 19, in(4*24*hour)),
+				agyWin("agy.3p.5h", "5-hour", "Third-party models", 62, in(90*min)),
+				agyWin("agy.3p.weekly", "Weekly", "Third-party models", 41, in(4*24*hour)),
+			},
+			"extra_usage": nil, "spend": nil, "web_raw_at": nil,
+			"places": []M{place("m_laptop", "laptop", "~/.antigravity")}, "live_sessions": 0,
 		},
 	}
 
@@ -262,4 +297,28 @@ func (d *Data) SessionDetail(id string) (M, bool) {
 	out["timeline"] = d.Timeline(s)
 	out["tokens"] = M{"input": 182340, "output": 41210, "cache_read": 5120033, "cache_write": 310442, "replies": 37, "api_usd": 4.82}
 	return out, true
+}
+
+// Fit is the /v1/fit fixture: some groups are under min_samples (n < 5) so the board greys them.
+func (d *Data) Fit(window string, minSamples int) M {
+	if minSamples <= 0 {
+		minSamples = 5
+	}
+	g := func(provider, model, kind string, n, pass, fail int, rate any, cost, quota, dur any) M {
+		return M{"provider": provider, "model": model, "task_kind": kind, "jobs": n, "n": n, "pass": pass, "fail": fail, "partial": n - pass - fail,
+			"pass_rate": rate, "median_cost_usd": cost, "median_quota_pct": quota, "median_duration_s": dur, "lane_n": n, "bench_n": 0}
+	}
+	groups := []M{
+		g("claude", "claude-opus-4-7", "implement", 24, 21, 2, 0.875, 1.9, 3.2, 1260.0),
+		g("claude", "claude-sonnet-4-6", "implement", 31, 24, 5, 0.774, 0.62, 1.1, 840.0),
+		g("grok", "grok-4.7", "implement", 12, 8, 3, 0.667, 0.41, nil, 600.0),
+		g("agy", "gemini-3-pro", "implement", 2, 1, 1, nil, 0.0, 2.0, 420.0),
+		g("claude", "claude-opus-4-7", "review", 9, 8, 1, 0.889, 0.74, 1.2, 300.0),
+		g("grok", "grok-4.7", "review", 3, 3, 0, nil, 0.1, nil, 180.0),
+	}
+	out := []M{}
+	for _, x := range groups {
+		out = append(out, x)
+	}
+	return M{"window": window, "since": ts(d.Now.Add(-30 * 24 * time.Hour)), "until": ts(d.Now), "min_samples": minSamples, "groups": out}
 }

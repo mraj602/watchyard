@@ -109,6 +109,8 @@ var handlerRoutes = []Route{
 
 	// Seat usage for `wy account next` on a machine (setup.md 8.5).
 	{Method: "GET", Path: "/v1/usage", Scopes: []string{"read", "write"}},
+	// Job outcomes measured per provider, model and task kind (record.md 4.15).
+	{Method: "GET", Path: "/v1/fit", Scopes: []string{"read", "write"}},
 
 	// Seats (desktop.md C10, pwa.md Accounts).
 	{Method: "PATCH", Path: "/v1/accounts/{seat}", Scopes: []string{"owner"}},

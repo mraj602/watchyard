@@ -1,6 +1,7 @@
 // Limit windows: labels, order, pace and "most room" (webui components/windows.js, views/accounts.js).
 import type { Seat, Window } from '../../contract/api';
 import { clock, humanKey, until } from './core';
+import { providerWindowLabel } from './providers';
 
 const LABELS: Record<string, string> = {
   five_hour: '5-hour',
@@ -10,8 +11,9 @@ const LABELS: Record<string, string> = {
   iguana_necktie: 'Cloud session credits',
 };
 
-export function windowLabel(w: Pick<Window, 'key' | 'label'>): string {
+export function windowLabel(w: Pick<Window, 'key' | 'label'> & { group?: string | null; estimate?: boolean }): string {
   if (LABELS[w.key]) return LABELS[w.key]!;
+  if (/^(agy|grok)\./.test(w.key) || w.estimate === true) return providerWindowLabel(w);
   if (w.label) return w.label;
   const m = /^seven_day_(.+)$/.exec(w.key);
   return m ? `7-day · ${humanKey(m[1])}` : humanKey(w.key);
@@ -161,4 +163,18 @@ export function tighterWindow(s: Pick<Seat, 'windows'>, now: number): { key: 'fi
   return u.five > u.seven || (u.five === u.seven && !u.sevenW && !!u.fiveW)
     ? { key: 'five_hour', short: '5 h', used: u.five, ...(u.fiveW ? { w: u.fiveW } : {}) }
     : { key: 'seven_day', short: '7 d', used: u.seven, ...(u.sevenW ? { w: u.sevenW } : {}) };
+}
+
+/**
+ * The most-used window of a seat of any provider (Grok and agy keys are neither five_hour nor
+ * seven_day); null with no percentage reading. Local estimates carry no percentage and are skipped.
+ */
+export function tighterAny(s: Pick<Seat, 'windows'>, now: number): { w: Window; used: number; short: string } | null {
+  let best: { w: Window; used: number; short: string } | null = null;
+  for (const w of s.windows ?? []) {
+    if (!reading(w)) continue;
+    const used = windowPhase(w, now) === 'current' ? (w.used_pct as number) : 0;
+    if (!best || used > best.used) best = { w, used, short: windowLabel(w) };
+  }
+  return best;
 }

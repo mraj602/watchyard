@@ -167,6 +167,12 @@ export interface Window {
   pace?: { projected_pct: number; full_at?: Iso | null; basis?: 'recent' | 'average'; rate_per_hour?: number; band: 'comfortable' | 'on_track' | 'fast' | 'runaway' } | null;
   /** current: resets ahead; reset: resets_at passed (used 0 since); idle: not started (hubs before it omit it). */
   state?: 'current' | 'reset' | 'idle';
+  /** Provider windows (providers.md): the bar's group name, e.g. "Gemini". */
+  group?: string | null;
+  /** True for a local estimate (Grok): used_pct is null and spend_usd / tokens carry the figure. */
+  estimate?: boolean;
+  spend_usd?: number | null;
+  tokens?: number | null;
 }
 
 /** api.yaml Seat.mode: the picker's use of an account. */
@@ -187,6 +193,14 @@ export interface SeatPatch {
 /** api.yaml Seat (an account card). */
 export interface Seat {
   id: string;
+  /** claude, grok or agy; a hub before providers omits it (claude). */
+  provider?: string | null;
+  /** The provider's account page (https only) or null. */
+  open_url?: string | null;
+  /** Models the account can use; [] for Claude. */
+  models?: string[];
+  /** Said verbatim when the plan reading is unknown. */
+  reading_note?: string | null;
   account: string;
   org: string;
   email?: string | null;

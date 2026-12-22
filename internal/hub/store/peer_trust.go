@@ -162,7 +162,7 @@ func (s *Store) PeerTrustUse(ctx context.Context, machine, kind string, sinceMS,
 // an account with no labelled seat is absent.
 func (s *Store) AccountLabels(ctx context.Context) (map[string]string, error) {
 	rows, err := s.r.QueryContext(ctx, `SELECT account_uuid, label FROM seat
-		WHERE account_uuid IS NOT NULL AND label IS NOT NULL AND label != '' ORDER BY id`)
+		WHERE provider = 'claude' AND account_uuid IS NOT NULL AND label IS NOT NULL AND label != '' ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}

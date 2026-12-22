@@ -119,6 +119,18 @@ type Config struct {
 	} `toml:"peers"`
 	// Next is the [next] table of `wy account next` (docs/spec/setup.md 8.5).
 	Next Next `toml:"next"`
+	// Hook is the [hook] table: optional SessionStart additions.
+	Hook struct {
+		// ProvidersLine adds one short factual line about the available providers (default on).
+		ProvidersLine bool `toml:"providers_line"`
+	} `toml:"hook"`
+	// Providers are the [providers.<id>] tables (docs/providers.md).
+	Providers map[string]ProviderConfig `toml:"providers"`
+	// Tasks is the [tasks] table: job kinds and measuring (docs/providers.md, Jobs).
+	Tasks Tasks `toml:"tasks"`
+	// Capability are the [capability."<provider>/<model>"] overrides of the built-in
+	// capability facts (internal/provider/capability).
+	Capability map[string]CapabilityOverride `toml:"capability"`
 	// Account is the [account] table: Smart Account Switch (setup.md 8.6). SmartSwitch on
 	// lets `wy tick` move sessions by itself (default off; `wy move` by hand works either way).
 	// MoveLaunch is the command a moved session is started with ({dir}, {n}, {label}; empty:
@@ -201,15 +213,18 @@ type Config struct {
 // Next is the [next] table: the global settings of `wy account next` and, under
 // next.accounts, the settings of each account keyed by email, seat id, folder or label.
 type Next struct {
-	Strategy     string                 `toml:"strategy"`
-	Model        string                 `toml:"model"`
-	Session5h    float64                `toml:"session_5h"`
-	Session7d    float64                `toml:"session_7d"`
-	SessionMin   float64                `toml:"session_min"`
-	StaleMin     float64                `toml:"stale_min"`
-	ReserveMin   float64                `toml:"reserve_min"`
-	StickyMargin float64                `toml:"sticky_margin"`
-	Accounts     map[string]NextAccount `toml:"accounts"`
+	Strategy     string  `toml:"strategy"`
+	Model        string  `toml:"model"`
+	Session5h    float64 `toml:"session_5h"`
+	Session7d    float64 `toml:"session_7d"`
+	SessionMin   float64 `toml:"session_min"`
+	StaleMin     float64 `toml:"stale_min"`
+	ReserveMin   float64 `toml:"reserve_min"`
+	StickyMargin float64 `toml:"sticky_margin"`
+	// MayLaunch lets account-next start a Grok or agy job (default false). Claude picking
+	// is unaffected.
+	MayLaunch bool                   `toml:"may_launch"`
+	Accounts  map[string]NextAccount `toml:"accounts"`
 }
 
 // NextAccount is one next.accounts.<key> table. A zero number means unset.
@@ -267,6 +282,10 @@ func Defaults() Config {
 	c.Slots.Labels = map[string]string{}
 	c.Slots.Colours = map[string]string{}
 	c.Slots.Modes = map[string]string{}
+	c.Providers = map[string]ProviderConfig{}
+	c.Tasks = Tasks{Kinds: append([]string(nil), DefaultTaskKinds...), MinSamples: defaultMinSamples,
+		Window: defaultTaskWindow, Defaults: map[string]string{}}
+	c.Capability = map[string]CapabilityOverride{}
 	c.Share.MCPExclude = []string{}
 	c.Statusline.Show = true
 	c.Terminal.Band = true
@@ -274,6 +293,7 @@ func Defaults() Config {
 	c.Terminal.Source = TerminalSourceAuto
 	c.Peers.Delivery = "honest"
 	c.Peers.HubMayWiden = true
+	c.Hook.ProvidersLine = true
 	c.Account.SmartSwitchScope = "all"
 	c.Account.MoveOrgs = "any"
 	c.Account.MoveNotify = true
@@ -333,6 +353,8 @@ var known = map[string]spec{
 	"share.mcp":                  {kind: kMCP, def: ""},
 	"share.mcp_exclude":          {kind: kStrings, def: []any{}},
 	"terminal.titles":            {kind: kBool, def: false, managed: "wy term titles on|off"},
+	"next.may_launch":            {kind: kBool, def: false},
+	"hook.providers_line":        {kind: kBool, def: true},
 	"terminal.band":              {kind: kBool, def: true},
 	"terminal.pane_auto_open":    {kind: kBool, def: true},
 	"terminal.source":            {kind: kString, def: TerminalSourceAuto},
@@ -480,7 +502,9 @@ func Known() []string {
 	for k := range known {
 		out = append(out, k)
 	}
-	out = append(out, labelsPrefix+"<slot>", coloursPrefix+"<slot>", modesPrefix+"<slot>", nextAccountsPrefix+"<account>.<field>")
+	out = append(out, labelsPrefix+"<slot>", coloursPrefix+"<slot>", modesPrefix+"<slot>", nextAccountsPrefix+"<account>.<field>",
+		providersPrefix+"<id>.<field>", providersPrefix+"<id>.accounts.<account>.<label|colour>",
+		tasksDefaultsPrefix+"<kind>", capabilityPrefix+"<provider>/<model>.<field>")
 	sort.Strings(out)
 	return out
 }
@@ -543,7 +567,7 @@ func (f *File) Typed() (Config, error) {
 	for k := range known {
 		keys = append(keys, k)
 	}
-	keys = append(keys, "slots.labels", "slots.colours", "slots.modes", "next.accounts")
+	keys = append(keys, "slots.labels", "slots.colours", "slots.modes", "next.accounts", "providers", "tasks.defaults", "capability")
 	sort.Strings(keys)
 	for _, k := range keys {
 		parts := strings.Split(k, ".")
@@ -600,6 +624,24 @@ func (c *Config) normalize() {
 	if c.Next.Accounts == nil {
 		c.Next.Accounts = map[string]NextAccount{}
 	}
+	if c.Providers == nil {
+		c.Providers = map[string]ProviderConfig{}
+	}
+	if c.Tasks.Kinds == nil {
+		c.Tasks.Kinds = append([]string(nil), DefaultTaskKinds...)
+	}
+	if c.Tasks.MinSamples <= 0 {
+		c.Tasks.MinSamples = defaultMinSamples
+	}
+	if c.Tasks.Window == "" {
+		c.Tasks.Window = defaultTaskWindow
+	}
+	if c.Tasks.Defaults == nil {
+		c.Tasks.Defaults = map[string]string{}
+	}
+	if c.Capability == nil {
+		c.Capability = map[string]CapabilityOverride{}
+	}
 }
 
 // Get returns the value of key: the stored value, else the default of a known key.
@@ -611,13 +653,29 @@ func (f *File) Get(key string) (any, error) {
 	if sp, ok := known[key]; ok {
 		return sp.def, nil
 	}
-	if key == "slots.labels" || key == "slots.colours" || key == "slots.modes" || key == "next.accounts" {
+	if key == "slots.labels" || key == "slots.colours" || key == "slots.modes" || key == "next.accounts" || key == "providers" ||
+		key == "tasks.defaults" || key == "capability" {
 		return map[string]any{}, nil
 	}
 	return nil, fmt.Errorf("%w: %s", ErrNotFound, key)
 }
 
 func (f *File) lookup(key string) (any, bool) {
+	if model, field, ok := capabilityKey(key); ok {
+		m, _ := lookupPath(f.doc, []string{"capability", model}).(map[string]any)
+		v, ok := m[field]
+		return v, ok
+	}
+	if kind, ok := taskDefaultKey(key); ok {
+		m, _ := lookupPath(f.doc, []string{"tasks", "defaults"}).(map[string]any)
+		v, ok := m[kind]
+		return v, ok
+	}
+	if id, acct, field, ok := providerKey(key); ok {
+		m, _ := lookupPath(f.doc, providerPath(id, acct)).(map[string]any)
+		v, ok := m[field]
+		return v, ok
+	}
 	if acct, field, ok := nextAccountKey(key); ok {
 		m, _ := lookupPath(f.doc, []string{"next", "accounts", acct}).(map[string]any)
 		v, ok := m[field]
@@ -654,6 +712,48 @@ func (f *File) Set(key string, args []string) error { return f.set(key, args, fa
 
 // set is Set; fromPlan allows managed keys (SetJSON, the path a setup plan takes).
 func (f *File) set(key string, args []string, fromPlan bool) error {
+	if strings.HasPrefix(key, capabilityPrefix) {
+		model, field, ok := capabilityKey(key)
+		if !ok {
+			return capabilityKeyUsage()
+		}
+		if len(args) != 1 {
+			return fmt.Errorf("%s takes exactly one value", key)
+		}
+		val, err := parseCapabilityField(key, field, args[0])
+		if err != nil {
+			return err
+		}
+		f.table("capability", model)[field] = val
+		return nil
+	}
+	if strings.HasPrefix(key, tasksDefaultsPrefix) {
+		kind, ok := taskDefaultKey(key)
+		if !ok || len(args) != 1 {
+			return fmt.Errorf("usage: tasks.defaults.<kind> <provider>/<model>")
+		}
+		val, err := parseTaskDefault(key, args[0])
+		if err != nil {
+			return err
+		}
+		f.table("tasks", "defaults")[kind] = val
+		return nil
+	}
+	if strings.HasPrefix(key, providersPrefix) {
+		id, acct, field, ok := providerKey(key)
+		if !ok {
+			return providerKeyUsage()
+		}
+		if len(args) != 1 {
+			return fmt.Errorf("%s takes exactly one value", key)
+		}
+		val, err := parseProviderField(key, field, args[0])
+		if err != nil {
+			return err
+		}
+		f.table(providerPath(id, acct)...)[field] = val
+		return nil
+	}
 	if strings.HasPrefix(key, nextAccountsPrefix) {
 		acct, field, ok := nextAccountKey(key)
 		if !ok {
@@ -698,6 +798,11 @@ func (f *File) set(key string, args []string, fromPlan bool) error {
 	val, err := parse(key, sp.kind, args)
 	if err != nil {
 		return err
+	}
+	if key == "tasks.kinds" {
+		if err := checkTaskKinds(val); err != nil {
+			return err
+		}
 	}
 	parts := strings.Split(key, ".")
 	f.table(parts[:len(parts)-1]...)[parts[len(parts)-1]] = val
@@ -785,6 +890,10 @@ func parse(key string, k kind, args []string) (any, error) {
 		if err := CheckSwitchScope(v); err != nil {
 			return nil, err
 		}
+	case "tasks.window":
+		if _, err := ParseTaskWindow(v); err != nil {
+			return nil, err
+		}
 	case "account.move_orgs":
 		if v != "any" && v != "same-first" && v != "same" {
 			return nil, fmt.Errorf("account.move_orgs: want any, same-first or same, got %q", v)
@@ -832,6 +941,18 @@ func (f *File) Unknown() []string {
 			}
 			if full == "next.accounts" {
 				out = append(out, unknownNextAccountKeys(v)...)
+				continue
+			}
+			if full == "providers" {
+				out = append(out, unknownProviderKeys(v)...)
+				continue
+			}
+			if full == "capability" {
+				out = append(out, unknownCapabilityKeys(v)...)
+				continue
+			}
+			if full == "tasks.defaults" {
+				out = append(out, unknownTaskDefaultKeys(v)...)
 				continue
 			}
 			if sub, ok := v.(map[string]any); ok && isKnownTable(full) {
@@ -949,6 +1070,29 @@ func (f *File) SetJSON(key string, raw json.RawMessage) error {
 // Delete removes a key from the file (a free-form slot key, or a share.* key). A missing
 // key is not an error.
 func (f *File) Delete(key string) error {
+	if model, field, ok := capabilityKey(key); ok {
+		if m, ok := lookupPath(f.doc, []string{"capability", model}).(map[string]any); ok {
+			delete(m, field)
+			if len(m) == 0 {
+				if c, ok := f.doc["capability"].(map[string]any); ok {
+					delete(c, model)
+				}
+			}
+		}
+		return nil
+	}
+	if kind, ok := taskDefaultKey(key); ok {
+		if m, ok := lookupPath(f.doc, []string{"tasks", "defaults"}).(map[string]any); ok {
+			delete(m, kind)
+		}
+		return nil
+	}
+	if id, acct, field, ok := providerKey(key); ok {
+		if m, ok := lookupPath(f.doc, providerPath(id, acct)).(map[string]any); ok {
+			delete(m, field)
+		}
+		return nil
+	}
 	if acct, field, ok := nextAccountKey(key); ok {
 		if m, ok := lookupPath(f.doc, []string{"next", "accounts", acct}).(map[string]any); ok {
 			delete(m, field)

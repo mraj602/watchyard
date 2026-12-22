@@ -5,6 +5,7 @@ import { dot, copyButton, ask } from '../components/cards.js';
 import { seatIndex, sessionSeat } from '../components/seat.js';
 import { stateTag, stateInfo, isEnded, isHistory } from '../components/state.js';
 import { clock, ago, agoLabel, dateTime, timeOfDay, day, pct, projectOf, compact, humanKey, httpsUrl, subtitleOf } from '../format.js';
+import { sessionOpenLink, sessionProviderOf, providerName } from '../components/providers-fmt.js';
 import { openDetail } from '../store.js';
 import { alertButtons, alertLine, alertText } from '../components/alerts.js';
 import { getAlert, getSwitches } from '../api.js';
@@ -81,7 +82,8 @@ export function render({ store, route, now }) {
   const name = s.project || s.cwd ? projectOf(s) : imported ? 'Imported session' : 'Session';
   const since = ago(s.state_since, now);
   // An imported session cannot be reopened in the Claude app (D3).
-  const remote = imported ? null : httpsUrl(s.remote_url);
+  const pid = sessionProviderOf(s, idx);
+  const remote = imported || !sessionOpenLink(s, pid) ? null : httpsUrl(s.remote_url);
   // Open but never sent a hook event: Claude Code loads hooks when a session starts, so a
   // session that was already running when Watchyard was set up only shows up in listings.
   const noHooks = !imported && !isEnded(s) && tl.length === 0 && !s.last_event_at;
@@ -111,14 +113,14 @@ export function render({ store, route, now }) {
         s.machine_stale ? h('span', { class: 'flag' }, ' · machine quiet') : null)),
 
     h('div', { class: 'actions session-actions' },
-      remote ? h('a', { class: 'btn btn-primary', href: remote, target: '_blank', rel: 'noopener noreferrer', title: 'Opens this session in the Claude app or claude.ai' }, 'Open in Claude') : null,
+      remote ? h('a', { class: 'btn btn-primary', href: remote, target: '_blank', rel: 'noopener noreferrer', title: pid === 'claude' ? 'Opens this session in the Claude app or claude.ai' : `Opens this session in ${providerName(pid)}` }, `Open in ${providerName(pid)}`) : null,
       s.resume ? copyButton(s.resume, 'Copy resume command', 'copy-resume') : null,
       alertButtons(s)),
     s.alert ? h('p', { class: 'muted small alert-meta' }, 'Alert: ', alertLine(s.alert, now)) : null,
     linked && (!s.alert || s.alert.id !== linked.id) ? h('p', { class: 'muted small alert-meta' }, `The alert you opened: ${alertText(linked, now)}`) : null,
     imported ? h('p', { class: 'calm small', 'data-key': 'imported-note' }, isHistory(s) ? 'Imported from history: the hub has no project, folder or messages for this session.' : 'Imported from history: the hub never saw this session live, so it cannot be reopened in the Claude app.') : null,
     s.resume ? h('pre', { class: 'cmd mono small' }, s.resume) : null,
-    remote ? h('p', { class: 'muted small' }, 'The Claude app is signed in to one account at a time: if it shows another account, use the resume command.') : null,
+    remote && pid === 'claude' ? h('p', { class: 'muted small' }, 'The Claude app is signed in to one account at a time: if it shows another account, use the resume command.') : null,
 
     text ? h('section', { class: `card quote needs-${info.cls}`, 'aria-label': waits ? 'Question' : 'Last message' },
       h('div', { class: 'quote-label' }, waits ? 'Waiting on you' : 'Last message'),

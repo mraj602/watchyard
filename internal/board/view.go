@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -222,4 +223,19 @@ func (v View) Check() error {
 		}
 	}
 	return nil
+}
+
+// remotePrefixes are the https origins a row's RemoteURL may point at: claude.ai for Claude
+// sessions, and the Antigravity web origin for agy remote-control links
+// (https://antigravity.google.com/r/<instance>?p=c/<conversation>). Grok has no session link.
+var remotePrefixes = []string{"https://claude.ai/", "https://antigravity.google.com/"}
+
+// IsRemoteURL reports whether u starts with a provider origin a renderer may link to.
+func IsRemoteURL(u string) bool {
+	for _, p := range remotePrefixes {
+		if strings.HasPrefix(u, p) {
+			return true
+		}
+	}
+	return false
 }

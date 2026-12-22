@@ -228,6 +228,13 @@ type SeatRow struct {
 	Places                              []Place
 	SignedOut                           []SlotPlace
 	LiveSessions                        int
+	// Provider is seat.provider ("claude" for every Claude seat; v26, docs/providers.md).
+	// OpenURL, Models and Reading are the newest provider_usage of a non-Claude seat (nil
+	// otherwise); ReadingAt is its time in ms.
+	Provider        string
+	OpenURL         *string
+	Models, Reading json.RawMessage
+	ReadingAt       int64
 }
 
 // SlotPlace is a Claude Code folder whose login was this seat until it logged out: its open
@@ -253,7 +260,8 @@ type Place struct {
 
 // Seats lists seats in display order.
 func (s *Store) Seats(ctx context.Context, includeHidden bool, now time.Time) ([]SeatRow, error) {
-	q := `SELECT se.id, se.account_uuid, se.org_uuid, a.email, o.name, o.plan, se.label, se.colour, se.pick_mode, se.sort_order, ` + seatHiddenSQL + `, se.pick_off, se.drain_until
+	q := `SELECT se.id, se.account_uuid, se.org_uuid, a.email, o.name, o.plan, se.label, se.colour, se.pick_mode, se.sort_order, ` + seatHiddenSQL + `, se.pick_off, se.drain_until,
+		se.provider, se.open_url, se.models_json, se.reading_json, se.reading_at
 		FROM seat se LEFT JOIN account a ON a.uuid = se.account_uuid LEFT JOIN org o ON o.uuid = se.org_uuid`
 	if !includeHidden {
 		q += ` WHERE NOT ` + seatHiddenSQL
@@ -267,13 +275,22 @@ func (s *Store) Seats(ctx context.Context, includeHidden bool, now time.Time) ([
 		var r SeatRow
 		var email, orgName, plan, label, colour, mode sql.NullString
 		var hidden, off int
-		var drain sql.NullInt64
-		if err := rows.Scan(&r.ID, &r.Account, &r.Org, &email, &orgName, &plan, &label, &colour, &mode, &r.Order, &hidden, &off, &drain); err != nil {
+		var drain, readingAt sql.NullInt64
+		var openURL, models, reading sql.NullString
+		if err := rows.Scan(&r.ID, &r.Account, &r.Org, &email, &orgName, &plan, &label, &colour, &mode, &r.Order, &hidden, &off, &drain,
+			&r.Provider, &openURL, &models, &reading, &readingAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		r.Email, r.OrgName, r.Plan, r.Label, r.Colour, r.Hidden = ns(email), ns(orgName), ns(plan), ns(label), ns(colour), hidden == 1
 		r.Mode = ns(mode)
+		r.OpenURL, r.ReadingAt = ns(openURL), readingAt.Int64
+		if models.Valid {
+			r.Models = json.RawMessage(models.String)
+		}
+		if reading.Valid {
+			r.Reading = json.RawMessage(reading.String)
+		}
 		if off == 1 {
 			o := PickOff
 			r.Mode = &o

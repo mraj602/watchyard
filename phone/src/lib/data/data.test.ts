@@ -139,9 +139,9 @@ describe('poller', () => {
     let n = 0;
     const route = (url: string) => {
       n++;
-      if (url.endsWith('/v1/overview')) return response(200, overview);
+      if (url.includes('/v1/overview')) return response(200, overview);
       if (url.includes('/v1/sessions')) return response(200, { sessions, next: null });
-      if (url.endsWith('/v1/accounts')) return response(200, { accounts });
+      if (url.includes('/v1/accounts?')) return response(200, { accounts });
       if (url.includes('/v1/alerts')) return response(200, { alerts, next: null });
       return response(404, {});
     };
@@ -233,9 +233,9 @@ describe('poller', () => {
     const t = setup({
       handler: (url) => {
         if (down) return Promise.reject(new Error('Network request failed'));
-        if (url.endsWith('/v1/overview')) return response(200, overview);
+        if (url.includes('/v1/overview')) return response(200, overview);
         if (url.includes('/v1/sessions')) return response(200, { sessions });
-        if (url.endsWith('/v1/accounts')) return response(200, { accounts });
+        if (url.includes('/v1/accounts?')) return response(200, { accounts });
         return response(200, { alerts });
       },
     });
@@ -252,7 +252,7 @@ describe('poller', () => {
   });
 
   it('a 5xx on one reply counts as offline, not as a partial load', async () => {
-    const t = setup({ handler: (url) => (url.endsWith('/v1/accounts') ? response(500, 'x') : response(200, url.includes('sessions') ? { sessions } : url.includes('alerts') ? { alerts } : overview)) });
+    const t = setup({ handler: (url) => (url.includes('/v1/accounts?') ? response(500, 'x') : response(200, url.includes('sessions') ? { sessions } : url.includes('alerts') ? { alerts } : overview)) });
     t.poller.start();
     await flush();
     expect(t.dispatched.map((a) => a.type)).toEqual(['offline']);
@@ -281,7 +281,7 @@ describe('poller', () => {
   it('a refresh that finishes after stop() writes nothing (unpair during a request)', async () => {
     let release: (r: ReturnType<typeof response>) => void = () => {};
     const gate = new Promise<ReturnType<typeof response>>((r) => (release = r));
-    const t = setup({ handler: (url) => (url.endsWith('/v1/overview') ? (gate as never) : response(200, url.includes('sessions') ? { sessions } : url.includes('alerts') ? { alerts } : { accounts }) ) });
+    const t = setup({ handler: (url) => (url.includes('/v1/overview') ? (gate as never) : response(200, url.includes('sessions') ? { sessions } : url.includes('alerts') ? { alerts } : { accounts }) ) });
     t.poller.start();
     await flush();
     t.poller.stop();

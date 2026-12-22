@@ -12,7 +12,7 @@ if (/^import /m.test(src)) throw new Error('accounts-fmt.js must stay pure');
 const names = [...src.matchAll(/^export (?:function|const) ([A-Za-z0-9_]+)/gm)].map((m) => m[1]);
 const raw = vm.runInNewContext(`(function () {\n${src.replace(/^export /gm, '')}\nreturn { ${names.join(', ')} };\n})()`, { Date, Number, Math, Set });
 const plain = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
-const { mostRoom, tighter, attention, effectiveUse, windowPhase } = raw;
+const { mostRoom, tighter, tighterAny, attention, effectiveUse, windowPhase } = raw;
 
 const NOW = Date.parse('2026-10-17T12:00:00Z');
 const at = (h) => new Date(NOW + h * 36e5).toISOString();
@@ -110,4 +110,16 @@ test('a passed reset shows 0 % with the time it reset (phase reset), not a count
   assert.deepEqual(plain(t), { key: 'five_hour', label: '5 h', used: 0, phase: 'reset', resets_at: at(-76) });
   // an older hub that still sends the pre-reset number: it counts as 0 too
   assert.equal(effectiveUse(seat('x', win('five_hour', 64, -76)), 'five_hour', NOW), 0);
+});
+
+test('tighterAny reads non-Claude windows and skips estimates', () => {
+  const agy = seat('agy', win('agy.gemini.5h', 40, 3), win('agy.3p.weekly', 70, 50));
+  assert.equal(tighterAny(agy, NOW).w.key, 'agy.3p.weekly');
+  assert.equal(tighterAny(agy, NOW).used, 70);
+  const grok = seat('grok', { key: 'grok.local.5h', used_pct: null, estimate: true, spend_usd: 1.2, resets_at: at(2) });
+  assert.equal(tighterAny(grok, NOW), null);
+  assert.equal(tighterAny(seat('none'), NOW), null);
+  // a window that has reset counts as 0
+  const old = seat('o', win('agy.gemini.5h', 90, -1));
+  assert.equal(tighterAny(old, NOW).used, 0);
 });
