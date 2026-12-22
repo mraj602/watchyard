@@ -186,7 +186,7 @@ func execute(h Host, l Launch, t Target, template, note, log string, fallback *R
 		}
 	}
 	watch := func() started {
-		return started{since: time.Now(), log: log, off: fileSize(log), size: transcriptSize(t.Dir, l.SessionID)}
+		return started{since: time.Now(), log: log, off: fileSize(log), size: TranscriptSize(t.Dir, l.SessionID)}
 	}
 	switch l.Kind {
 	case KindTmux:

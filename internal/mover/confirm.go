@@ -115,7 +115,8 @@ func fileSize(path string) int64 {
 	return fi.Size()
 }
 
-func transcriptSize(dir, sid string) int64 {
+// TranscriptSize is the size of session sid's transcript under config folder dir (0: none).
+func TranscriptSize(dir, sid string) int64 {
 	if !sidRe.MatchString(sid) {
 		return 0
 	}
@@ -125,7 +126,7 @@ func transcriptSize(dir, sid string) int64 {
 // confirm watches the session l was started as on t until it is seen going on (setup.md 8.6,
 // Confirmed): nil, or why it did not.
 func confirm(h Host, l Launch, t Target, s started, m *Moved) error {
-	grew := func() bool { return transcriptSize(t.Dir, l.SessionID) > s.size }
+	grew := func() bool { return TranscriptSize(t.Dir, l.SessionID) > s.size }
 	out := func() string { return logSince(s.log, s.off) }
 	switch l.Kind {
 	case KindHeadless:
@@ -324,7 +325,7 @@ func restore(h Host, l Launch, t Target, back Back, on started, template, log st
 	if cs := h.Copies(t.Dir, l.SessionID, l.PID); len(cs) > 0 {
 		return fmt.Errorf("it still runs there (pid %d)", cs[0])
 	}
-	if !on.since.IsZero() && transcriptSize(t.Dir, l.SessionID) > on.size {
+	if !on.since.IsZero() && TranscriptSize(t.Dir, l.SessionID) > on.size {
 		// It got somewhere there before it ended: its own account's transcript lacks that.
 		// Not copied: it goes on from what it had.
 		from := l
@@ -332,7 +333,7 @@ func restore(h Host, l Launch, t Target, back Back, on started, template, log st
 		_ = h.Carry(from, back.Dir)
 	}
 	argv := Command(template, back.Target, ResumeArgs(l, back.Note))
-	s := started{since: time.Now(), log: log, off: fileSize(log), size: transcriptSize(back.Dir, l.SessionID)}
+	s := started{since: time.Now(), log: log, off: fileSize(log), size: TranscriptSize(back.Dir, l.SessionID)}
 	switch l.Kind {
 	case KindTmux:
 		if !l.MidTurn {
