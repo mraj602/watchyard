@@ -45,6 +45,11 @@ All notable changes to Watchyard are recorded here. The format follows
 - **`wy account next --account <label>` and `--exclude <label,label>`** (setup.md 8.5, Flags).
   `--account` now places a Claude session on that account or on none (its reason, exit 4); it
   was ignored and another account was leased. `--exclude` leaves accounts out of the pick.
+- **Desktop app for Intel Macs** (#17): releases carry an x64 dmg next to the arm64 one.
+- **Light, dark or system theme** (#16): Settings → Appearance on the board and in the desktop
+  app, kept per device, System by default.
+- **Desktop notification categories.** App settings → Notifications has the phone's kinds
+  (Sessions, Limits, Account switch, Drain, Usage notices, Machines), each on by default.
 - **Agents: task-kind advice, `wy fit`, `wy bench run` and a providers hook line**
   (docs/providers.md, Routing facts, fit and bench). `wy account next --task-kind <kind>` adds
   a facts-only `advice` block per provider and model; `--provider grok|agy --exec -- <prompt>`
@@ -128,6 +133,10 @@ All notable changes to Watchyard are recorded here. The format follows
 ### Fixed
 
 - `wy tick` removes temporary files older than a day that a killed write left in the state folder.
+- **Board analytics no longer sits on "Loading…"** when the hub is slow or fails: it says the hub
+  is still working, offers Cancel, and on failure shows the reason with Retry.
+- **Desktop: a confirm dialog could close as soon as it opened**, when a state update sent
+  just before it arrived late.
 - **Peers: no rows for Grok and Antigravity accounts.** Settings → Peers listed them in the
   account matrix although they cannot be peers.
 - `GET /v1/usage`, which the launcher's account picker reads, finds recent limit samples by

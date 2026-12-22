@@ -4,6 +4,7 @@
 // There are no Snooze or Seen buttons: the desktop token has no `push` scope.
 
 import { notifyText } from '../shared/notify-text.js';
+import { categoryOf } from '../shared/notify-categories.js';
 
 /**
  * @param {{electron: object, bus: object, hub: object, window: object, store: object, log: object, icon?: string}} deps
@@ -42,7 +43,9 @@ export function create(deps) {
     const alert = payload?.alert;
     const session = payload?.session ?? null;
     if (!alert?.id || notified.has(alert.id)) return;
-    if (store.get().settings?.notifications === false) return;
+    const settings = store.get().settings;
+    if (settings?.notifications === false) return;
+    if (settings?.mute_categories?.includes?.(categoryOf(alert.trigger))) return;
     if (focusedOnSession(session)) return;
     const { Notification } = electron;
     if (!Notification.isSupported()) return;

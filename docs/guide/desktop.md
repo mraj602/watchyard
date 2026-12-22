@@ -25,7 +25,7 @@ The files are named `Watchyard-<version>-<os>-<arch>.<ext>`:
 | OS | Package |
 | --- | --- |
 | Linux | `.AppImage` (runs anywhere: `chmod +x` it, then run it), `.deb`, `.rpm` |
-| macOS | `.dmg` |
+| macOS | `.dmg`: `mac-arm64` for Apple silicon, `mac-x64` for an Intel Mac |
 | Windows | `.exe` (the installer) |
 
 Check a download against the sums, in the folder that holds it:
@@ -234,10 +234,16 @@ the Hub tab. It lasts 30 days. Keys and Peers are the board's own pages, shown i
 - **About:** the versions of this app, wy and the hub, and the update notice.
 - **Notifications** and **Background:** run at login, start hidden, keep running when the
   window is closed, tray.
+- **Appearance:** the theme, System (default), Light or Dark, for this computer. It applies to
+  the app, the Hub tab and the account tabs.
 - **Hub settings:** links to the board's Machines, Alerts and rules, Devices, Phone pairing
   and Settings pages.
 
 ## Notifications and tray
+
+App settings, Notifications has one switch for all notifications and one for each kind, the
+same kinds as on the phone: Sessions, Limits, Account switch, Drain, Usage notices and
+Machines. All are on by default, and the choice applies to this computer only.
 
 When the hub fires an alert, the app shows an OS notification: the account and project in
 the title, the trigger ("asked a question", "needs permission", "5-hour at 82 %") and the

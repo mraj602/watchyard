@@ -119,7 +119,11 @@ const folders = [
 
 const wy = {
   state: () => later(structuredClone(state), 20),
-  selectView: async ({ view }) => { state.view = view; push(); },
+  // ?stale=1: a state push from before the switch arrives first, as the app's delayed pushes can
+  selectView: async ({ view }) => {
+    if (params.get('stale')) { push(); await later(undefined, 50); }
+    state.view = view; push();
+  },
   hubRoute: async () => later(undefined),
   addTab: async ({ name, seat, kind = 'claude' }) => {
     const id = `t_${String(nextId++).padStart(16, '0')}`;

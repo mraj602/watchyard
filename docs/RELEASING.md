@@ -102,8 +102,8 @@ the install scripts, in one step, only if every build succeeded. After it finish
 
 Nothing to run: the same `vX.Y.Z` tag builds and publishes the desktop app, in `release.yml`.
 
-- A `desktop` job per OS (Linux, macOS, Windows) builds the unsigned packages: AppImage, deb and
-  rpm; dmg; NSIS installer. It builds the bundled `wy` from the tagged commit with the same
+- A `desktop` job per runner (Linux, macOS on Apple silicon, macOS on Intel, Windows) builds the unsigned packages: AppImage, deb and
+  rpm; an arm64 and an x64 dmg; NSIS installer. It builds the bundled `wy` from the tagged commit with the same
   ldflags as `scripts/release/build.sh`, and fails if `app/package.json`'s version is not the
   tag's version or the bundled `wy` reports another version. So **`app/package.json` must be
   set to the release version before you tag** (step 1); a mismatch fails the run before
@@ -116,7 +116,7 @@ Nothing to run: the same `vX.Y.Z` tag builds and publishes the desktop app, in `
 - The builds are unsigned (no paid certificates), so the release note links to the guide's
   "Unsigned builds on macOS and Windows" section (`docs/guide/desktop.md`).
 
-After the run, check that the release lists the five packages and `SHA256SUMS-desktop`, and
+After the run, check that the release lists the six packages and `SHA256SUMS-desktop`, and
 that `gh attestation verify <package> --repo mraj602/watchyard` passes for one of them.
 
 ### 4. The Android app

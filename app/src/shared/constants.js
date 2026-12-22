@@ -33,6 +33,9 @@ export const DESKTOP_ENTRY = 'watchyard-desktop.desktop';
 export const FLAG_BACKGROUND = '--background';
 export const FLAG_AUTOSTART = '--autostart'; // --autostart=on|off
 
+/** The app's theme choices (C7b); 'system' follows the OS. */
+export const THEMES = Object.freeze(['system', 'light', 'dark']);
+
 // ---- C2 security
 
 /** The shell's origin and URL prefix. */

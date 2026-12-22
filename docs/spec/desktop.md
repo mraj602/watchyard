@@ -30,7 +30,7 @@ pairing.md (desktop codes, owner links), machines.md 4.4 (admin channel).
              "seat": null,
              "expect": {"seat": "seat_01J…", "account": "5a2e…", "org": "c41b…", "label": "claude-6"}}],
    "settings": {"keep_running": true, "notifications": true, "start_hidden": false,
-                "close_notice_shown": false}}
+                "close_notice_shown": false, "theme": "system", "mute_categories": []}}
   ```
 
   `reading` is one of `"on"`, `"off"` or `"never_asked"`. `stopped` is `null` or
@@ -195,7 +195,7 @@ not used). Before calling a handler it checks the following.
 | `seat:update` | `{seat, label?, colour?}` (owner; `PATCH /v1/accounts/{seat}`) | `{ok, error?}` | C |
 | `accounts:local` | — | `wy account list --json` result | C |
 | `accounts:share` | `{folder, share: string}` | `{ok, error?}` | C |
-| `settings:set` | `{keep_running?, notifications?, autostart?, start_hidden?}` | `Settings` | E |
+| `settings:set` | `{keep_running?, notifications?, autostart?, start_hidden?, theme?, mute_categories?}` | `Settings` | E |
 | `app:open-release` | — (opens the release page of the update notice, C8, through `openExternalSafe`) | `{ok}` | C |
 | push `state` | `ShellState` (debounced 100 ms) | | A (state is assembled from every module through `bus.js`) |
 | push `toast` | `{level, text}` | | A |
@@ -570,7 +570,12 @@ scripts. Claude tabs are unchanged. `challenges.cloudflare.com` frames are allow
   - **Hub:** URL, connected, version, owner yes/no ("Sign in as owner"), pairing, and for a
     local hub the service state with Start and Stop.
   - **Notifications** and **Background:** run at login, start hidden, keep running when
-    closed, tray.
+    closed, tray, and a switch per notification category (C9).
+  - **Appearance:** Theme, **System** (default), **Light** or **Dark** (`settings.theme` in
+    `app-state.json`, per computer). It sets `nativeTheme.themeSource` before the window is
+    made, so the shell, the Hub view (which has no Theme control of its own, pwa.md 6) and the
+    account tabs start in that theme, and the window background follows it. The Windows tray
+    ink keeps following the system theme (C9).
   - **Hub settings** links: Machines, Alerts and rules, Devices, Phone pairing, the hub's own
     Settings. Each opens the Hub view at its route (pwa.md 3).
   - **About:** this app's version, wy's (`wy desktop info` → `wy`), the hub's, Electron,
@@ -598,15 +603,22 @@ scripts. Claude tabs are unchanged. `challenges.cloudflare.com` frames are allow
   ("7-day dropped 64% → 31%", without the leading account name the title already says)
   when the alert carries one, else its trigger in words ("usage reset", "changed account",
   "weekly use dropped: something changed, check", "limits changed"). An alert id is notified once per run. No notification is shown when
-  `settings.notifications` is false, or when the window is focused and showing the Hub view
+  `settings.notifications` is false, when the alert's category is in
+  `settings.mute_categories`, or when the window is focused and showing the Hub view
   on that session.
+- Categories (push.md 5.5): **Sessions**, **Limits**, **Account switch**, **Drain**, **Usage
+  notices** and **Machines**, the same names, texts and triggers as the board and the phone
+  (`shared/notify-categories.js`); all on by default. The app is not a push target, so the
+  choice is kept on this computer (`app-state.json`) and filtered here, not sent to the hub. A
+  trigger the app does not know is shown. The category switches are greyed while the main
+  notification switch is off.
 - There are no Snooze or Seen buttons, because the desktop token has no `push` scope. The
   board's buttons work with an owner session.
 - Tray: a monochrome chevron glyph (no tile) from committed PNGs under `assets/tray/{dark,light}/`
   (16, 22, 24, 32 px with `@2x`; the dark ink for light bars, the light ink for dark bars. Linux
   always uses the light ink: GNOME, KDE and most panels are dark even under a light system theme
   (black on black was invisible), and `WATCHYARD_TRAY_ICON=dark|light` overrides it for an odd
-  panel. Windows follows `nativeTheme.shouldUseDarkColors` and swaps on theme change; macOS uses
+  panel. Windows follows `nativeTheme.shouldUseDarkColorsForSystemIntegratedUI` (the taskbar, not the app's Theme) and swaps on theme change; macOS uses
   the `trayTemplate` template images). "Needs you" is a small dot at the top-right of the glyph; the
   count is in the tooltip ("2 sessions need you") and the first menu line. macOS also sets
   `app.dock.setBadge`; Windows uses `win.setOverlayIcon` (a dot); Linux uses `app.setBadgeCount`
@@ -705,15 +717,15 @@ the fakes of `app/test/fakes/electron.js`.
 
 ## C13. Packaging and release
 
-- Targets (`app/electron-builder.yml`): Linux AppImage, deb and rpm; macOS dmg; Windows NSIS
-  installer. File names are `Watchyard-<version>-<os>-<arch>.<ext>`. Nothing is signed or
+- Targets (`app/electron-builder.yml`): Linux AppImage, deb and rpm; macOS dmg (`arm64` and `x64`);
+  Windows NSIS installer. File names are `Watchyard-<version>-<os>-<arch>.<ext>`. Nothing is signed or
   notarized (no paid certificates), and the app has no updater.
 - The bundled `wy` is built, not downloaded: `scripts/fetch-wy.mjs <os> <arch>` runs
   `go build ./cmd/wy` on the checkout with `CGO_ENABLED=0`, `-trimpath` and the ldflags of
   `scripts/release/build.sh` (`Version` from `WY_VERSION`, else `app/package.json`; `Commit` is
   `git rev-parse --short HEAD`). It is placed in `resources/wy/<os>-<arch>/`.
 - A tag `v<semver>` (`.github/workflows/release.yml`) runs a `desktop` matrix job (ubuntu,
-  macos, windows) after `check`. Each job fails unless `app/package.json`'s version equals the
+  macos for arm64, macos-15-intel for x64, windows) after `check`. Each job fails unless `app/package.json`'s version equals the
   tag without `v`, bundles `wy` with `WY_VERSION=<tag>` and checks that `wy --version` reports
   that version, runs `npm run dist`, checks it produced exactly the expected package types for
   that OS, and uploads them as an artifact. `phone/package.json` is not checked: the Android

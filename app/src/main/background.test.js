@@ -140,7 +140,7 @@ test('setSettings: stores booleans, drives autostart, emits settings, ignores ju
   assert.equal('bogus' in store().settings, false);
   assert.deepEqual(autostartCalls, [true]);
   assert.deepEqual(s, {
-    keep_running: true, notifications: false, start_hidden: false, autostart: true, close_notice_shown: false, storage_backend: 'gnome_libsecret',
+    keep_running: true, notifications: false, start_hidden: false, autostart: true, close_notice_shown: false, theme: 'system', mute_categories: [], storage_backend: 'gnome_libsecret',
   });
   assert.deepEqual(events.at(-1), s);
 });
@@ -167,4 +167,22 @@ test('the launcher activation token travels to the running instance, which expor
   assert.deepEqual(running.shown, ['show']);
   assert.equal(running.env.XDG_ACTIVATION_TOKEN, 'tok-from-launcher');
   assert.equal(running.env.DESKTOP_STARTUP_ID, 'tok-from-launcher');
+});
+
+test('setSettings: a theme is stored and set on nativeTheme; an unknown one is ignored', async () => {
+  const { fake, bg, store } = await setup();
+  fake.electron.nativeTheme = { themeSource: 'system' };
+  assert.equal((await bg.setSettings({ theme: 'dark' })).theme, 'dark');
+  assert.equal(fake.electron.nativeTheme.themeSource, 'dark');
+  assert.equal(store().settings.theme, 'dark');
+  assert.equal((await bg.setSettings({ theme: 'sepia' })).theme, 'dark');
+  assert.equal(fake.electron.nativeTheme.themeSource, 'dark');
+});
+
+test('setSettings: muted notification categories are stored, unknown names dropped', async () => {
+  const { bg, store } = setup();
+  const s = await bg.setSettings({ mute_categories: ['drain', 'nope', 'limits'] });
+  assert.deepEqual(s.mute_categories, ['limits', 'drain']);
+  assert.deepEqual(store().settings.mute_categories, ['limits', 'drain']);
+  assert.deepEqual((await bg.setSettings({ mute_categories: [] })).mute_categories, []);
 });

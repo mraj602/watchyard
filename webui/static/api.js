@@ -67,9 +67,9 @@ async function request(path, init, opts = {}) {
   return res.status === 204 ? null : res.json();
 }
 
-export function getJSON(path, params) {
+export function getJSON(path, params, signal) {
   const qs = params ? new URLSearchParams(params).toString() : '';
-  return request(qs ? `${path}?${qs}` : path);
+  return request(qs ? `${path}?${qs}` : path, signal ? { signal } : undefined);
 }
 
 const JSON_HEADERS = { 'Content-Type': 'application/json', Accept: 'application/json' };
@@ -129,7 +129,7 @@ export const getRules = () => getJSON('/v1/rules');
 export const putRule = (id, body) => putJSON(`/v1/rules/${enc(id)}`, body);
 export const addRule = (body) => postJSON('/v1/rules', body);
 export const deleteRule = (id) => del(`/v1/rules/${enc(id)}`);
-export const getAnalytics = (report, params) => getJSON(`/v1/analytics/${enc(report)}`, params);
+export const getAnalytics = (report, params, signal) => getJSON(`/v1/analytics/${enc(report)}`, params, signal);
 export const getMatrix = () => getJSON('/v1/peers/matrix');
 export const editMatrix = (body) => putJSON('/v1/peers/matrix', body);
 export const pausePeers = (paused) => postJSON('/v1/peers/pause', { paused });

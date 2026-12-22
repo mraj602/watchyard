@@ -47,7 +47,8 @@ export function create(deps) {
   let count = 0;
   let sessions = [];
 
-  const dark = () => !!electron.nativeTheme?.shouldUseDarkColors;
+  // The taskbar follows the system, not the app's own Theme setting.
+  const dark = () => !!(electron.nativeTheme?.shouldUseDarkColorsForSystemIntegratedUI ?? electron.nativeTheme?.shouldUseDarkColors);
 
   // Folder of the glyph ink: 'light' (white) for dark bars. Linux panels (GNOME, KDE, most others) are
   // dark even under a light system theme, so Linux is always light unless WATCHYARD_TRAY_ICON=dark|light
