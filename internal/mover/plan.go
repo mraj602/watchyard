@@ -1789,6 +1789,29 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 	noReturn := func(a Account) bool {
 		return moved && p.NoReturn > 0 && last.From == a.Key && now.Sub(last.At) < p.NoReturn && !resetSince(a, last.At, now)
 	}
+	// longest is the aggressive account that stays under its caps the longest with s, when that
+	// is at least BestMargin past the source's hit (and BestFloor).
+	longest := func() (best string, bestFit time.Duration, label string) {
+		need := max(u.hit+BestMargin, BestFloor)
+		for _, b := range accs {
+			if b.Protected || noReturn(b) || st.off[b.Key] || p.sentTo(in, b, s.Account) {
+				continue
+			}
+			pr, _ := room(b)
+			if f := p.fitFor(pr); f >= need && f > bestFit {
+				best, bestFit, label = b.Key, f, b.Label
+			}
+		}
+		return
+	}
+	protected := func(key string) bool {
+		for _, a := range in.Accounts {
+			if a.Key == key {
+				return a.Protected
+			}
+		}
+		return false
+	}
 	for i, a := range accs {
 		if noReturn(a) {
 			continue
@@ -1809,6 +1832,16 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 			}
 		}
 		if _, ok := room(a); ok {
+			if a.Protected && !u.near && u.hit >= 0 && !p.oldChurn && !p.oldDest && !protected(s.Account) {
+				// Aggressive accounts with room come first: with the hit not near, one that holds
+				// the session well past it is worth waiting for, even if not to its own reset (live
+				// 2026-12-12 05:50: c9ae61b2 onto a protected account of another organisation, the
+				// hit 3 hours off, with aggressive accounts at 4% and 3%).
+				if b, fit, label := longest(); b != "" {
+					return "", fmt.Sprintf("%s can take it for %s: it moves when the 100%% is under %d min off, rather than onto a protected account now",
+						label, fmtDur(fit), int(p.UrgentWithin.Minutes()))
+				}
+			}
 			return a.Key, ""
 		}
 	}
@@ -1840,18 +1873,7 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 	// both over their 5h caps swapped eight 1.1-5.6 points/h sessions, 7->6 "fits for 41m"
 	// against the 36m the source had left, then 6->7 "fits for 37m" against 36m).
 	if u.near && !p.oldChurn && !p.oldDest && u.hit >= 0 {
-		need := max(u.hit+BestMargin, BestFloor)
-		best, bestFit, label := "", time.Duration(0), ""
-		for _, b := range accs {
-			if b.Protected || noReturn(b) || st.off[b.Key] || p.sentTo(in, b, s.Account) {
-				continue
-			}
-			pr, _ := room(b)
-			if f := p.fitFor(pr); f >= need && f > bestFit {
-				best, bestFit, label = b.Key, f, b.Label
-			}
-		}
-		if best != "" {
+		if best, bestFit, label := longest(); best != "" {
 			st.bestFit = bestFit
 			return best, fmt.Sprintf("best available: %s fits for %s (no account has room for it to its reset; this one stays under its caps longer than the %s %s has left)",
 				label, fmtDur(bestFit), fmtDur(u.hit), "the source")
