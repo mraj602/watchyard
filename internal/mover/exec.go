@@ -29,6 +29,8 @@ type Host interface {
 	// and returns its failure (exit status and the end of the log). A command still running
 	// after wait is left running and is not an error.
 	StartWait(dir string, argv []string, log string, wait time.Duration) error
+	// EndLaunch ends the command Start or StartWait left running with this log, if any.
+	EndLaunch(log string)
 	// Resumed is the id of the live session on target config folder to that started at or
 	// after since in l's folder under l's name ("" none): claude may resume a session under a
 	// new id (a fork).
@@ -278,7 +280,11 @@ func tmuxLiteral(s string) string { return strings.ReplaceAll(s, "#", "##") }
 // other than l's means claude resumed it as a new session (a fork): its transcript and job
 // continue under that id (live 2026-11-26: 5c0f0b81 went on as 3c4dbb08).
 func AwaitResumed(h Host, l Launch, t Target, since time.Time) string {
-	for deadline := time.Now().Add(ResumeSeen); ; {
+	return awaitResumed(h, l, t, since, time.Now().Add(ResumeSeen))
+}
+
+func awaitResumed(h Host, l Launch, t Target, since, deadline time.Time) string {
+	for {
 		if id := h.Resumed(l, t.Dir, since); id != "" {
 			return id
 		}
@@ -379,10 +385,21 @@ var ReapWindow = 30 * time.Minute
 // Reap stops copies of background sessions that moved in the last ReapWindow and that the old
 // account's supervisor brought back there: claude stop in the old folder, then a kill of any
 // copy still running. Only the latest move of each session counts (its from folder is where a
-// stray copy would run). It returns the moves whose copy it stopped.
+// stray copy would run). A move that failed and started the session again on its own account
+// counts the other way round: the resume it gave up on may have come up late. It returns the
+// moves whose copy it stopped, FromDir the folder it ran in.
 func Reap(h Host, st State, now time.Time) []LogEntry {
 	last := map[string]LogEntry{}
-	for _, e := range st.Log(now.Add(-ReapWindow)) {
+	for _, e := range st.LogAll(now.Add(-ReapWindow)) {
+		if e.Error != "" {
+			if !strings.Contains(e.Error, startedAgain) {
+				continue // nothing was stopped, or nothing runs
+			}
+			if e.Kind == KindTerminal {
+				e.Kind = KindBackground // resumed with --bg
+			}
+			e.FromDir, e.ToDir = e.ToDir, e.FromDir
+		}
 		if e.Kind == KindBackground && e.FromDir != "" && e.FromDir != e.ToDir {
 			last[e.SessionID] = e
 		} else {

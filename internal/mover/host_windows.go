@@ -26,6 +26,7 @@ func (h RealHost) Start(string, []string, string) (<-chan error, error) {
 func (h RealHost) StartWait(string, []string, string, time.Duration) error {
 	return errWindows
 }
+func (h RealHost) EndLaunch(string)                         {}
 func (h RealHost) Resumed(Launch, string, time.Time) string { return "" }
 func (h RealHost) KnowsSwitchFlag(Launch) bool              { return false }
 func (h RealHost) Order(int, RunOrder) error                { return errWindows }

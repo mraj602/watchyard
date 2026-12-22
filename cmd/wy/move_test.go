@@ -94,6 +94,7 @@ func (h *recHost) StartWait(dir string, argv []string, log string, wait time.Dur
 	}
 	return nil
 }
+func (h *recHost) EndLaunch(string) {}
 func (h *recHost) Resumed(l mover.Launch, to string, since time.Time) string {
 	if h.deadOn != "" && filepath.Base(to) == h.deadOn {
 		return ""

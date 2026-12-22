@@ -1988,8 +1988,9 @@ written to the transcript or left a session in the registry. For every other kin
 appears in the destination's registry and is still there 5 s later (a background session not
 seen whose transcript moved on is kept, with a warning). When it is not confirmed, the move is
 recorded in `moves.jsonl` as failed with the reason (no account addresses), reported like any
-failed move, anything of it on the destination is stopped, and the session is **started again
-on its own account** (tmux: the same pane; `-p`: the same command line; background: as above);
+failed move, anything of it on the destination is stopped (a launch still running too, and for
+30 minutes each pass stops a background copy that comes up there late), what it added to its
+transcript there is carried back, and the session is **started again on its own account** (tmux: the same pane; `-p`: the same command line; background: as above);
 under `wy run` the order carries that restart and the wrapper uses it when the moved claude
 fails within a minute. The switch then keeps the session off that account for an hour, and off
 every account after two failed moves in that hour (`wy move --force` still tries). The lease

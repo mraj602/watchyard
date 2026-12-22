@@ -169,7 +169,12 @@ func confirm(h Host, l Launch, t Target, s started, m *Moved) error {
 		if fork != "" {
 			want.SessionID = fork
 		}
-		id := AwaitResumed(h, want, t, s.since)
+		// A loaded machine takes its time: never less than ConfirmWait since the launch.
+		deadline := time.Now().Add(ResumeSeen)
+		if d := s.since.Add(ConfirmWait); d.After(deadline) {
+			deadline = d
+		}
+		id := awaitResumed(h, want, t, s.since, deadline)
 		if id == "" {
 			if fork != "" || !grew() {
 				return launchError{"the resumed session did not appear", clean(out())}
@@ -277,7 +282,7 @@ func Relocate(h Host, l Launch, t Target, back Back, template, note, log string)
 		stopCopies(h, t.Dir, fork, l.PID)
 	}
 	bl.SavedJob = hasSavedJob(back.Dir, bl.SessionID)
-	if rerr := restore(h, bl, t, back, template, log); rerr != nil {
+	if rerr := restore(h, bl, t, back, s, template, log); rerr != nil {
 		cmd := Command(template, back.Target, ResumeArgs(bl, back.Note))
 		rwhy, rout := splitPrinted(rerr)
 		return m, fmt.Errorf("%s; it could not be started again on %s: %s"+byHand+"cd %s && %s)%s%s", why, back.Label, rwhy, Shell([]string{l.CWD}), Shell(cmd), out, rout)
@@ -285,8 +290,11 @@ func Relocate(h Host, l Launch, t Target, back Back, template, note, log string)
 	if s.tty != "" && back.Message != "" {
 		_ = h.WriteTTY(s.tty, back.Message)
 	}
-	return m, fmt.Errorf("%s; started again on %s%s", why, back.Label, out)
+	return m, fmt.Errorf("%s"+startedAgain+"%s%s", why, back.Label, out)
 }
+
+// startedAgain is in the error of a failed move whose session runs on its own account again.
+const startedAgain = "; started again on "
 
 // splitPrinted is err's reason, and the output it carries as the end of an error ("" none).
 func splitPrinted(err error) (why, out string) {
@@ -298,8 +306,9 @@ func splitPrinted(err error) (why, out string) {
 }
 
 // restore starts l (stopped by a move to t that failed) on its own account again, after
-// making sure nothing of it runs on t.
-func restore(h Host, l Launch, t Target, back Back, template, log string) error {
+// making sure nothing of it runs on t. on is the launch there.
+func restore(h Host, l Launch, t Target, back Back, on started, template, log string) error {
+	h.EndLaunch(log) // a slow one would start the session a second time
 	if l.Kind == KindBackground || l.Kind == KindTerminal {
 		stopCopies(h, t.Dir, l.SessionID, l.PID)
 	} else {
@@ -314,6 +323,13 @@ func restore(h Host, l Launch, t Target, back Back, template, log string) error 
 	}
 	if cs := h.Copies(t.Dir, l.SessionID, l.PID); len(cs) > 0 {
 		return fmt.Errorf("it still runs there (pid %d)", cs[0])
+	}
+	if !on.since.IsZero() && transcriptSize(t.Dir, l.SessionID) > on.size {
+		// It got somewhere there before it ended: its own account's transcript lacks that.
+		// Not copied: it goes on from what it had.
+		from := l
+		from.Slot = t.Dir
+		_ = h.Carry(from, back.Dir)
 	}
 	argv := Command(template, back.Target, ResumeArgs(l, back.Note))
 	s := started{since: time.Now(), log: log, off: fileSize(log), size: transcriptSize(back.Dir, l.SessionID)}

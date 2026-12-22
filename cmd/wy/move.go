@@ -1185,7 +1185,7 @@ func (w *moveWorld) humanMessage(cfg config.Config, l mover.Launch, t mover.Targ
 // Params.PassWait in all, so the next pass is never blind behind a waiting move.
 func (w *moveWorld) autoPass(e moveEnv, cfg config.Config, st mover.State, release func()) error {
 	for _, x := range mover.Reap(moveHost(e, st), st, e.now()) {
-		fmt.Fprintf(e.stdout, "stopped a copy of %s that the supervisor of %s restarted after its move\n", short(x.SessionID), filepath.Base(x.FromDir))
+		fmt.Fprintf(e.stdout, "stopped a copy of %s that came up on %s after its move\n", short(x.SessionID), filepath.Base(x.FromDir))
 	}
 	if msg := strings.Join(w.pinWarns, "; "); st.Changed("pins-warned", msg) && msg != "" {
 		fmt.Fprintln(e.stdout, "warning: "+msg)

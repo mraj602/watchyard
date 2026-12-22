@@ -41,3 +41,19 @@ func TestStartInOwnScope(t *testing.T) {
 		}
 	}
 }
+
+// EndLaunch ends a launch that StartWait stopped waiting for.
+func TestEndLaunch(t *testing.T) {
+	dir := t.TempDir()
+	log, mark := filepath.Join(dir, "log"), filepath.Join(dir, "mark")
+	h := RealHost{}
+	if err := h.StartWait(dir, []string{"sh", "-c", "sleep 1; touch " + mark}, log, 50*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	h.EndLaunch(log)
+	h.EndLaunch(log) // nothing left: no-op
+	time.Sleep(1200 * time.Millisecond)
+	if _, err := os.Stat(mark); err == nil {
+		t.Fatal("the launch went on")
+	}
+}

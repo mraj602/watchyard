@@ -189,3 +189,66 @@ func TestBackgroundResume(t *testing.T) {
 		t.Fatalf("saved job: %q", h.launches)
 	}
 }
+
+// lateHost works on the destination for a moment and then fails; its files are real.
+type lateHost struct {
+	scriptHost
+	dst   string
+	ended []string
+}
+
+func (h *lateHost) Start(dir string, argv []string, log string) (<-chan error, error) {
+	if len(h.launches) == 0 {
+		f, err := os.OpenFile(filepath.Join(h.dst, "projects", "-w", "s1.jsonl"), os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		_, _ = f.WriteString("work done there\n")
+		_ = f.Close()
+	}
+	return h.launch(argv, log)
+}
+func (h *lateHost) Carry(l Launch, to string) error { return CarryTranscript(l.Slot, to, l.SessionID) }
+func (h *lateHost) EndLaunch(log string)            { h.ended = append(h.ended, log) }
+
+// A session that got on with its work on the new account before it failed there goes on from
+// that work, not from before the move, and a launch still running there is ended first.
+func TestRelocateCarriesBack(t *testing.T) {
+	defer func(a, b time.Duration) { ConfirmWait, ConfirmMin = a, b }(ConfirmWait, ConfirmMin)
+	ConfirmWait, ConfirmMin = 50*time.Millisecond, time.Second
+	src, dst := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(src, "projects", "-w", "s1.jsonl"), "before\n")
+	h := &lateHost{dst: dst, scriptHost: scriptHost{ends: []bool{true}, exit: []error{errors.New("exit status 1")}}}
+	l := Launch{PID: 42, SessionID: "s1", Slot: src, CWD: "/w", Kind: KindHeadless}
+	_, err := Relocate(h, l, Target{Label: "claude-2", Dir: dst}, Back{Target: Target{Label: "claude-1", Dir: src}}, "", "n", filepath.Join(t.TempDir(), "log"))
+	if err == nil || !strings.Contains(err.Error(), "started again on claude-1") || len(h.ended) != 1 {
+		t.Fatalf("%v, ended %q", err, h.ended)
+	}
+	if b, _ := os.ReadFile(filepath.Join(src, "projects", "-w", "s1.jsonl")); string(b) != "before\nwork done there\n" {
+		t.Fatalf("transcript on its own account: %q", b)
+	}
+}
+
+// A copy that comes up on the destination after its move was given up is stopped; the session
+// started again on its own account is left alone.
+func TestReapAfterFailedMove(t *testing.T) {
+	st, now := State{Dir: t.TempDir()}, time.Now()
+	e := LogEntry{At: now, SessionID: "s1", Kind: KindTerminal, FromDir: "/h/.claude-1", ToDir: "/h/.claude-2",
+		Error: "resume on claude-2 failed: the resumed session did not appear; started again on claude-1"}
+	if err := st.Append(e); err != nil {
+		t.Fatal(err)
+	}
+	h := &fakeHost{copyUntil: 1}
+	if got := Reap(h, st, now); len(got) != 1 || got[0].FromDir != "/h/.claude-2" || strings.Contains(strings.Join(h.calls, "|"), ".claude-1") {
+		t.Fatalf("%+v %q", got, h.calls)
+	}
+	e.Error = "pid 42 is no longer the session"
+	st = State{Dir: t.TempDir()}
+	if err := st.Append(e); err != nil {
+		t.Fatal(err)
+	}
+	h = &fakeHost{copyUntil: 1}
+	if got := Reap(h, st, now); len(got) != 0 {
+		t.Fatalf("%+v", got)
+	}
+}

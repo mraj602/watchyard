@@ -179,6 +179,7 @@ func (h *fakeHost) Start(dir string, argv []string, log string) (<-chan error, e
 func (h *fakeHost) StartWait(dir string, argv []string, log string, wait time.Duration) error {
 	return h.rec("start " + dir + ": " + strings.Join(argv, " ") + " > " + log)
 }
+func (h *fakeHost) EndLaunch(string)                                    {}
 func (h *fakeHost) Resumed(l Launch, to string, since time.Time) string { return h.resumed }
 func (h *fakeHost) Order(pid int, o RunOrder) error {
 	return h.rec("order " + strconv.Itoa(pid) + ": " + strings.Join(o.Argv, " "))
