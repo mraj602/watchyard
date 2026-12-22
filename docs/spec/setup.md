@@ -2408,8 +2408,8 @@ when the new folder's `projects/` is not the same folder (one that `wy account a
 link). **Trust:** Claude Code asks "Do you trust this folder?" per account, a resumed
 interactive session waits at that question (default "No, exit") and `claude --bg` refuses with
 "Workspace not trusted". So for every kind but `-p` (which skips the question) an account is a
-destination only when its `.claude.json` trusts the session's cwd or a folder above it
-(`projects["<dir>"].hasTrustDialogAccepted`; only that key is read; for `~/.claude` either
+destination only when its `.claude.json` trusts the session's cwd, a folder above it or, in a
+linked git worktree, the main repository's folder (`projects["<dir>"].hasTrustDialogAccepted`; only that key is read; for `~/.claude` either
 `.claude.json` counts). It is checked before the session is stopped, `--plan` and `wy move`
 say why an account cannot take it, `--force` does not override it, and Watchyard never writes
 Claude Code's files. The command is `account.move_launch` with `{dir}`,
