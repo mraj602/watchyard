@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/mraj602/watchyard/internal/bench"
+	"github.com/mraj602/watchyard/internal/grokcli"
 	"github.com/mraj602/watchyard/internal/jobs"
 	"github.com/mraj602/watchyard/internal/paths"
 )
@@ -197,5 +198,31 @@ func TestBenchRunnerErrorAndSpendStop(t *testing.T) {
 	doc = benchDoc{}
 	if code != 0 || json.Unmarshal([]byte(out), &doc) != nil || len(f2.calls) != 1 || doc.Skipped != 1 || doc.StoppedFor != "spend cap" {
 		t.Fatalf("spend stop: %d calls %d %+v", code, len(f2.calls), doc)
+	}
+}
+
+// A relative --suite (as the docs show it) judges the runs like an absolute one.
+func TestBenchRelativeSuite(t *testing.T) {
+	d, _ := jobTest(t)
+	f := &fakeBench{cost: 0.05}
+	f.install(t, d)
+	dir := benchSuite(t, "5.0", "a")
+	t.Chdir(filepath.Dir(dir))
+	code, out, errs := wyRun("bench", "run", "--suite", filepath.Base(dir), "--provider", "grok")
+	if code != 0 || !strings.Contains(out, "1 passed, 0 failed") {
+		t.Fatalf("relative suite: %d %q %q", code, out, errs)
+	}
+}
+
+// A prompt that starts with "-" (a Markdown list) is the prompt, not a flag of the run.
+func TestBenchPromptWithDash(t *testing.T) {
+	jobTest(t)
+	old := grokLocate
+	t.Cleanup(func() { grokLocate = old })
+	grokLocate = func(string) (string, error) { return "", grokcli.ErrNotFound }
+	_, err := benchRunner(context.Background(), bench.Run{Provider: "grok"},
+		bench.Task{Name: "a", Kind: "bounded-fix", Timeout: time.Minute, PromptText: "- fix the bug"}, t.TempDir())
+	if err == nil || !strings.Contains(err.Error(), grokcli.ErrNotFound.Error()) {
+		t.Fatalf("the prompt was read as a flag: %v", err)
 	}
 }

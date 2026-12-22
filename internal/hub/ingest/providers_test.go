@@ -2,6 +2,7 @@ package ingest_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -236,5 +237,27 @@ func TestJobOutcomeIdempotentAndVerdictUpdate(t *testing.T) {
 	}
 	if n := f.count(`SELECT count(*) FROM job_outcome WHERE record_id = 'job_bad00000'`); n != 0 {
 		t.Fatalf("bad outcome stored: %d", n)
+	}
+}
+
+// A reading dated in the future (a clock that runs ahead) does not block the later ones.
+func TestProviderUsageFutureReading(t *testing.T) {
+	f := newFixture(t)
+	m := "m_" + record.NewID(t0)
+	d := f.device("laptop", m)
+	seat := record.ProviderSeat("agy", "u0123456789abcdef")
+	send := func(at, ts time.Time, source string) {
+		f.ingest(d, usageRec(t, m, ts, seat, record.ProviderUsagePayload{Provider: "agy", Account: "default",
+			Reading: &provider.Reading{Known: true, Source: source, At: at}}))
+	}
+	send(t0.Add(30*24*time.Hour), t0, "ahead")
+	send(t0.Add(time.Minute), t0.Add(time.Minute), "right")
+	var reading string
+	var at int64
+	if err := f.st.R().QueryRow(`SELECT reading_json, reading_at FROM seat WHERE provider = 'agy'`).Scan(&reading, &at); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(reading, `"right"`) || at != t0.Add(time.Minute).UnixMilli() {
+		t.Fatalf("a future reading blocked the next: %s %d", reading, at)
 	}
 }

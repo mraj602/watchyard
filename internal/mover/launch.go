@@ -141,15 +141,20 @@ var valueFlags = map[string]bool{
 	"--setting-sources": true, "--betas": true, "--permission-prompt-tool": true, "--resume": true, "-r": true,
 	"--session-id": true, "--debug-file": true, "--max-budget-usd": true, "--json-schema": true, "--tools": true,
 	"--effort": true, "--remote-control-name": true, "--remote-control": true, "--rc": true,
+	"--append-system-prompt-file": true, "--system-prompt-file": true, "--system-prompt-snapshot": true,
+	"--autocompact": true, "--environment": true, "--file": true, "--plugin-url": true, "--permission-prompts": true,
+	"--remote-control-session-name-prefix": true, "--debug": true, "-d": true, "--prompt-suggestions": true,
 }
 
 var variadic = map[string]bool{"--add-dir": true, "--allowedTools": true, "--allowed-tools": true,
-	"--disallowedTools": true, "--disallowed-tools": true, "--mcp-config": true, "--betas": true, "--tools": true}
+	"--disallowedTools": true, "--disallowed-tools": true, "--mcp-config": true, "--betas": true, "--tools": true, "--file": true}
 
 // dropFlags are what a resume replaces: the session it resumes or continues, a fresh id, a
-// fork, the background switch (set again by the mode).
+// fork, the background switch (set again by the mode), and what made the session's own folder
+// (--worktree, --tmux): it is resumed in that folder, not in a new worktree.
 var dropFlags = map[string]bool{"--resume": true, "-r": true, "--continue": true, "-c": true, "--session-id": true,
-	"--fork-session": true, "--bg": true, "--bg-spare": true}
+	"--fork-session": true, "--bg": true, "--background": true, "--bg-spare": true, "--from-pr": true, "--teleport": true,
+	"--worktree": true, "-w": true, "--tmux": true}
 
 // KeptArgs are the session's flags without what a resume replaces and without its first
 // prompt (a positional argument): cwd, model, permission mode, settings, MCP and plugin

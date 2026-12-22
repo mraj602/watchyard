@@ -213,3 +213,8 @@ test('tags: holders sorted, trusted senders that sent recently, tags only a send
   assert.deepEqual(j(P.tagIndex(null, null)), []);
   assert.deepEqual(j(P.tagIndex([{ session: 'x' }], [])), []);
 });
+
+test('peerAccounts leaves out Grok and Antigravity seats', () => {
+  const seats = [{ account: A, label: 'work' }, { account: B, label: 'grok', provider: 'grok' }, { account: C, label: 'agy', provider: 'agy' }];
+  assert.deepEqual(j(P.peerAccounts(seats, { allow: [['grok', A]], accounts: { grok: 'grok' } }).map((a) => a.label)), ['work', 'grok']);
+});

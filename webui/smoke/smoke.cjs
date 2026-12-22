@@ -320,6 +320,9 @@ async function phoneFlow(sizeName, w, hgt) {
   await page.evaluate(() => { location.hash = '#/'; });
   await page.waitForSelector('.needs-card');
   if (w < 600) await page.click(`[data-key="menu-${PERM}"]`);
+  // At phone width the open row menu can sit under the bottom bar, where a click would land on
+  // the bar: bring the button to the middle of the screen first.
+  await page.$eval(`[data-key="seen-${PERM}"]`, (b) => b.scrollIntoView({ block: 'center' }));
   await page.click(`[data-key="seen-${PERM}"]`);
   // A seen session leaves Needs you until its state changes (push.md 4, states.md 1).
   try { await page.waitForSelector(`.needs-card[data-session="${PERM}"]`, { hidden: true, timeout: 4000 }); } catch (e) { fail(page.tag('Seen did not take the row out of Needs you')); }
@@ -441,20 +444,24 @@ async function ownerFlow(sizeName, w, hgt) {
 // ---- the order of the accounts (owner): drag, keyboard, another device, a refusal ---------------
 
 const sideShown = (page) => page.evaluate(() => { const n = document.querySelector('.nav-accounts'); return !!n && n.offsetParent !== null; });
-const sideOrder = (page) => page.$$eval('.nav-accounts [data-key^="nav-seat-"]', (els) => els.map((a) => a.dataset.key.replace('nav-seat-', '')));
+// The sidebar, the Now rings and the hub's order hold every provider's accounts, the Accounts
+// cards only the open tab's (Claude here): compare without the mock's Grok and agy seats.
+const OTHER_SEATS = ['seat_grok', 'seat_agy'];
+const claudeOnly = (ids) => ids.filter((id) => !OTHER_SEATS.includes(id));
+const sideOrder = async (page) => claudeOnly(await page.$$eval('.nav-accounts [data-key^="nav-seat-"]', (els) => els.map((a) => a.dataset.key.replace('nav-seat-', ''))));
 const cardOrder = (page) => page.$$eval('.acct-list > .seat-card', (els) => els.map((a) => a.id.replace('seat-', '')));
-const hubOrder = (page) => page.evaluate(async () => (await (await fetch('/v1/accounts')).json()).accounts.map((a) => a.id));
+const hubOrder = async (page) => claudeOnly(await page.evaluate(async () => (await (await fetch('/v1/accounts')).json()).accounts.map((a) => a.id)));
 // The board moves a card at once and tells the hub afterwards (PUT /v1/seats/order), so the hub
 // is asked until it reports the wanted order; a single read right after the DOM changed races
 // the request. The condition is the real one, not a sleep.
-const waitHub = (page, want, what) => page.waitForFunction(async (w2) => {
-  const ids = (await (await fetch('/v1/accounts', { cache: 'no-store' })).json()).accounts.map((a) => a.id);
+const waitHub = (page, want, what) => page.waitForFunction(async (w2, others) => {
+  const ids = (await (await fetch('/v1/accounts', { cache: 'no-store' })).json()).accounts.map((a) => a.id).filter((id) => !others.includes(id));
   return JSON.stringify(ids) === JSON.stringify(w2);
-}, { timeout: 5000, polling: 100 }, want).catch(async () => fail(page.tag(`order: ${what} (hub has ${await hubOrder(page)})`)));
+}, { timeout: 5000, polling: 100 }, want, OTHER_SEATS).catch(async () => fail(page.tag(`order: ${what} (hub has ${await hubOrder(page)})`)));
 const sameList = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const waitCards = (page, want, what) => page.waitForFunction((w2) => JSON.stringify([...document.querySelectorAll('.acct-list > .seat-card')].map((a) => a.id.replace('seat-', ''))) === JSON.stringify(w2), { timeout: 4000 }, want)
   .catch(() => fail(page.tag(`order: ${what}`)));
-const waitSide = async (page, want, what, timeout = 4000) => !(await sideShown(page)) || page.waitForFunction((w2) => JSON.stringify([...document.querySelectorAll('.nav-accounts [data-key^="nav-seat-"]')].map((a) => a.dataset.key.replace('nav-seat-', ''))) === JSON.stringify(w2), { timeout }, want)
+const waitSide = async (page, want, what, timeout = 4000) => !(await sideShown(page)) || page.waitForFunction((w2, others) => JSON.stringify([...document.querySelectorAll('.nav-accounts [data-key^="nav-seat-"]')].map((a) => a.dataset.key.replace('nav-seat-', '')).filter((id) => !others.includes(id))) === JSON.stringify(w2), { timeout }, want, OTHER_SEATS)
   .catch(() => fail(page.tag(`order: ${what}`)));
 
 // ---- the Accounts list: compact rows, expand in place, expand all, signed out, most room ----------
@@ -519,7 +526,7 @@ async function accountsFlow(page, sizeName) {
   await usageFlow(page, sizeName);
 }
 
-// Provider tabs (providers.md): Grok shows an estimate and a note, Antigravity an open link.
+// Provider tabs (providers.md): Grok shows a note and no estimate, Antigravity an open link.
 async function providerTabsFlow(page, sizeName, t) {
   await page.click('[data-key=ptab-grok]');
   await page.waitForSelector('[data-key=seat-toggle-seat_grok]');
@@ -528,15 +535,16 @@ async function providerTabsFlow(page, sizeName, t) {
   const gnote = await page.$eval('[data-key=note-seat_grok]', (e) => e.textContent);
   if (!/estimate/.test(gnote)) fail(t(`grok reading note says "${gnote}"`));
   const gopen = await page.$eval('[data-key=open-seat_grok]', (e) => e.getAttribute('href'));
-  if (gopen !== 'https://grok.com') fail(t(`grok open link is "${gopen}"`));
-  if (!(await page.$('.meter-est'))) fail(t('no estimate meter on the grok tab'));
+  if (gopen !== 'https://grok.com/') fail(t(`grok open link is "${gopen}"`));
+  // Local estimates are never shown as a limit (providers.md, Board).
+  if (await page.$('#seat-seat_grok [role=meter], #seat-seat_grok .meter')) fail(t('the grok account shows a meter for an estimate'));
   await shot(page, `${sizeName}-o-accounts-grok`);
   await page.click('[data-key=ptab-agy]');
   await page.waitForSelector('[data-key=seat-toggle-seat_agy]');
   await page.click('[data-key=seat-toggle-seat_agy]');
   await page.waitForSelector('[data-key=open-seat_agy]');
   const aopen = await page.$eval('[data-key=open-seat_agy]', (e) => e.getAttribute('href'));
-  if (aopen !== 'https://antigravity.google.com') fail(t(`agy open link is "${aopen}"`));
+  if (aopen !== 'https://antigravity.google.com/') fail(t(`agy open link is "${aopen}"`));
   if (await page.$('[data-key=seat-toggle-seat_grok]')) fail(t('a grok seat shows on the agy tab'));
   await page.click('[data-key=ptab-claude]');
   await page.waitForSelector('[data-key=seat-toggle-seat_personal]');
@@ -734,10 +742,10 @@ async function orderFlow(page, sizeName) {
   // The rings show at phone width, where there is no sidebar to wait on: wait for them too.
   const ringIds = () => page.$$eval('a.ring', (els) => els.map((e) => decodeURIComponent(e.getAttribute('href').split('seat=')[1])));
   await page.waitForFunction((w2) => {
-    const r = [...document.querySelectorAll('a.ring')].map((e) => decodeURIComponent(e.getAttribute('href').split('seat=')[1]));
+    const r = [...document.querySelectorAll('a.ring')].map((e) => decodeURIComponent(e.getAttribute('href').split('seat=')[1])).filter((id) => w2.includes(id));
     return !r.length || JSON.stringify(r) === JSON.stringify(w2.filter((id) => r.includes(id)));
   }, { timeout: 5000 }, other).catch(() => {});
-  const rings = await ringIds();
+  const rings = claudeOnly(await ringIds());
   if (rings.length && !sameList(rings, other.filter((id) => rings.includes(id)))) fail(t(`Now rings ${rings} do not follow ${other}`));
 
   // A refused save puts the order back and says so.

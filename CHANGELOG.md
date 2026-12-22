@@ -16,7 +16,8 @@ All notable changes to Watchyard are recorded here. The format follows
   provider, model and task kind (local or `--hub`). `wy bench run` runs a suite (format in
   `examples/bench`) on named providers in scratch repos, judges each run by its check script,
   records `source=bench` jobs and refuses plans over the suite's `spend_cap_usd`. New config
-  keys `next.may_launch` and `hook.providers_line` (both default false). Bench jobs are judged
+  keys `next.may_launch` (default false) and `hook.providers_line` (default true; silent on a
+  machine with Claude alone). Bench jobs are judged
   by their test verdict alone; lane jobs still need a test and a reviewer pass. Peers records
   carry `provider` and `model` for hosted sessions. `scripts/grok-lane` is now a shim over
   `wy grok run`, and the plugin adds a `providers` skill.
@@ -78,6 +79,8 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
+- **Peers: no rows for Grok and Antigravity accounts.** Settings → Peers listed them in the
+  account matrix although they cannot be peers.
 - **Smart Account Switch: no move onto an account just before its 5-hour reset that its next
   window cannot hold** (setup.md 8.6, Destination near its reset). A destination resetting
   within 30 minutes was judged only to its reset, so any burn fit (live: claude-7, resetting at
@@ -324,6 +327,7 @@ All notable changes to Watchyard are recorded here. The format follows
   switch on, `wy doctor` warns when the timer cannot find it.
 - A moved session's flags repeated with the same values (a launcher adding its config flags on
   an earlier move) are passed once.
+- Peers: a session that goes on after Claude Code sent it a `SessionEnd` (same id, same process, as after `/clear`) was kept as ended, so its messages were framed as coming from a prompting session and a bypass-mode receiver held them for approval. Any later event of the session now marks it live again.
 - Peers: a session moved to another account by hand, without `wy move`, keeps its old handles
   as aliases (found from the folders Claude Code keeps per session), and a message sent under
   the account it left is delivered instead of refused with account_mismatch, by the hub and

@@ -84,3 +84,18 @@ func TestDrainAimRampsNearReset(t *testing.T) {
 		t.Fatalf("99%%: %s", h.dump())
 	}
 }
+
+// The drain notices close 24 h after they fired, like every usage notice (push.md 3.1).
+func TestDrainNoticesExpire(t *testing.T) {
+	h := newHarness(t)
+	h.sample("four@example.com", 0, 20, at(3*time.Hour), 60, at(80*time.Hour))
+	h.exec(`UPDATE seat SET drain_until = ?`, at(5*time.Minute).UnixMilli())
+	h.advanceTo(7 * time.Minute)
+	h.advanceTo(26 * time.Hour)
+	for _, tr := range []model.Trigger{model.TriggerDrainStarted, model.TriggerDrainEnded} {
+		as := h.byTrigger(tr)
+		if len(as) != 1 || as[0].Status != model.StatusClosed || as[0].Reason == nil || *as[0].Reason != model.ReasonExpired {
+			t.Errorf("%s not closed after 24 h: %s", tr, h.dump())
+		}
+	}
+}

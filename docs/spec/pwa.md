@@ -352,6 +352,9 @@ the board, desktop.md C7) and the Android app (phone.md P4) behave the same way.
 `GET /v1/peers/matrix`, `GET /v1/peers/audit` and, when the hub serves it,
 `GET /v1/peers/messages` (peers.md 5, 10, 11).
 
+- **The matrix's rows and columns** are the visible Claude accounts, plus any account the matrix
+  already names (Grok sessions use the pseudo-account `grok`, peers.md 3.1). Grok and
+  Antigravity accounts have no row of their own.
 - **Pause all peers** comes first and is prominent: a status line ("Peers are on" / "All peers
   are paused") and one large danger button, `POST /v1/peers/pause`. Resume widens (peers.md 5.4),
   so it is offered only to an owner session.
