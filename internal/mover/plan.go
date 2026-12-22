@@ -94,6 +94,10 @@ type Params struct {
 	// off it at 06:35, "5h projected 111%").
 	DestHorizon time.Duration
 	oldDest     bool
+	// DestComfort: among destinations of one kind, one that stays this many points under its
+	// caps with the moved burn goes before one that only just fits (live 2026-12-13: three
+	// lanes onto claude-5 at 45%, one moved off again 24 minutes later). 0: no preference.
+	DestComfort float64
 	// noYoungDest (simulator): the destination counts young lanes at 0, as 1.3.3-pre9.
 	noYoungDest bool
 	// pullMargin: a pull onto a draining account keeps Hysteresis (PullMargin) under its caps
@@ -202,7 +206,7 @@ var DefaultParams = Params{
 	StoppedWait: 20 * time.Minute, StepWait: 3 * time.Minute, PassWait: 90 * time.Second, Orgs: OrgsAny,
 	PinReserve5: 10, PinReserve7: 5, PinAlertWithin: 2 * time.Hour,
 	CheapMoves: true, YoungGate: 15 * time.Minute, MinBurn: 1, PullMinBurn: 3, PullMargin: 10, PullQuiet: 15 * time.Minute,
-	DrainDestMargin: 2, ResetSkip: 10 * time.Minute, DestResetWithin: 30 * time.Minute, DrainAim7: projection.DrainAimFar, DrainCapMax7: projection.DrainCapMax7,
+	DestComfort: 15, DrainDestMargin: 2, ResetSkip: 10 * time.Minute, DestResetWithin: 30 * time.Minute, DrainAim7: projection.DrainAimFar, DrainCapMax7: projection.DrainCapMax7,
 }
 
 // PinIdle: a pinned session idle this long holds no reserve (the caller counts the live pins).
@@ -235,6 +239,9 @@ type Account struct {
 	Rate float64
 	// RateNote says which measure Rate is when they disagreed (for --plan).
 	RateNote string
+	// FarRate (0: none): the meter is over twice the readings' slope, and past FarBurnAfter a
+	// projection runs the account at this, their mean, instead of Rate (FarBurn).
+	FarRate float64
 	// Meter is the token meter's burn (this machine's sessions and other machines' the hub
 	// measured); FromReadings: Rate is the readings' slope instead (over twice the meter). A
 	// trigger that only the readings make needs ReadingPasses passes (they are noisy).
@@ -375,6 +382,62 @@ type Input struct {
 	// out of the trigger's projection) at it, not 0: in a few minutes it will count. 0: at
 	// its measured burn.
 	LaneRate float64
+	// Granted: the lanes `wy account next` leased on this machine lately that have not ended
+	// (not moves). One whose session is not among Sessions yet counts at LaneRate on its
+	// account in the destination check.
+	Granted []Grant
+}
+
+// Grant is a new lane leased on an account.
+type Grant struct {
+	Session string // "" when not named yet (claude --bg)
+	Account string
+	At      time.Time
+}
+
+// RestartWait is how long a moved session that is not listed counts as still on its way.
+const RestartWait = 3 * time.Minute
+
+// GrantWait is how long a granted lane whose session is not seen counts on its account (the
+// ledger's unlaunched time).
+const GrantWait = 10 * time.Minute
+
+// unseen is, per account, the burn on its way that neither the meter nor the session list
+// shows: sessions moved there within RestartWait that are not listed yet (still restarting), at
+// the burn they moved with, and lanes granted within GrantWait whose session has not started,
+// at LaneRate.
+func (p Params) unseen(in Input) map[string]float64 {
+	listed := map[string]bool{}
+	for _, s := range in.Sessions {
+		listed[s.ID] = true
+	}
+	last := map[string]Record{}
+	forked := map[string]bool{} // moves whose session goes on under another id that is listed
+	for _, r := range in.Recent {
+		if r.Alias {
+			if listed[r.Session] {
+				forked[r.To+" "+r.At.String()] = true
+			}
+			continue
+		}
+		if l, ok := last[r.Session]; !ok || r.At.After(l.At) {
+			last[r.Session] = r
+		}
+	}
+	out := map[string]float64{}
+	for id, r := range last {
+		if !listed[id] && !forked[r.To+" "+r.At.String()] && r.RateKnown && r.To != "" && in.Now.Sub(r.At) < RestartWait {
+			out[r.To] += math.Max(0, r.Rate)
+		}
+	}
+	for _, g := range in.Granted {
+		if !listed[g.Session] && in.Now.Sub(g.At) < GrantWait {
+			if _, moved := last[g.Session]; !moved || g.Session == "" {
+				out[g.Account] += math.Max(0, in.LaneRate)
+			}
+		}
+	}
+	return out
 }
 
 // Projection is one account's projections at its burn now.
@@ -611,6 +674,9 @@ func GateYoung(in Input) Input {
 			continue
 		}
 		as[i].Rate, as[i].Meter = math.Max(0, a.Rate-x+y), math.Max(0, a.Meter-x+y)
+		if a.FarRate > 0 {
+			as[i].FarRate = math.Max(0, a.FarRate-x+y)
+		}
 		var note string
 		if x-y > 0 || y <= 0 {
 			note = fmt.Sprintf("%.1f points/h of sessions under %d min left out (a session's first minutes burn far above its steady rate)",
@@ -1478,6 +1544,10 @@ func resetIn(w Window, now time.Time, length time.Duration) time.Duration {
 	return w.Reset.Sub(now)
 }
 
+// FarBurnAfter is how long a projection trusts a meter burn that is over twice the readings'
+// slope (setup.md 8.6, Burn).
+const FarBurnAfter = 30 * time.Minute
+
 // Project is account a's projections with the sessions ss on it and extra 5-hour points per
 // hour added (moves planned in and out): P5 = h + R5 × hours to the 5-hour reset, P7 = w +
 // R5/ρ × min(hours to the weekly reset, WeekSpan).
@@ -1490,7 +1560,13 @@ func (p Params) Project(a Account, ss []Session, extra float64, now time.Time) P
 		}
 	}
 	r5 = math.Max(r5, sum)
+	// over is how much of r5 the readings do not bear out past FarBurnAfter (Account.FarRate).
+	over := 0.0
+	if a.FarRate > 0 && a.FarRate < r5 {
+		over = r5 - a.FarRate
+	}
 	r5 = math.Max(0, r5+extra)
+	over = math.Min(over, r5)
 	c5, c7 := p.caps(a, now)
 	c5, c7 = math.Max(0, c5-math.Max(0, a.Reserve5)), math.Max(0, c7-math.Max(0, a.Reserve7))
 	ign5 := a.Ignores5h(now)
@@ -1521,6 +1597,11 @@ func (p Params) Project(a Account, ss []Session, extra float64, now time.Time) P
 			pr.P7 -= s.Rate / pr.ratio * math.Max(0, math.Min(pr.Reset7.Hours(), p.WeekSpan.Hours())-e)
 		}
 	}
+	if over > 0 {
+		near := FarBurnAfter.Hours()
+		pr.P5 = math.Max(pr.Level5, pr.P5-over*math.Max(0, pr.Reset5.Hours()-near))
+		pr.P7 = math.Max(pr.Level7, pr.P7-over/pr.ratio*math.Max(0, math.Min(pr.Reset7.Hours(), p.WeekSpan.Hours())-near))
+	}
 	pr.Hard = pr.Level5 >= c5 || pr.Level7 >= c7
 	switch {
 	case pr.P5 > c5 || pr.Level5 >= c5:
@@ -1533,10 +1614,21 @@ func (p Params) Project(a Account, ss []Session, extra float64, now time.Time) P
 	}
 	if r5 > 0 {
 		hit := math.Inf(1)
-		if t := (100 - pr.Level5) / r5; t <= pr.Reset5.Hours() && !ign5 {
+		// hours until room points are used: at r5, past FarBurnAfter at r5-over.
+		until := func(room, per float64) float64 {
+			t := room / (r5 / per)
+			if near := FarBurnAfter.Hours(); over > 0 && t > near {
+				if far := (r5 - over) / per; far > 0 {
+					return near + (room-r5/per*near)/far
+				}
+				return math.Inf(1)
+			}
+			return t
+		}
+		if t := until(100-pr.Level5, 1); t <= pr.Reset5.Hours() && !ign5 {
 			hit = math.Max(0, t)
 		}
-		if t := (100 - pr.Level7) / (r5 / pr.ratio); t <= h7 && t < hit {
+		if t := until(100-pr.Level7, pr.ratio); t <= h7 && t < hit {
 			hit = math.Max(0, t)
 		}
 		if !math.IsInf(hit, 1) {
@@ -1597,10 +1689,11 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 	// moves planned this pass in delta), the moved session at its burn until its expected end
 	// as the trigger counts it there, Hysteresis under the caps: the next pass's trigger does
 	// not fire on it for this move.
+	coming := p.unseen(in)
 	room := func(a Account) (Projection, bool) {
 		r := math.Max(0, s.Rate)
 		a.Rate += young[a.Key]
-		pr := p.Project(a, byAcc[a.Key], delta[a.Key]+r, now)
+		pr := p.Project(a, byAcc[a.Key], delta[a.Key]+coming[a.Key]+r, now)
 		if p.MinBurn >= 0 && !p.IdleMoves && s.Expected > 0 && r > 0 {
 			e := max(s.Expected, ExpectFloor).Hours()
 			pr.P5 -= r * math.Max(0, pr.Reset5.Hours()-e)
@@ -1610,7 +1703,7 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 		ok := pr.P5 <= pr.Cap5-h5 && pr.P7 <= pr.Cap7-h7 && pr.Level5 < pr.Cap5-h5 && pr.Level7 < pr.Cap7-h7
 		if p.resetsSoon(a, now) {
 			// The burn goes on past the reset: the next window must hold it too.
-			nx := p.nextWindow(a, byAcc[a.Key], delta[a.Key]+r, now)
+			nx := p.nextWindow(a, byAcc[a.Key], delta[a.Key]+coming[a.Key]+r, now)
 			if s.Expected > 0 && r > 0 {
 				e := max(s.Expected, ExpectFloor) - pr.Reset5
 				nx.P5 -= r * math.Max(0, 5-math.Max(0, e.Hours()))
@@ -1669,6 +1762,9 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 		if p.Orgs == OrgsSameFirst && (x.Org() == from) != (y.Org() == from) {
 			return x.Org() == from
 		}
+		if cx, cy := p.comfortable(head[x.Key]), p.comfortable(head[y.Key]); cx != cy {
+			return cx
+		}
 		if x.Drain != y.Drain {
 			return x.Drain
 		}
@@ -1693,6 +1789,29 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 	noReturn := func(a Account) bool {
 		return moved && p.NoReturn > 0 && last.From == a.Key && now.Sub(last.At) < p.NoReturn && !resetSince(a, last.At, now)
 	}
+	// longest is the aggressive account that stays under its caps the longest with s, when that
+	// is at least BestMargin past the source's hit (and BestFloor).
+	longest := func() (best string, bestFit time.Duration, label string) {
+		need := max(u.hit+BestMargin, BestFloor)
+		for _, b := range accs {
+			if b.Protected || noReturn(b) || st.off[b.Key] || p.sentTo(in, b, s.Account) {
+				continue
+			}
+			pr, _ := room(b)
+			if f := p.fitFor(pr); f >= need && f > bestFit {
+				best, bestFit, label = b.Key, f, b.Label
+			}
+		}
+		return
+	}
+	protected := func(key string) bool {
+		for _, a := range in.Accounts {
+			if a.Key == key {
+				return a.Protected
+			}
+		}
+		return false
+	}
 	for i, a := range accs {
 		if noReturn(a) {
 			continue
@@ -1713,6 +1832,16 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 			}
 		}
 		if _, ok := room(a); ok {
+			if a.Protected && !u.near && u.hit >= 0 && !p.oldChurn && !p.oldDest && !protected(s.Account) {
+				// Aggressive accounts with room come first: with the hit not near, one that holds
+				// the session well past it is worth waiting for, even if not to its own reset (live
+				// 2026-12-12 05:50: c9ae61b2 onto a protected account of another organisation, the
+				// hit 3 hours off, with aggressive accounts at 4% and 3%).
+				if b, fit, label := longest(); b != "" {
+					return "", fmt.Sprintf("%s can take it for %s: it moves when the 100%% is under %d min off, rather than onto a protected account now",
+						label, fmtDur(fit), int(p.UrgentWithin.Minutes()))
+				}
+			}
 			return a.Key, ""
 		}
 	}
@@ -1744,18 +1873,7 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 	// both over their 5h caps swapped eight 1.1-5.6 points/h sessions, 7->6 "fits for 41m"
 	// against the 36m the source had left, then 6->7 "fits for 37m" against 36m).
 	if u.near && !p.oldChurn && !p.oldDest && u.hit >= 0 {
-		need := max(u.hit+BestMargin, BestFloor)
-		best, bestFit, label := "", time.Duration(0), ""
-		for _, b := range accs {
-			if b.Protected || noReturn(b) || st.off[b.Key] || p.sentTo(in, b, s.Account) {
-				continue
-			}
-			pr, _ := room(b)
-			if f := p.fitFor(pr); f >= need && f > bestFit {
-				best, bestFit, label = b.Key, f, b.Label
-			}
-		}
-		if best != "" {
+		if best, bestFit, label := longest(); best != "" {
 			st.bestFit = bestFit
 			return best, fmt.Sprintf("best available: %s fits for %s (no account has room for it to its reset; this one stays under its caps longer than the %s %s has left)",
 				label, fmtDur(bestFit), fmtDur(u.hit), "the source")
@@ -1763,6 +1881,9 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 	}
 	return "", why
 }
+
+// comfortable: a destination with head points under its caps is not just fitting.
+func (p Params) comfortable(head float64) bool { return p.DestComfort <= 0 || head >= p.DestComfort }
 
 // BestMargin is how much longer than the source a best-available destination must stay under
 // its caps with the session; BestFloor the least it must (a move re-reads the whole context).

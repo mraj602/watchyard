@@ -95,20 +95,13 @@ func accountMode(e nextEnv, args []string) error {
 	if err != nil {
 		return err
 	}
-	f, err := config.Load(e.dirs.Config.Path)
-	if err != nil {
-		return err
-	}
 	key := "next.accounts." + label + ".mode"
-	if mode == "none" {
-		err = f.Delete(key)
-	} else {
-		err = f.Set(key, []string{mode})
-	}
-	if err == nil {
-		err = f.Save()
-	}
-	if err != nil {
+	if _, err := config.Update(e.dirs.Config.Path, e.dirs.State.Path, func(f *config.File) error {
+		if mode == "none" {
+			return f.Delete(key)
+		}
+		return f.Set(key, []string{mode})
+	}); err != nil {
 		return err
 	}
 	switch mode {
@@ -169,16 +162,9 @@ func accountDrain(e nextEnv, args []string) error {
 	if label == "" {
 		return fmt.Errorf("wy account drain: no account folder labelled %q on this machine", pos[0])
 	}
-	f, err := config.Load(e.dirs.Config.Path)
-	if err != nil {
-		return err
-	}
 	key := "next.accounts." + label + ".drain_until"
 	if *until == "off" {
-		if err := f.Delete(key); err != nil {
-			return err
-		}
-		if err := f.Save(); err != nil {
+		if _, err := config.Update(e.dirs.Config.Path, e.dirs.State.Path, func(f *config.File) error { return f.Delete(key) }); err != nil {
 			return err
 		}
 		fmt.Fprintf(e.stdout, "%s: owner drain off%s\n", label, hubDrainNote(e, cfg, slots, label, nil, *local, now))
@@ -191,10 +177,9 @@ func accountDrain(e nextEnv, args []string) error {
 	if !t.After(now) {
 		return fmt.Errorf("wy account drain: %s is not in the future", t.Format("2006-01-02 15:04"))
 	}
-	if err := f.Set(key, []string{t.Format(time.RFC3339)}); err != nil {
-		return err
-	}
-	if err := f.Save(); err != nil {
+	if _, err := config.Update(e.dirs.Config.Path, e.dirs.State.Path, func(f *config.File) error {
+		return f.Set(key, []string{t.Format(time.RFC3339)})
+	}); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.stdout, "%s: draining (owner, until %s): new lanes go to it first and the switch pulls busy burners in, up to its drain aims%s\n",

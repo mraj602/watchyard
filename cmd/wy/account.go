@@ -755,26 +755,25 @@ func accountRemove(ctx context.Context, e *setupEnv, f accountFlags) error {
 	if runErr == nil {
 		cp := e.configPath()
 		runErr = step(model.OpConfigSet, backup.Spec{Paths: []backup.PathSpec{{Path: cp, Save: backup.SaveCopy}}}, func() error {
-			cf, err := config.Load(e.dirs.Config.Path)
-			if err != nil {
-				return err
-			}
-			_ = cf.Delete("slots.labels." + fo.Folder)
-			_ = cf.Delete("slots.colours." + fo.Folder)
-			cur, _ := cf.Get("share.mcp_exclude")
-			var ex []string
-			if arr, ok := cur.([]any); ok {
-				for _, x := range arr {
-					if s, ok := x.(string); ok && s != fo.Folder {
-						ex = append(ex, s)
+			_, err := config.Update(e.dirs.Config.Path, e.dirs.State.Path, func(cf *config.File) error {
+				_ = cf.Delete("slots.labels." + fo.Folder)
+				_ = cf.Delete("slots.colours." + fo.Folder)
+				cur, _ := cf.Get("share.mcp_exclude")
+				var ex []string
+				if arr, ok := cur.([]any); ok {
+					for _, x := range arr {
+						if s, ok := x.(string); ok && s != fo.Folder {
+							ex = append(ex, s)
+						}
 					}
 				}
-			}
-			ex = append(ex, fo.Folder)
-			if err := cf.Set("share.mcp_exclude", ex); err != nil {
-				return err
-			}
-			return cf.Save()
+				ex = append(ex, fo.Folder)
+				if err := cf.Set("share.mcp_exclude", ex); err != nil {
+					return err
+				}
+				return nil
+			})
+			return err
 		})
 	}
 	if runErr != nil {

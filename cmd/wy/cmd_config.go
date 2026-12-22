@@ -64,33 +64,36 @@ func runConfig(args []string, stdout, stderr io.Writer) error {
 			configUsage(stderr)
 			return errUsage
 		}
-		vals := rest[2:]
-		if rest[1] == "hub.url" && len(vals) == 1 && vals[0] != "" {
-			// The same check as `wy connect`: no plain http to a non-loopback, non-Tailscale
-			// host unless insecure_lan is recorded (now or already in the config).
-			already, _ := f.Get("hub.insecure_lan")
-			allow, _ := already.(bool)
-			norm, warn, err := client.CheckURL(vals[0], *insecure || allow)
-			if err != nil {
-				return err
-			}
-			if warn != "" {
-				fmt.Fprintf(stderr, "wy config: note: %s\n", warn)
-			}
-			vals = []string{norm}
-			if *insecure && !allow {
-				if err := f.Set("hub.insecure_lan", []string{"true"}); err != nil {
+		_, err := config.Update(d.Config.Path, d.State.Path, func(f *config.File) error {
+			vals := rest[2:]
+			if rest[1] == "hub.url" && len(vals) == 1 && vals[0] != "" {
+				// The same check as `wy connect`: no plain http to a non-loopback, non-Tailscale
+				// host unless insecure_lan is recorded (now or already in the config).
+				already, _ := f.Get("hub.insecure_lan")
+				allow, _ := already.(bool)
+				norm, warn, err := client.CheckURL(vals[0], *insecure || allow)
+				if err != nil {
 					return err
 				}
+				if warn != "" {
+					fmt.Fprintf(stderr, "wy config: note: %s\n", warn)
+				}
+				vals = []string{norm}
+				if *insecure && !allow {
+					if err := f.Set("hub.insecure_lan", []string{"true"}); err != nil {
+						return err
+					}
+				}
+			} else if *insecure {
+				fmt.Fprintln(stderr, "wy config: --insecure-lan only means something with `set hub.url`")
+				return errUsage
 			}
-		} else if *insecure {
-			fmt.Fprintln(stderr, "wy config: --insecure-lan only means something with `set hub.url`")
-			return errUsage
-		}
-		if err := f.Set(rest[1], vals); err != nil {
-			return err
-		}
-		return f.Save()
+			if err := f.Set(rest[1], vals); err != nil {
+				return err
+			}
+			return nil
+		})
+		return err
 	}
 	fmt.Fprintf(stderr, "wy config: unknown subcommand %q\n", rest[0])
 	configUsage(stderr)

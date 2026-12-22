@@ -42,6 +42,9 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Added
 
+- **`wy account next --account <label>` and `--exclude <label,label>`** (setup.md 8.5, Flags).
+  `--account` now places a Claude session on that account or on none (its reason, exit 4); it
+  was ignored and another account was leased. `--exclude` leaves accounts out of the pick.
 - **Agents: task-kind advice, `wy fit`, `wy bench run` and a providers hook line**
   (docs/providers.md, Routing facts, fit and bench). `wy account next --task-kind <kind>` adds
   a facts-only `advice` block per provider and model; `--provider grok|agy --exec -- <prompt>`
@@ -160,6 +163,30 @@ All notable changes to Watchyard are recorded here. The format follows
   optional `peers_list` field `find`; an older hub ignores it.
 - CI: the Windows setup end-to-end job no longer needs `unzip`, which the runner's Git Bash
   does not have.
+- **An Off account is named when you aim at it**: `wy run` in its folder prints one line and goes
+  on; `wy account next --account` says it is off.
+- **The switch no longer moves a session onto a protected account hours before its hit** while an
+  aggressive account can still hold it well past that hit: it waits and moves when the hit is near.
+- **The switch no longer stretches a short burst over a whole window.** When the token meter reads
+  over twice the usage readings' slope, projections use the meter for 30 minutes and then the mean
+  of the two.
+- **Two commands that change `config.toml` at the same moment no longer lose one change** (`wy
+  account mode`, `drain`, `wy config set` and the others): each loads, changes and saves it under
+  one lock.
+- **`wy account next`: no lane just before a 5-hour reset that it would outlive over the cap**
+  (setup.md 8.5). A draining account's raised ceiling near its reset is now only for lanes
+  that end before it.
+- **`wy account next`: an account that was full when last read is not eligible** (setup.md 8.6,
+  Stale data). With a stale reading at or over the 5-hour or weekly limit and that window not
+  reset since, the account takes no lane until a new reading, and `--explain` says why.
+- **`wy account next`: lanes no longer pile onto a draining account past its aim** (setup.md
+  8.5, No stalling). An account held only by a soft limit (drain capacity, burst cap, protected
+  gate) skipped the switch's projection, so many lanes started at once could push it far over;
+  now such a pick must pass it too.
+- **Switch: a destination keeps real headroom** (setup.md 8.6, Destination). Burn on its way
+  to an account (a moved session still restarting, a lane just leased) counts there, and among
+  aggressive accounts one that keeps 15 points under its caps goes before one that only just
+  fits, so a moved session is not moved again minutes later.
 - **Smart Account Switch: no move onto an account just before its 5-hour reset that its next
   window cannot hold** (setup.md 8.6, Destination near its reset). A destination resetting
   within 30 minutes was judged only to its reset, so any burn fit (live: claude-7, resetting at

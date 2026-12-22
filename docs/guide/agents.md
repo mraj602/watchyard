@@ -69,7 +69,9 @@ start each printed folder with `CLAUDE_CONFIG_DIR=<folder> claude --session-id <
 for a single session `wy account next --exec --session-id <uuid> -- claude …` does both. Each
 pick is recorded, so launches spread over the accounts and stop at their limits. Start only
 the sessions it printed: when it exits 4, the rest have no room; report the time it prints
-instead of starting them. Exit 3 means a session id was already used: make new ones. Leave
+instead of starting them. Exit 3 means a session id was already used: make new ones. A
+reviewer that must not run on the author's account adds `--exclude <label,label>`; `--account
+<label>` places on that account or exits 4 with why. Leave
 `--urgent` to the person. Never log in, log out or edit a
 folder to make room; that stays with the person.
 

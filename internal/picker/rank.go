@@ -26,6 +26,12 @@ type Input struct {
 	LastPicked map[string]time.Time
 	LastKey    string
 
+	// Only is the Candidate.Key of --account (""; any) and OnlyDir the folder named; Exclude
+	// the keys of --exclude.
+	Only    string
+	OnlyDir string
+	Exclude map[string]bool
+
 	// Leases is this machine's lease ledger, oldest first (internal/leases).
 	Leases []leases.Lease
 	// Outbox is this machine's token rows and hook events: the lanes token meter.
@@ -298,6 +304,9 @@ func Rank(in Input) Result {
 		}
 		sort.SliceStable(r.Windows, func(i, j int) bool { return windowOrder(r.Windows[i]) < windowOrder(r.Windows[j]) })
 		judge(&r, in.Now)
+		if why := leftOut(in.Only, in.Exclude, r.key); why != "" {
+			r.Eligible, r.Excluded, r.FreeAt = false, why, nil
+		}
 		res.Ranked = append(res.Ranked, r)
 	}
 

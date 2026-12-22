@@ -190,11 +190,10 @@ type nextRun struct {
 	env         []string
 }
 
-func (f *nextFixture) run(args ...string) nextRun {
-	var out, errOut bytes.Buffer
-	var r nextRun
-	e := nextEnv{home: f.home, dirs: f.dirs, getenv: func(string) string { return "" }, now: func() time.Time { return nextNow },
-		stdout: &out, stderr: &errOut,
+// env is a nextEnv whose output goes nowhere a test reads; exec and runBg fill r.
+func (f *nextFixture) env(r *nextRun) nextEnv {
+	return nextEnv{home: f.home, dirs: f.dirs, getenv: func(string) string { return "" }, now: func() time.Time { return nextNow },
+		stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{},
 		lookPath: func(n string) (string, error) { return "/usr/bin/" + n, nil },
 		environ:  func() []string { return []string{"PATH=/usr/bin", "CLAUDE_CONFIG_DIR=/elsewhere"} },
 		exec: func(path string, argv, env []string) error {
@@ -220,6 +219,13 @@ func (f *nextFixture) run(args ...string) nextRun {
 			f.spawns = append(f.spawns, args)
 			return nil
 		}}
+}
+
+func (f *nextFixture) run(args ...string) nextRun {
+	var out, errOut bytes.Buffer
+	var r nextRun
+	e := f.env(&r)
+	e.stdout, e.stderr = &out, &errOut
 	err := accountNext(e, args)
 	var ee *exitError
 	switch {

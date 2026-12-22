@@ -1227,6 +1227,17 @@ drain capacity. When the order above finds no eligible account, the lane goes, i
 2. an eligible protected account;
 3. a protected account held only by its gate (under the hard limits and the backstop).
 
+With the switch on, each of these must also pass the switch's projection (*The switch's
+projection*) with everything already leased counted: a soft limit never lets in a lane the
+switch would move off, so a draining account takes no more lanes once its projection reaches
+the aim.
+
+*A lane that outlives the reset* (live 2026-12: lanes placed at ~98% of the 5 hours minutes
+before the reset). A draining account's 5-hour ceiling rises near its reset and the scaled pin
+reserve shrinks; a lane expected to run past that reset (medium without `--expect`) must also
+fit, at the new-lane burn until the reset, under the ordinary cap (98 or the switch's, less the
+reserve; an aggressive account's own `cap_5h` when lower). No soft limit or `--urgent` passes it.
+
 Such a pick is **over** (`"over": true`, "over (no account free under its soft limits)" in the
 pick line); it never counts against drain capacity or the spill limit. `--urgent` still comes
 first for a burst-capped aggressive account. Exit 4 only when every account is at a hard limit or
@@ -1762,7 +1773,18 @@ Unknown fields are reported by `wy doctor` as unknown keys.
 
 `wy account next [--strategy <s>] [--model <m>] [--n <K>] [--session-id <uuid>]...
 [--urgent] [--expect short|medium|long|<duration>] [--expect-minutes <N>] [--expect-tokens <N>]
-[--env | --json | --explain] [--no-reserve] [--no-hub] [--exec [-- <cmd> [args...]]]`
+[--env | --json | --explain] [--no-reserve] [--no-hub] [--account <label>] [--exclude <label,label>]...
+[--exec [-- <cmd> [args...]]]`
+
+- `--account <label>` (a label or folder of this machine): the pick is that account or none.
+  It is judged as any account is; when it cannot take the session, its reason is printed
+  ("claude-6 cannot take it: …") and the exit code is 4. A named folder is the one printed even
+  when another folder shares its account. With `--provider grok|agy` it names that provider's
+  account. An Off account says so in that line, and that a `claude` started there by hand still
+  runs; `wy run` started in an Off account's folder prints one line saying it is Off and goes on.
+- `--exclude <label,label>` (repeatable): these accounts take no pick ("left out (--exclude)"
+  in `--explain` and `--json`), for example so a reviewer does not run on the author's account.
+  An unknown name in either flag places nothing (exit 4). With `--provider grok|agy`: exit 2.
 
 - **Also available for simpler work.** Every output (plain, `--explain`, `--json`), with or
   without `--task-kind`, whether or not Claude was placed, and with the exit code unchanged,
@@ -2019,6 +2041,13 @@ environment of another process is never read (keys.md 8).
   are whole percents: one point of rise read over 10 minutes is 6 points per hour, which is why
   a slope over a longer span, held over passes, replaced the rise of the last two readings
   (1.3.3-pre3 moved sessions off accounts whose sessions ran on another machine on that alone).
+  The other way round, when that burn is over twice the slope (and over 1 point per hour) and
+  the newest reading is not older than `move_stale_min`, every projection of the account (P5,
+  P7, the hit) uses R5 for the next 30 minutes and after that the **mean of the two**: a burst
+  the meter sees seldom lasts, and the readings bound what is left of the window (measured on
+  this data: in such passes the mean predicted the next 30 to 90 minutes of readings better
+  than either alone, the meter high and the slope low). Burn a move would add counts in full.
+  `--plan` shows both numbers.
 - **P5** = the 5-hour level now + R5 × hours to the 5-hour reset (a window not started: 0 + R5 ×
   5 h).
 - **P7** = the weekly level now + R5 / ρ × min(hours to the weekly reset, `move_week_span_h` =
@@ -2069,10 +2098,14 @@ environment of another process is never read (keys.md 8).
   destination of a session that found no other). no new usage reading came in for it (…)"; it
   says "the hub could not be read this pass (…)" only when this pass's hub read failed. An account
   with no reading time is not stale by this rule (the picker's own stale and unknown rules
-  hold). For the picker with the switch on, an old sample's level neither blocks an aggressive
+  hold). For the picker with the switch on, an old sample's level under the caps neither blocks an aggressive
   account nor draws a lane: such an account is ranked after the accounts with fresh data, and
-  `--explain` says "data stale (217 min old): its level (5h 100%, 7d 30%) neither blocks nor
-  draws a lane; ranked after accounts with fresh data". A protected account keeps its blocks.
+  `--explain` says "data stale (217 min old): its level (5h 80%, 7d 30%) neither blocks nor
+  draws a lane; ranked after accounts with fresh data". One whose last reading was at or over its
+  5-hour or weekly limit, in a window that has not reset since, is not eligible ("data stale
+  (120 min old) and at 5h 100% (cap 95%) when last read, its window not reset since"): a level
+  never falls within its window (live: claude-6 picked at 100% of its 5 hours because the
+  reading was 2 hours old). A protected account keeps its blocks.
 - **A slow pass moves nothing.** A pass whose state (config, levels, sessions) took over 2
   minutes to read moves nothing: the next pass reads it again (live 05:40:42: a pass of the old
   binary that read its config before claude-5 was set protected moved a session minutes later,
@@ -2099,7 +2132,7 @@ weekly cap; **hard now** when its 5-hour or weekly level already is at its cap.
 | Stopped by a limit | a session whose last turn a limit ended (`StopFailure` `rate_limit`) is a candidate too, whatever its burn (it wants to burn): moved when that window resets `move_stopped_wait_min` = 20 min or more from now, else it waits for the reset | a move takes a minute or two and re-reads the context; a near reset is cheaper |
 | Choice | greedy, recomputed after each pick: first a session whose move alone brings both projections under cap − hysteresis (the fewest moves); among those, the most points freed per re-read (burn ÷ (context, at least 20k tokens, × model factor: opus 5, sonnet 3, haiku 1, else 3)), then the highest burn, then the youngest; among the others the highest burn, then the smaller context, then the longest expected remaining time | the highest burner frees the most; when several would each do, the cheapest re-read (simulator: small gain, below) |
 | Enough | stop when P5 and P7 of the source are at most cap − `move_hysteresis` (5); for a window whose level now is already at or over cap − 5, at most the cap (no move takes a projection under the level now; live: claude-3 at 84.1 of cap 88 had every unpinned session moved off, down to 0.2 points/h). Still over with nothing left a move would lower: `--plan` says "only pinned burn left (x points/h pinned, y unpinned)" | hysteresis: no move back and forth around the cap; a target that can be met |
-| Destination | logged in on this machine (never an account only another machine has); not its own, not stale, not excluded; organisation per `move_orgs`; its P5 and P7 as the trigger will project them after the move (to its resets, with the moves already planned in this pass, this session's burn until its expected end when known, else to the resets) at most its caps − 5, so the next trigger does not undo the move (live pre7: 3b2611ed moved onto claude-6 at 06:12 on a 90-minute horizon, 39 + 27 × 1.5 ≈ 80, and off it at 06:35, "5h projected 111%"; `move_dest_horizon_min` is retired and ignored); a protected account only when no aggressive account fits; a session moved onto an account within `move_young_min` counts there at the burn it moved with (its re-read is left out), not 0, and a lane under `move_young_min` (its burn left out of the trigger's projection) at the picker's new-lane burn (else its measured burn), not 0: the trigger counts it 15 minutes in (live pre9: ai-lane-E, 27.1 points/h, moved onto claude-2 at 10:00:58 while its fresh lanes' 6.5-8.7 points/h were left out; they burned 60-90 points/h by 10:10 and the trigger fired at 10:11, "5h projected 95% (cap 85%)"); order: aggressive accounts first, draining ones (the picker's `drain` class: room that expires unused) first, then the soonest 5-hour reset, then the most room; protected accounts last and only within their 80/80 caps | the session must be able to run there; room that expires is worth most |
+| Destination | logged in on this machine (never an account only another machine has); not its own, not stale, not excluded; organisation per `move_orgs`; its P5 and P7 as the trigger will project them after the move (to its resets, with the moves already planned in this pass, this session's burn until its expected end when known, else to the resets) at most its caps − 5, so the next trigger does not undo the move (live pre7: 3b2611ed moved onto claude-6 at 06:12 on a 90-minute horizon, 39 + 27 × 1.5 ≈ 80, and off it at 06:35, "5h projected 111%"; `move_dest_horizon_min` is retired and ignored); a protected account only when no aggressive account fits, and, while the hit is not near, only when no aggressive account would stay under its caps at least 30 min past it (and 60 min): then the session waits (live 2026-12-12 05:50: a move onto a protected account of another organisation 3 hours before the hit, aggressive accounts at 4% and 3%); a session moved onto an account within `move_young_min` counts there at the burn it moved with (its re-read is left out), not 0, and a lane under `move_young_min` (its burn left out of the trigger's projection) at the picker's new-lane burn (else its measured burn), not 0: the trigger counts it 15 minutes in (live pre9: ai-lane-E, 27.1 points/h, moved onto claude-2 at 10:00:58 while its fresh lanes' 6.5-8.7 points/h were left out; they burned 60-90 points/h by 10:10 and the trigger fired at 10:11, "5h projected 95% (cap 85%)"); order: aggressive accounts first, among them those that stay 15 points (`DestComfort`) or more under their caps with the session before those that only just fit, then draining ones (the picker's `drain` class: room that expires unused), then the soonest 5-hour reset, then the most room; burn still on its way to an account counts there too, in this check only: a session moved there in the last 3 minutes that is not listed yet, at the burn it moved with, and a lane `wy account next` leased there in the last 10 minutes whose session has not started, at the new-lane burn (live 2026-12-13 17:51-17:53: three lanes left claude-4 for claude-5 at 45%, which overflowed; one was moved again 24 minutes later); protected accounts last and only within their 80/80 caps | the session must be able to run there; room that expires is worth most |
 | No account fits | no move; `--plan` says why ("no logged-in account on this machine has room for its burn", "no account of its organisation has room (account.move_orgs = same)", "account rate limit") | |
 | Cooldown | `move_cooldown_min` 20 min per session | |
 | No return | never back to the account it left within `move_no_return_min` 60 min, unless that account's 5-hour window reset since | no ping-pong |
