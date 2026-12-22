@@ -603,7 +603,11 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 	firstLeases(started, ls2)
 	for _, l := range ls2 {
 		if l.MovedFrom == "" && l.Ended.IsZero() && !l.Dropped(now) && now.Sub(l.At) < mover.GrantWait {
-			w.input.Granted = append(w.input.Granted, mover.Grant{Session: l.SessionID, Account: l.Key, At: l.At})
+			g := mover.Grant{Session: l.SessionID, Account: l.Key, At: l.At}
+			if l.ExpectEnd != nil {
+				g.Expected = max(0, l.ExpectEnd.Sub(now))
+			}
+			w.input.Granted = append(w.input.Granted, g)
 		}
 	}
 	expect := laneExpect(lanes, ls2, now)
