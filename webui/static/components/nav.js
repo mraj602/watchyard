@@ -5,6 +5,8 @@ import { dot } from './cards.js';
 import { seatIndex, seatName } from './seat.js';
 import { pct, clock } from '../format.js';
 import { TAB_OF } from '../route.js';
+import { providerOf, providerName, providerShort } from './providers-fmt.js';
+import { seatReading, LIMIT_UNKNOWN } from './reading.js';
 import { liveState, inApp } from '../store.js';
 
 const LIVE_TEXT = {
@@ -31,15 +33,17 @@ export function liveBadge(store) {
 
 // `where`: phone = bottom tabs only, desk = sidebar only, both = everywhere (CSS hides the
 // other, nav-phone / nav-desk). Tabs on a phone: Now, Sessions, Accounts, More; the sidebar
-// on a computer: Now, Sessions, Accounts, Machines, Alerts, Settings, Analytics, Peers (+ Devices for the owner).
+// on a computer: Now, Sessions, Accounts, Machines, Switches, Alerts, Settings, Analytics, Peers (+ Devices for the owner).
 const ITEMS = [
   { id: 'now', href: '#/', label: 'Now', icon: 'M3 12h4l3-8 4 16 3-8h4', where: 'both' },
   { id: 'sessions', href: '#/sessions', label: 'Sessions', icon: 'M4 6h16M4 12h16M4 18h16', where: 'both' },
   { id: 'accounts', href: '#/accounts', label: 'Accounts', icon: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 20c0-4 4-6 8-6s8 2 8 6', where: 'both' },
   { id: 'machines', href: '#/machines', label: 'Machines', icon: 'M3 5h18v10H3zM8 19h8M12 15v4', where: 'desk' },
+  { id: 'switches', href: '#/switches', label: 'Switches', icon: 'M7 4v13M4 14l3 3 3-3M17 20V7M14 10l3-3 3 3', where: 'desk' },
   { id: 'alerts', href: '#/more/alerts', label: 'Alerts', icon: 'M6 9a6 6 0 0112 0c0 6 2 7 2 7H4s2-1 2-7zM10 20a2 2 0 004 0', where: 'desk' },
   { id: 'settings', href: '#/more/settings', label: 'Settings', icon: 'M12 15a3 3 0 100-6 3 3 0 000 6zM19 12l2-1-1-3-2 .5-1.5-1.5.5-2-3-1-1 2h-2l-1-2-3 1 .5 2L6.5 8.5 4.5 8l-1 3 2 1v2l-2 1 1 3 2-.5L8 19.5l-.5 2 3 1 1-2h2l1 2 3-1-.5-2 1.5-1.5 2 .5 1-3-2-1z', where: 'desk' },
   { id: 'analytics', href: '#/more/analytics', label: 'Analytics', icon: 'M5 20V10M12 20V4M19 20v-7', where: 'desk' },
+  { id: 'fit', href: '#/fit', label: 'Fit', icon: 'M4 6h16M4 12h10M4 18h6', where: 'desk' },
   { id: 'peers', href: '#/more/peers', label: 'Peers', icon: 'M4 7h12l-3-3M20 17H8l3 3', where: 'desk' },
   { id: 'keys', href: '#/more/keys', label: 'Keys', icon: 'M15 7a4 4 0 11-3.9 5H4v-2h2v2M6 12v2', where: 'desk' },
   { id: 'devices', href: '#/more/devices', label: 'Devices', icon: 'M8 3h8a1 1 0 011 1v16a1 1 0 01-1 1H8a1 1 0 01-1-1V4a1 1 0 011-1zM11 18h2', where: 'desk', owner: true },
@@ -92,11 +96,14 @@ export function renderNav(navEl, { page, store, onLogout }) {
     o && o.seats.length ? h('div', { class: 'nav-accounts' },
       h('div', { class: 'nav-heading' }, 'Accounts'),
       h('ul', {}, o.seats.filter((s) => !s.hidden).map((s) => {
-        const five = (s.windows || []).find((w) => w.key === 'five_hour');
-        const used = five ? five.used_pct : null;
-        return h('li', {}, h('a', { href: `#/accounts?seat=${encodeURIComponent(s.id)}`, 'data-key': `nav-seat-${s.id}`, title: seatName(s) },
+        const r = seatReading(s, Date.now());
+        const used = r && r.kind === 'pct' ? r.used : null;
+        const tip = r ? (r.kind === 'pct' ? `${r.label} ${pct(r.used)}` : LIMIT_UNKNOWN) : '';
+        return h('li', {}, h('a', { href: `#/accounts?seat=${encodeURIComponent(s.id)}`, 'data-key': `nav-seat-${s.id}`, title: tip ? `${seatName(s)} · ${tip}` : seatName(s) },
           dot(idx.get(s.id).colour), h('span', { class: 'grow nav-seat-name' }, seatName(s)),
-          h('span', { class: `mono small${used >= 90 ? ' hot' : ' muted'}` }, used == null ? '' : pct(used))));
+          providerOf(s) === 'claude' ? null : h('span', { class: 'prov-badge', 'data-key': `nav-badge-${s.id}`, title: providerName(providerOf(s)) }, providerShort(providerOf(s))),
+          h('span', { class: `mono small${used != null && used >= 90 ? ' hot' : ' muted'}`, 'data-key': `nav-fig-${s.id}` },
+            used != null ? pct(used) : r ? '–' : '')));
       }))) : null,
     h('div', { class: 'nav-foot' },
       liveBadge(store),

@@ -1,0 +1,9 @@
+name = "example-off-by-one"
+kind = "bounded-fix"
+prompt = "prompt.md"
+repo = ""                # empty: the task's repo/ directory is copied into a fresh git repo for each run
+commit = ""              # used only when repo names a git repository
+timeout = "10m"
+check = "./check.sh"
+est_cost_usd = 0.10      # used for the spend cap pre-check
+example = true           # marks the shipped example

@@ -5,5 +5,5 @@ Documentation=https://github.com/mraj602/watchyard
 [Service]
 Type=oneshot
 ExecStart=/home/alice/.local/bin/wy tick --quiet
-Nice=10
 TimeoutStartSec=60
+KillMode=process

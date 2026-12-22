@@ -21,6 +21,7 @@ import (
 	"github.com/mraj602/watchyard/internal/config"
 	"github.com/mraj602/watchyard/internal/identity"
 	"github.com/mraj602/watchyard/internal/paths"
+	"github.com/mraj602/watchyard/internal/provider"
 )
 
 var nextNow = time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
@@ -43,11 +44,18 @@ type nextFixture struct {
 	// folders with an oauthAccount are logged in.
 	loggedOut map[string]bool
 	authRuns  int
-	spawns    [][]string // background commands started (never run in tests)
+	// bgOut is what a faked `claude --bg` prints; bgSID the session its supervisor starts
+	// (written to the picked folder's registry).
+	bgOut, bgSID string
+	spawns       [][]string // background commands started (never run in tests)
 }
 
 func newNextFixture(t *testing.T) *nextFixture {
 	t.Helper()
+	// never read the real grok and agy installs: tests that want them set offerReports
+	prevOffer := offerReports
+	offerReports = func(context.Context, config.Config, paths.Dirs, string) []provider.Report { return nil }
+	t.Cleanup(func() { offerReports = prevOffer })
 	home := t.TempDir()
 	write := func(rel, body string) {
 		p := filepath.Join(home, rel)
@@ -182,22 +190,42 @@ type nextRun struct {
 	env         []string
 }
 
-func (f *nextFixture) run(args ...string) nextRun {
-	var out, errOut bytes.Buffer
-	var r nextRun
-	e := nextEnv{home: f.home, dirs: f.dirs, getenv: func(string) string { return "" }, now: func() time.Time { return nextNow },
-		stdout: &out, stderr: &errOut,
+// env is a nextEnv whose output goes nowhere a test reads; exec and runBg fill r.
+func (f *nextFixture) env(r *nextRun) nextEnv {
+	return nextEnv{home: f.home, dirs: f.dirs, getenv: func(string) string { return "" }, now: func() time.Time { return nextNow },
+		stdout: &bytes.Buffer{}, stderr: &bytes.Buffer{},
 		lookPath: func(n string) (string, error) { return "/usr/bin/" + n, nil },
 		environ:  func() []string { return []string{"PATH=/usr/bin", "CLAUDE_CONFIG_DIR=/elsewhere"} },
 		exec: func(path string, argv, env []string) error {
 			r.exec, r.env = append([]string{path}, argv...), env
 			return nil
 		},
+		runBg: func(path string, argv, env []string) (string, error) {
+			r.exec, r.env = append([]string{path}, argv...), env
+			dir := filepath.Join(f.home, ".claude")
+			for _, kv := range env {
+				if v, ok := strings.CutPrefix(kv, "CLAUDE_CONFIG_DIR="); ok {
+					dir = v
+				}
+			}
+			if f.bgSID != "" {
+				_ = os.MkdirAll(filepath.Join(dir, "sessions"), 0o700)
+				_ = os.WriteFile(filepath.Join(dir, "sessions", "4242.json"), []byte(`{"pid":4242,"sessionId":"`+f.bgSID+`","kind":"bg"}`), 0o600)
+			}
+			return f.bgOut, nil
+		},
 		authRun: f.authStatus,
 		spawn: func(args []string) error {
 			f.spawns = append(f.spawns, args)
 			return nil
 		}}
+}
+
+func (f *nextFixture) run(args ...string) nextRun {
+	var out, errOut bytes.Buffer
+	var r nextRun
+	e := f.env(&r)
+	e.stdout, e.stderr = &out, &errOut
 	err := accountNext(e, args)
 	var ee *exitError
 	switch {

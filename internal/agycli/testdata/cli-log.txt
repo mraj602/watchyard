@@ -1,0 +1,2 @@
+I1128 10:15:00.000 server_oauth.go:220] applyAuthResult: email=old@example.test, authMethod=consumer
+I1128 10:16:00.000 server_oauth.go:220] applyAuthResult: email=me@example.test, authMethod=consumer

@@ -33,6 +33,9 @@ export const DESKTOP_ENTRY = 'watchyard-desktop.desktop';
 export const FLAG_BACKGROUND = '--background';
 export const FLAG_AUTOSTART = '--autostart'; // --autostart=on|off
 
+/** The app's theme choices (C7b); 'system' follows the OS. */
+export const THEMES = Object.freeze(['system', 'light', 'dark']);
+
 // ---- C2 security
 
 /** The shell's origin and URL prefix. */
@@ -82,11 +85,14 @@ export const SAFE_WEB_PREFERENCES = Object.freeze({
 export const VIEW_SHELL = 'shell';
 export const VIEW_TAB = 'tab';
 export const VIEW_HUB = 'hub';
+/** A provider (Grok) tab: its own session kind, so the account-tab rules stay claude.ai-only. */
+export const VIEW_PROVIDER = 'provider';
 
 /** Permissions allowed per session kind (C2); everything else is denied. */
 export const PERMISSIONS = Object.freeze({
   tab: Object.freeze(['clipboard-sanitized-write', 'fullscreen', 'notifications', 'media']), // media: audio only
   hub: Object.freeze(['clipboard-sanitized-write']),
+  provider: Object.freeze(['clipboard-sanitized-write', 'fullscreen']),
   shell: Object.freeze([]),
 });
 
@@ -109,6 +115,23 @@ export const TAB_FRAME_HOSTS = Object.freeze([
   'accounts.google.com', // the "Sign in with Google" button and One Tap frame
   'hcaptcha.com', // the sign-in page's bot check (invisible hCaptcha: newassets.hcaptcha.com frames)
 ]);
+/** Tab kinds (a tab record without `kind` is a claude account tab). */
+export const TAB_KINDS = Object.freeze(['claude', 'grok', 'agy']);
+/** The Grok web app and the hosts of its sign-in (x.ai, accounts.x.ai), main-frame navigation only. */
+export const GROK_ORIGIN = 'https://grok.com';
+export const GROK_HOSTS = Object.freeze(['grok.com', 'x.ai']); // and subdomains
+/**
+ * Sign-in hops a Grok tab may load itself or frame, beyond GROK_HOSTS: Google's account pages
+ * ("Sign in with Google"), Apple's ("Sign in with Apple"), X's OAuth pages ("Sign in with X") and
+ * grokusercontent.com (auth.grokusercontent.com sets grok's session cookie at the end of every
+ * sign-in, via a top-level redirect chain auth.x.ai -> auth.grokusercontent.com -> grok.com). Navigation and frames only:
+ * permissions and usage reading stay on grok.com / x.ai (isGrokUrl, isGrokReadable).
+ */
+export const GROK_SIGN_IN_HOSTS = Object.freeze(['accounts.google.com', 'appleid.apple.com', 'x.com', 'twitter.com', 'api.x.com', 'grokusercontent.com']);
+/** Subframes of a Grok tab: its own hosts, its sign-in hops and Cloudflare's challenge frame, nothing else. */
+export const PROVIDER_FRAME_HOSTS = Object.freeze([...GROK_HOSTS, ...GROK_SIGN_IN_HOSTS, 'challenges.cloudflare.com']);
+/** Where the Antigravity panel's link goes (the browser; Antigravity has no web quota page). */
+export const AGY_OPEN_URL = 'https://antigravity.google.com';
 /** Subframe URLs that load nothing from the network and are always allowed (C2). */
 export const INERT_FRAME_URLS = Object.freeze(['about:blank', 'about:srcdoc']);
 /** Paths of claude.ai where a tab is not readable (C5). */

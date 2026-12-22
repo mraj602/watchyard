@@ -148,6 +148,41 @@ func (r *Remote) directory(force bool) (*peers.PeersReply, error) {
 	}
 }
 
+// Ended is peers.EndedFinder: the ended sessions the hub knows under to. The answer is not
+// cached.
+func (r *Remote) Ended(to string) ([]peers.Session, error) {
+	id := newID()
+	ch := make(chan *peers.PeersReply, 1)
+	r.mu.Lock()
+	r.lists[id] = ch
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		delete(r.lists, id)
+		r.mu.Unlock()
+	}()
+	if err := r.send(peers.PeersListUp{T: link.TypePeersList, ID: id, Find: to}); err != nil {
+		return nil, err
+	}
+	wait := r.ListWait
+	if wait <= 0 {
+		wait = ListWait
+	}
+	select {
+	case rep := <-ch:
+		if rep == nil {
+			return nil, errors.New("the hub does not relay peer messages")
+		}
+		out := make([]peers.Session, 0, len(rep.Ended))
+		for _, w := range rep.Ended {
+			out = append(out, peers.Session{Entry: peers.RegistryEntry{SessionID: w.Session}, Handle: w.Handle, MachineName: w.Machine})
+		}
+		return out, nil
+	case <-time.After(wait):
+		return nil, errors.New("the hub did not answer")
+	}
+}
+
 // Tag is peers.Remote: one peer_tag to the hub (peers.md 3.4, link.md 6.2). The hub answers
 // with its directory after the change (a `peers` frame with the same id and `tag` set), which
 // replaces the cached one, so the holders the caller looks up next are current.
@@ -202,7 +237,7 @@ func (r *Remote) sessions(force bool) ([]peers.Session, error) {
 		}
 		s := peers.Session{Entry: peers.RegistryEntry{SessionID: w.Session}, Account: w.Account,
 			AccountLabel: peers.CanonicalLabel(w.AccountLabel, w.Account), Handle: w.Handle, Aliases: append([]string(nil), w.Aliases...),
-			Name: w.Name, Project: w.Project, MachineName: w.Machine, Remote: true, State: w.State, Mode: peers.ModePrompting,
+			MovedFrom: append([]string(nil), w.MovedFrom...), Name: w.Name, Project: w.Project, MachineName: w.Machine, Remote: true, State: w.State, Mode: peers.ModePrompting,
 			Tags: peers.NormTags(w.Tags)}
 		if w.Device != nil {
 			s.Device = *w.Device
@@ -228,7 +263,7 @@ func (r *Remote) Names() map[string]peers.HubName {
 	out := make(map[string]peers.HubName, len(rep.Sessions)+len(rep.Mine))
 	add := func(w peers.WireSession, mine bool) {
 		out[w.Session] = peers.HubName{Handle: w.Handle, Name: w.Name, Label: peers.CanonicalLabel(w.AccountLabel, w.Account),
-			Account: w.Account, Aliases: append([]string(nil), w.Aliases...), Mine: mine, Tags: peers.NormTags(w.Tags)}
+			Account: w.Account, Aliases: append([]string(nil), w.Aliases...), MovedFrom: append([]string(nil), w.MovedFrom...), Mine: mine, Tags: peers.NormTags(w.Tags)}
 	}
 	for _, w := range rep.Sessions {
 		add(w, w.MachineID == r.Env.Machine.ID)

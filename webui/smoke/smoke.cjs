@@ -9,6 +9,7 @@
 //   board login, every screen, live updates, keyboard, the sessions search
 //   a phone claim by QR secret, the phone screens, Seen from the row menu, swipe Snooze
 //   an owner sign-in, Alerts/Settings/Devices and the Add phone dialog
+//   Switches: the log with its strip, the filters (machine, account, by hand, failed, dates), a row's session and its move path
 //   Settings → Peers as the owner (grid, pause/resume, widen, audit) and as a paired phone (narrow only)
 //   Settings → Keys: a paired phone reads it; the owner compares and confirms a pending owner key, then sees Certify
 //   Resume thread: absent for a paired phone on the unresumed stop; the owner clicks it, sees the toast and the button go
@@ -240,6 +241,7 @@ async function boardFlow(sizeName, w, hgt) {
     await visit(page, sizeName, name, hash, sel);
   }
   await analyticsChecks(page, sizeName, 'board');
+  await switchesChecks(page, sizeName);
   // A plain board login has no Rename / Remove / Pull now, but sees reach, version and pull state.
   await visit(page, sizeName, 'machines-readonly', '#/machines', '.machine');
   if (await page.$('.machine-actions')) fail(page.tag('read-only session shows the machine actions'));
@@ -318,6 +320,9 @@ async function phoneFlow(sizeName, w, hgt) {
   await page.evaluate(() => { location.hash = '#/'; });
   await page.waitForSelector('.needs-card');
   if (w < 600) await page.click(`[data-key="menu-${PERM}"]`);
+  // At phone width the open row menu can sit under the bottom bar, where a click would land on
+  // the bar: bring the button to the middle of the screen first.
+  await page.$eval(`[data-key="seen-${PERM}"]`, (b) => b.scrollIntoView({ block: 'center' }));
   await page.click(`[data-key="seen-${PERM}"]`);
   // A seen session leaves Needs you until its state changes (push.md 4, states.md 1).
   try { await page.waitForSelector(`.needs-card[data-session="${PERM}"]`, { hidden: true, timeout: 4000 }); } catch (e) { fail(page.tag('Seen did not take the row out of Needs you')); }
@@ -397,6 +402,7 @@ async function ownerFlow(sizeName, w, hgt) {
   await visit(page, sizeName, 'o-alerts', '#/more/alerts', '[data-key=rule-asked]');
   await visit(page, sizeName, 'o-devices', '#/more/devices', '.dev-list');
   await accountsFlow(page, sizeName);
+  await themeFlow(page, sizeName);
   await orderFlow(page, sizeName);
   await machinesFlow(page, sizeName);
   // Owner switches edit the global rule.
@@ -406,10 +412,10 @@ async function ownerFlow(sizeName, w, hgt) {
   await page.select('[data-key=delay-asked]', '120');
   await page.waitForFunction(async () => (await (await fetch('/v1/rules')).json()).rules.find((r) => r.id === 'rule_asked').delay_s === 120, { timeout: 4000 }).catch(() => fail(page.tag('owner delay change did not save')));
   // An override changes in place: Change, pick Wait 10 min, Save (PUT /v1/rules/{id}).
-  await page.click('[data-key=edit-rule_o1]');
+  await press(page, 'edit-rule_o1');
   await page.waitForSelector('[data-key=ov-rule_o1-delay]');
   await page.select('[data-key=ov-rule_o1-delay]', '600');
-  await page.click('[data-key=save-rule_o1]');
+  await press(page, 'save-rule_o1');
   await page.waitForFunction(async () => (await (await fetch('/v1/rules')).json()).rules.find((r) => r.id === 'rule_o1').delay_s === 600, { timeout: 4000 }).catch(() => fail(page.tag('override change did not save')));
   await page.waitForFunction(() => /after 10 min/.test((document.querySelector('[data-key=ov-rule_o1]') || {}).textContent || ''), { timeout: 4000 }).catch(() => fail(page.tag('override row did not show the new wait')));
   // Make another device owner: a one-time owner link with its QR and a copy button (pairing.md 4.1).
@@ -439,20 +445,24 @@ async function ownerFlow(sizeName, w, hgt) {
 // ---- the order of the accounts (owner): drag, keyboard, another device, a refusal ---------------
 
 const sideShown = (page) => page.evaluate(() => { const n = document.querySelector('.nav-accounts'); return !!n && n.offsetParent !== null; });
-const sideOrder = (page) => page.$$eval('.nav-accounts [data-key^="nav-seat-"]', (els) => els.map((a) => a.dataset.key.replace('nav-seat-', '')));
+// The sidebar, the Now rings and the hub's order hold every provider's accounts, the Accounts
+// cards only the open tab's (Claude here): compare without the mock's Grok and agy seats.
+const OTHER_SEATS = ['seat_grok', 'seat_agy'];
+const claudeOnly = (ids) => ids.filter((id) => !OTHER_SEATS.includes(id));
+const sideOrder = async (page) => claudeOnly(await page.$$eval('.nav-accounts [data-key^="nav-seat-"]', (els) => els.map((a) => a.dataset.key.replace('nav-seat-', ''))));
 const cardOrder = (page) => page.$$eval('.acct-list > .seat-card', (els) => els.map((a) => a.id.replace('seat-', '')));
-const hubOrder = (page) => page.evaluate(async () => (await (await fetch('/v1/accounts')).json()).accounts.map((a) => a.id));
+const hubOrder = async (page) => claudeOnly(await page.evaluate(async () => (await (await fetch('/v1/accounts')).json()).accounts.map((a) => a.id)));
 // The board moves a card at once and tells the hub afterwards (PUT /v1/seats/order), so the hub
 // is asked until it reports the wanted order; a single read right after the DOM changed races
 // the request. The condition is the real one, not a sleep.
-const waitHub = (page, want, what) => page.waitForFunction(async (w2) => {
-  const ids = (await (await fetch('/v1/accounts', { cache: 'no-store' })).json()).accounts.map((a) => a.id);
+const waitHub = (page, want, what) => page.waitForFunction(async (w2, others) => {
+  const ids = (await (await fetch('/v1/accounts', { cache: 'no-store' })).json()).accounts.map((a) => a.id).filter((id) => !others.includes(id));
   return JSON.stringify(ids) === JSON.stringify(w2);
-}, { timeout: 5000, polling: 100 }, want).catch(async () => fail(page.tag(`order: ${what} (hub has ${await hubOrder(page)})`)));
+}, { timeout: 5000, polling: 100 }, want, OTHER_SEATS).catch(async () => fail(page.tag(`order: ${what} (hub has ${await hubOrder(page)})`)));
 const sameList = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const waitCards = (page, want, what) => page.waitForFunction((w2) => JSON.stringify([...document.querySelectorAll('.acct-list > .seat-card')].map((a) => a.id.replace('seat-', ''))) === JSON.stringify(w2), { timeout: 4000 }, want)
   .catch(() => fail(page.tag(`order: ${what}`)));
-const waitSide = async (page, want, what, timeout = 4000) => !(await sideShown(page)) || page.waitForFunction((w2) => JSON.stringify([...document.querySelectorAll('.nav-accounts [data-key^="nav-seat-"]')].map((a) => a.dataset.key.replace('nav-seat-', ''))) === JSON.stringify(w2), { timeout }, want)
+const waitSide = async (page, want, what, timeout = 4000) => !(await sideShown(page)) || page.waitForFunction((w2, others) => JSON.stringify([...document.querySelectorAll('.nav-accounts [data-key^="nav-seat-"]')].map((a) => a.dataset.key.replace('nav-seat-', '')).filter((id) => !others.includes(id))) === JSON.stringify(w2), { timeout }, want, OTHER_SEATS)
   .catch(() => fail(page.tag(`order: ${what}`)));
 
 // ---- the Accounts list: compact rows, expand in place, expand all, signed out, most room ----------
@@ -492,7 +502,7 @@ async function accountsFlow(page, sizeName) {
   if ((await page.$eval('[data-key=seat-toggle-seat_personal]', (e) => e.getAttribute('aria-expanded'))) !== 'true') fail(t('aria-expanded not true'));
   const det = await page.$eval('#seat-seat_personal .acct-detail', (e) => e.textContent);
   if ((det.match(/resets in [^()]+\(/g) || []).length < 4) fail(t(`detail shows few reset times: ${det.slice(0, 300)}`));
-  if (!/Claude Code signed in/.test(det) || !/Edit label and colour/.test(det) || !/claude\.ai usage read/.test(det)) fail(t('detail lacks sign-in, edit or usage-read lines'));
+  if (!/Claude signed in/.test(det) || !/Edit label and colour/.test(det) || !/claude\.ai usage read/.test(det)) fail(t('detail lacks sign-in, edit or usage-read lines'));
   // It stays open after a reload (localStorage), and a click on the row closes it.
   await page.reload({ waitUntil: 'networkidle2' });
   await page.waitForSelector('.acct');
@@ -513,7 +523,50 @@ async function accountsFlow(page, sizeName) {
   await shot(page, `${sizeName}-o-accounts-expanded`);
   await page.click('[data-key=accounts-expand-all]');
   await page.waitForFunction(() => document.querySelectorAll('.acct-detail').length === 0, { timeout: 3000 }).catch(() => fail(t('Collapse all did not close every row')));
+  await providerTabsFlow(page, sizeName, t);
   await usageFlow(page, sizeName);
+}
+
+// Settings → Appearance (pwa.md 6, Theme): the choice wins over the system, is there again on
+// the next load, and System follows the system.
+async function themeFlow(page, sizeName) {
+  const t = (m) => page.tag(`theme: ${m}`);
+  const state = () => page.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor]);
+  await visit(page, sizeName, 'o-theme', '#/more/settings', '[data-key=pref-theme]');
+  await page.select('[data-key=pref-theme]', 'dark');
+  const dark = await state();
+  if (dark[0] !== 'dark' || dark[1] !== 'rgb(18, 20, 22)') fail(t(`dark gives ${dark}`));
+  await page.reload();
+  await page.waitForSelector('[data-key=pref-theme]');
+  if ((await state())[0] !== 'dark') fail(t('the choice was lost on reload'));
+  await page.select('[data-key=pref-theme]', 'system');
+  const sys = await state();
+  if (sys[0] !== 'light' || sys[1] === dark[1]) fail(t(`system gives ${sys}`));
+}
+
+// Provider tabs (providers.md): Grok shows a note and no estimate, Antigravity an open link.
+async function providerTabsFlow(page, sizeName, t) {
+  await page.click('[data-key=ptab-grok]');
+  await page.waitForSelector('[data-key=seat-toggle-seat_grok]');
+  await page.click('[data-key=seat-toggle-seat_grok]');
+  await page.waitForSelector('[data-key=note-seat_grok]');
+  const gnote = await page.$eval('[data-key=note-seat_grok]', (e) => e.textContent);
+  if (!/estimate/.test(gnote)) fail(t(`grok reading note says "${gnote}"`));
+  const gopen = await page.$eval('[data-key=open-seat_grok]', (e) => e.getAttribute('href'));
+  if (gopen !== 'https://grok.com/') fail(t(`grok open link is "${gopen}"`));
+  // Local estimates are never shown as a limit (providers.md, Board).
+  if (await page.$('#seat-seat_grok [role=meter], #seat-seat_grok .meter')) fail(t('the grok account shows a meter for an estimate'));
+  await shot(page, `${sizeName}-o-accounts-grok`);
+  await page.click('[data-key=ptab-agy]');
+  await page.waitForSelector('[data-key=seat-toggle-seat_agy]');
+  await page.click('[data-key=seat-toggle-seat_agy]');
+  await page.waitForSelector('[data-key=open-seat_agy]');
+  const aopen = await page.$eval('[data-key=open-seat_agy]', (e) => e.getAttribute('href'));
+  if (aopen !== 'https://antigravity.google.com/') fail(t(`agy open link is "${aopen}"`));
+  if (await page.$('[data-key=seat-toggle-seat_grok]')) fail(t('a grok seat shows on the agy tab'));
+  await page.click('[data-key=ptab-claude]');
+  await page.waitForSelector('[data-key=seat-toggle-seat_personal]');
+  if (await page.$('[data-key=seat-toggle-seat_agy]')) fail(t('an agy seat shows on the claude tab'));
 }
 
 // "Usage and the picker" and the mode control (pwa.md 3.0a), with the owner's account (seat_personal).
@@ -558,13 +611,45 @@ async function usageFlow(page, sizeName) {
   await page.evaluate(() => { window.fetch = window.__fetch; });
   await choose('aggressive'); // a good save clears the reason
   await page.waitForFunction(() => !document.querySelector('[data-key=mode-error-seat_personal]'), { timeout: 4000 }).catch(() => fail(t('the reason stayed after a good save')));
+
+  // Drain: the Until field is a date and time, prefilled and wide enough to read; Change sends
+  // exactly what it shows (2026-11-25: an "07:20" time field turned a Sunday end into Thursday's).
+  const hubDrain = () => page.evaluate(async () => (await (await fetch('/v1/accounts', { cache: 'no-store' })).json()).accounts.find((a) => a.id === 'seat_personal').drain_until);
+  const field = () => page.$eval('[data-key=drain-time-seat_personal]', (e) => ({ type: e.type, value: e.value, w: e.getBoundingClientRect().width }));
+  await choose('drain');
+  await page.waitForSelector('[data-key=drain-time-seat_personal]', { timeout: 3000 }).catch(() => fail(t('Drain shows no Until field')));
+  let f = await field();
+  if (f.type !== 'datetime-local' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(f.value) || f.w < 150) fail(t(`Until field ${JSON.stringify(f)}`));
+  const later = await page.evaluate(() => { const d = new Date(); d.setDate(d.getDate() + 2); d.setHours(7, 20, 0, 0); return d.toISOString(); });
+  const laterLocal = await page.evaluate((iso) => { const d = new Date(iso); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; }, later);
+  await page.$eval('[data-key=drain-time-seat_personal]', (e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, laterLocal);
+  await page.click('[data-key=drain-save-seat_personal]');
+  await page.waitForFunction(async (want) => Date.parse((await (await fetch('/v1/accounts', { cache: 'no-store' })).json()).accounts.find((a) => a.id === 'seat_personal').drain_until || '') === Date.parse(want), { timeout: 4000 }, later)
+    .catch(() => fail(t('Start draining did not send the time shown')));
+  await page.waitForSelector('[data-key=drain-stop-seat_personal]', { timeout: 3000 }).catch(() => fail(t('no Stop draining while draining')));
+  f = await field();
+  if (f.value !== laterLocal) fail(t(`while draining the field shows ${f.value}, want ${laterLocal}`));
+  await sleep(150);
+  await page.click('[data-key=drain-save-seat_personal]'); // Change, untouched: the same instant
+  await sleep(500);
+  if (Date.parse((await hubDrain()) || '') !== Date.parse(later)) fail(t(`Change moved the end to ${await hubDrain()}`));
+  await shot(page, `${sizeName}-o-drain-field`);
+  await page.click('[data-key=drain-stop-seat_personal]');
+  await page.waitForFunction(async () => !(await (await fetch('/v1/accounts', { cache: 'no-store' })).json()).accounts.find((a) => a.id === 'seat_personal').drain_until, { timeout: 4000 })
+    .catch(() => fail(t('Stop draining did not clear the end')));
   await choose('protected');
   await page.waitForSelector('[data-key=mode-opt-seat_personal-protected]:checked', { timeout: 3000 }).catch(() => fail(t('protected is not back')));
 
   // The work account was never chosen: the highlighted line and the read of its local override.
-  await page.click('[data-key=seat-toggle-seat_work]');
+  // Scrolled to the middle first: with the five mode choices open above it, the row lands under
+  // the phone's fixed tab bar, which would take the click.
+  const workToggle = async () => {
+    await page.$eval('[data-key=seat-toggle-seat_work]', (e) => e.scrollIntoView({ block: 'center' }));
+    await page.click('[data-key=seat-toggle-seat_work]');
+  };
+  await workToggle();
   await page.waitForSelector('[data-key=mode-unset-seat_work]', { timeout: 3000 }).catch(() => fail(t('an unchosen account has no highlighted line')));
-  await page.click('[data-key=seat-toggle-seat_work]');
+  await workToggle();
 
   // Usage and the picker, opened.
   await page.click('[data-key=rel-seat_personal] > summary');
@@ -675,10 +760,10 @@ async function orderFlow(page, sizeName) {
   // The rings show at phone width, where there is no sidebar to wait on: wait for them too.
   const ringIds = () => page.$$eval('a.ring', (els) => els.map((e) => decodeURIComponent(e.getAttribute('href').split('seat=')[1])));
   await page.waitForFunction((w2) => {
-    const r = [...document.querySelectorAll('a.ring')].map((e) => decodeURIComponent(e.getAttribute('href').split('seat=')[1]));
+    const r = [...document.querySelectorAll('a.ring')].map((e) => decodeURIComponent(e.getAttribute('href').split('seat=')[1])).filter((id) => w2.includes(id));
     return !r.length || JSON.stringify(r) === JSON.stringify(w2.filter((id) => r.includes(id)));
   }, { timeout: 5000 }, other).catch(() => {});
-  const rings = await ringIds();
+  const rings = claudeOnly(await ringIds());
   if (rings.length && !sameList(rings, other.filter((id) => rings.includes(id)))) fail(t(`Now rings ${rings} do not follow ${other}`));
 
   // A refused save puts the order back and says so.
@@ -783,7 +868,70 @@ async function analyticsChecks(page, sizeName, who) {
   try { await page.waitForFunction(() => document.querySelector('[data-key=ana-seat]').value === 'seat_work', { timeout: 4000 }); } catch (e) { fail(t('seat choice did not stick')); }
   await sleep(400);
   await shot(page, `${sizeName}-${who}-analytics-7d`);
+  // A hub that fails or does not answer: the reason, Retry and Cancel, never a spinner for good.
+  const fake = (mode) => page.evaluate((m) => {
+    if (!window.__anaFetch) window.__anaFetch = window.fetch;
+    const real = window.__anaFetch;
+    window.fetch = m === 'real' ? real : (u, o) => {
+      if (!/\/v1\/analytics\//.test(String(u))) return real(u, o);
+      if (m === 'fail') return Promise.resolve(new Response(JSON.stringify({ error: 'the hub is busy with other reports; try again' }), { status: 503 }));
+      return new Promise((_, reject) => o.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+    };
+  }, mode);
+  await fake('fail');
+  await page.click('[data-key=ana-days-90]');
+  await page.waitForSelector('[data-key=ana-retry]', { timeout: 4000 }).catch(() => fail(t('a failed report offers no Retry')));
+  if (!/busy with other reports.*still the 7-day report/.test(await txt('[data-key=ana-error]'))) fail(t(`failure says "${await txt('[data-key=ana-error]')}"`));
+  await fake('hang');
+  await page.click('[data-key=ana-retry]');
+  await page.waitForSelector('[data-key=ana-cancel]', { timeout: 4000 }).catch(() => fail(t('a loading report offers no Cancel')));
+  await page.waitForFunction(() => /still working/.test((document.querySelector('[data-key=ana-loading]') || {}).textContent || ''), { timeout: 9000 }).catch(() => fail(t('a slow report does not say so')));
+  await page.click('[data-key=ana-cancel]');
+  if (!/^Cancelled\./.test(await txt('[data-key=ana-error]'))) fail(t('Cancel did not stop the report'));
+  await fake('real');
+  await page.click('[data-key=ana-retry]');
+  await page.waitForFunction(() => document.querySelectorAll('[data-key=ana-bars] .ana-bar').length === 90 && !document.querySelector('[data-key=ana-error], [data-key=ana-loading]'), { timeout: 4000 }).catch(() => fail(t('Retry did not load 90 days')));
   await page.evaluate(() => { location.hash = '#/more'; });
+}
+
+// ---- Switches: the Smart Account Switch log and a session's path ------------------------------
+async function switchesChecks(page, sizeName) {
+  const t = (m) => page.tag(`switches: ${m}`);
+  const txt = async (sel) => page.$eval(sel, (e) => e.textContent).catch(() => null);
+  await visit(page, sizeName, 'switches', '#/switches', '[data-key=sw-list]');
+  if ((await page.$$('.sw-row')).length !== 6) fail(t('the default range does not list the 6 moves'));
+  if (!/5\s*Moves/.test((await txt('[data-key=sw-strip]')) || '') || !/1\s*Failed moves/.test((await txt('[data-key=sw-strip]')) || '')) fail(t('the strip does not say 5 moves, 1 failed'));
+  if (!/client: \d+ out/.test((await txt('[data-key=sw-accounts]')) || '')) fail(t('the strip has no per-account line'));
+  if (!/Failed: claude --resume failed/.test((await txt('.sw-failed')) || '')) fail(t('a failed move does not show its error'));
+  if (!(await page.$('.sw-row .sw-org'))) fail(t('the cross-organisation move is not marked'));
+  // Filter by hand: one row. The address keeps the filter.
+  await page.select('[data-key=sw-mode]', 'manual');
+  try { await page.waitForFunction(() => document.querySelectorAll('.sw-row').length === 1, { timeout: 4000 }); } catch (e) { fail(t('the by-hand filter did not leave one move')); }
+  if (!/mode=manual/.test(await page.evaluate(() => location.hash))) fail(t('the filter is not in the address'));
+  await shot(page, `${sizeName}-switches-filtered`);
+  await page.select('[data-key=sw-mode]', '');
+  await page.select('[data-key=sw-machine]', 'm_gpu');
+  try { await page.waitForFunction(() => document.querySelectorAll('.sw-row').length === 2, { timeout: 4000 }); } catch (e) { fail(t('the machine filter did not leave gpu-box\'s 2 moves')); }
+  await page.evaluate(() => { location.hash = '#/switches?account=work&range=all'; });
+  try { await page.waitForFunction(() => document.querySelectorAll('.sw-row').length === 3, { timeout: 4000 }); } catch (e) { fail(t('the account filter (from or to) did not leave 3 moves')); }
+  await page.evaluate(() => { location.hash = '#/switches?mode=auto&result=failed'; });
+  try { await page.waitForFunction(() => document.querySelectorAll('.sw-row').length === 1, { timeout: 4000 }); } catch (e) { fail(t('failed only did not leave 1 move')); }
+  await page.evaluate(() => { location.hash = '#/switches?range=custom&from=2020-01-01&to=2020-01-02'; });
+  try { await page.waitForSelector('[data-key=sw-empty]', { timeout: 4000 }); } catch (e) { fail(t('an empty date range has no explanation')); }
+  // A row's session opens its page, which shows the path.
+  await visit(page, sizeName, 'switches-again', '#/switches?range=all', '[data-key=sw-list]');
+  await page.click(`.sw-row a[href="#/sessions/${PERM}"]`);
+  try { await page.waitForSelector('[data-key=session-moves]', { timeout: 6000 }); } catch (e) { fail(t('the session page has no move path')); return; }
+  const path1 = (await txt('[data-key=session-moves] .sw-steps')) || '';
+  if (!/client.*personal.*work/.test(path1) || /gpu/.test(path1)) fail(t(`the session path reads "${path1}"`));
+  await shot(page, `${sizeName}-session-moves`);
+  await page.click('[data-key=session-moves-all]');
+  try { await page.waitForFunction(() => document.querySelectorAll('.sw-row').length === 3 && /session=/.test(location.hash), { timeout: 4000 }); } catch (e) { fail(t('"Every move and why" did not list the session\'s 3 moves')); }
+  await visit(page, sizeName, 'machines-switches', '#/machines', '.machine');
+  if (!(await page.$('[data-key=machine-switches-m_laptop]'))) fail(t('the machine card has no link to its switches'));
+  if (sizeName === 'desk' && !(await page.$('#nav [data-key=nav-switches]'))) fail(t('the sidebar has no Switches link'));
+  await visit(page, sizeName, 'more-switches', '#/more', '.more-list');
+  if (!(await page.$('.more-list a[href="#/switches"]'))) fail(t('More has no Switches link'));
 }
 
 async function peersChecks(page, sizeName, who, owner) {

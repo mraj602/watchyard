@@ -187,18 +187,14 @@ func setPeersEnabled(on bool) error {
 	if err != nil {
 		return err
 	}
-	f, err := config.Load(d.Config.Path)
-	if err != nil {
-		return err
-	}
 	v := "false"
 	if on {
 		v = "true"
 	}
-	if err := f.Set("peers.enabled", []string{v}); err != nil {
-		return err
-	}
-	return f.Save()
+	_, err = config.Update(d.Config.Path, d.State.Path, func(f *config.File) error {
+		return f.Set("peers.enabled", []string{v})
+	})
+	return err
 }
 
 // agentEnable is `wy agent enable [--repin-hub]` (peers.md 2.1): the keys step, then peers
@@ -216,10 +212,27 @@ func agentEnable(stdout, stderr io.Writer, repin bool) error {
 	if err := setPeersEnabled(true); err != nil {
 		return err
 	}
-	if err := service.New(se).Install(context.Background(), service.AgentSpec()); err != nil {
+	svc := service.New(se)
+	before, err := svc.Status(context.Background(), service.AgentName)
+	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "wy agent installed and started (%s); peers are enabled.\n", service.UnitName(se.GOOS, service.AgentName))
+	if err := svc.Install(context.Background(), service.AgentSpec()); err != nil {
+		return err
+	}
+	verb := "started"
+	if before.Active {
+		// Installing leaves a running agent as it is, and a link that gave up (after three
+		// 4401 closes) stays stopped until the process starts again with the new keys.
+		// launchd's install has already replaced the process.
+		if se.GOOS != "darwin" {
+			if err := svc.Restart(context.Background(), service.AgentName); err != nil {
+				return err
+			}
+		}
+		verb = "restarted"
+	}
+	fmt.Fprintf(stdout, "wy agent installed and %s (%s); peers are enabled.\n", verb, service.UnitName(se.GOOS, service.AgentName))
 	return nil
 }
 

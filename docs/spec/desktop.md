@@ -30,7 +30,7 @@ pairing.md (desktop codes, owner links), machines.md 4.4 (admin channel).
              "seat": null,
              "expect": {"seat": "seat_01J…", "account": "5a2e…", "org": "c41b…", "label": "claude-6"}}],
    "settings": {"keep_running": true, "notifications": true, "start_hidden": false,
-                "close_notice_shown": false}}
+                "close_notice_shown": false, "theme": "system", "mute_categories": []}}
   ```
 
   `reading` is one of `"on"`, `"off"` or `"never_asked"`. `stopped` is `null` or
@@ -68,6 +68,7 @@ both enforce it.
   | --- | --- | --- |
   | Shell (`app://shell/`) | nothing (any navigation is prevented) | denied |
   | Account tab | `https://claude.ai`, `https://*.claude.ai`, sign-in hops (`anthropic.com`, `claude.com`, `challenges.cloudflare.com` and their subdomains), `https:` only | Allowed hosts load in the same tab. `https:` and `mailto:` go to `shell.openExternal`. Anything else is dropped. |
+  | Provider tab (Grok) | `https://grok.com`, `https://x.ai` and their subdomains (the x.ai sign-in), plus the sign-in hops `accounts.google.com`, `appleid.apple.com`, `x.com`, `twitter.com`, `api.x.com` and `grokusercontent.com` (its `auth.` host sets the session cookie in a top-level redirect after sign-in) ("Sign in with Google" / "Apple" / "X"), `https:` only | Allowed hosts load in the same tab. The sign-in hops get no permissions and no usage reading (grok.com / x.ai only). Other `https:` and `mailto:` links go to `shell.openExternal`. Anything else is dropped. |
   | Hub view | The hub origin only (scheme + host + port from `wy desktop info`) | `https://claude.ai/code/session_…` opens in the account tab of the session's account (see C7), else in a new tab for that account; with no known seat, the first signed-in tab, else the system browser. Other `https:` links go to the system browser. |
 
 - Subframes (`will-frame-navigate` with `isMainFrame` false, and `will-redirect` of a subframe):
@@ -171,7 +172,7 @@ not used). Before calling a handler it checks the following.
 | `state:get` | — | `ShellState` | A |
 | `view:select` | `{view: "hub" \| "settings" \| <tab id>}` | — | A |
 | `hub:route` | `{route: string}` (must start `#/`, ≤ 200 chars) | — | C |
-| `tab:add` | `{name: string ≤ 24, seat?: seat id}` | `{id}` | B |
+| `tab:add` | `{name?: string ≤ 24, seat?: seat id, kind?: "grok" \| "agy"}` | `{id}` | B |
 | `tab:update` | `{id, name?}` | — | B |
 | `tab:remove` | `{id}` (clears that partition's storage) | — | B |
 | `tab:reorder` | `{ids: [id…]}` (account tab ids in the new display order; ids not listed keep their order after the listed ones, unknown ids are dropped) | — | B |
@@ -194,7 +195,7 @@ not used). Before calling a handler it checks the following.
 | `seat:update` | `{seat, label?, colour?}` (owner; `PATCH /v1/accounts/{seat}`) | `{ok, error?}` | C |
 | `accounts:local` | — | `wy account list --json` result | C |
 | `accounts:share` | `{folder, share: string}` | `{ok, error?}` | C |
-| `settings:set` | `{keep_running?, notifications?, autostart?, start_hidden?}` | `Settings` | E |
+| `settings:set` | `{keep_running?, notifications?, autostart?, start_hidden?, theme?, mute_categories?}` | `Settings` | E |
 | `app:open-release` | — (opens the release page of the update notice, C8, through `openExternalSafe`) | `{ok}` | C |
 | push `state` | `ShellState` (debounced 100 ms) | | A (state is assembled from every module through `bus.js`) |
 | push `toast` | `{level, text}` | | A |
@@ -365,6 +366,63 @@ final unless the maintainers change it:
 "Not now" sets `reading: "off"`, and the tab works normally. The dialog is never shown for an
 account in a hidden or background start until the window is shown.
 
+### C5b. Provider tabs (Grok, Antigravity)
+
+The **+** button opens a menu: **Claude account** (the flow above, unchanged), **Grok** and
+**Antigravity**. `tab:add` with `kind` makes a provider tab; without it the tab is a Claude
+account tab. A tab record gains `kind` (`"grok"` or `"agy"`; absent means Claude) and
+`account_key` (the provider account key from `wy providers --json`, such as `grok-1`, or
+`default`). The tab is named by the account's label (`grok-1`, `agy-1`): the first provider
+account with no tab, else `<kind>-N`. **One tab per provider account:** when every known account
+(or, with no account list, the `default` one) of Grok already has a tab, **+ Grok** selects that
+tab instead of adding a duplicate; Antigravity likewise has one panel. `wy providers` probes the
+CLIs and can be slow, so the lookup waits at most 3 s; on timeout the tab is named `<kind>-N`
+with account key `default`.
+
+**Client hints.** A provider tab's session sends the Chrome user agent of C1 (major version equal
+to Chromium's, real platform) **with Electron's ` Electron/<version>` token kept**: Cloudflare
+Turnstile on grok.com answers "Verification failed" to a plain Chrome string from a browser that has no
+`window.chrome`, and passes the same session once the token is present (measured: bare Electron
+and the token form pass, the plain string fails). Requests to `accounts.google.com` alone carry the
+plain Chrome string in the `User-Agent` header, because Google refuses Electron. Claude tabs keep the
+plain Chrome string. On every https request the tab also sends, the low-entropy
+client hints Electron itself omits: `Sec-CH-UA` (the same brand list `navigator.userAgentData`
+reports: a greased brand and `Chromium`, at the same major), `Sec-CH-UA-Mobile: ?0` and
+`Sec-CH-UA-Platform` for the real OS. User agent, headers and `userAgentData` therefore agree;
+a bot check (Cloudflare Turnstile on grok.com) fails a page whose headers contradict its
+scripts. Claude tabs are unchanged. `challenges.cloudflare.com` frames are allowed in a provider tab.
+
+- **Grok tab.** A normal tab view in its own `persist:tab-<id>` partition, loading
+  `https://grok.com/`, under the *provider* security kind (C2): grok.com and x.ai only, a
+  narrower permission list (clipboard, fullscreen), no `notifications` or `media`. The
+  Claude-tab policy is not widened. The warning dialog applies, with Grok-specific text, but it
+  never opens by itself on selecting a Grok tab: it covers the page (the tab's view is hidden
+  while a dialog is open), and the person must see grok.com to sign in and pass its Cloudflare
+  check. It opens from **Review** and the **Read usage** switch. A selected tab's view is
+  always visible with non-zero bounds, after a restart as well.
+- **Reading Grok.** On the same scheduler as claude.ai, a Grok tab on a grok.com page is
+  readable when reading is on, the warning is accepted and `stopped === null`. The reader
+  (`usage/reader.js` `GROK_SCRIPT`, isolated world 1001) POSTs `/rest/rate-limits` with
+  `{"requestKind":"DEFAULT","modelName":<model>}` from the page's own session for `grok-4` and
+  `grok-3`, and picks only the numbers `windowSizeSeconds`, `remainingQueries`,
+  `totalQueries`, `waitTimeSeconds`, `remainingTokens`, `totalTokens`. **This endpoint is
+  unofficial and not documented by xAI**; if it changes, the read fails and backs off. A 401
+  or 403 means "not signed in yet": the reader keeps waiting and trying again at its normal
+  pace and never stops with "signed out (401)" (unlike claude.ai). Cookies, tokens, headers
+  and prompts are never read, logged or stored. The windows are labelled "grok.com limits
+  (<model>)" with the note that they are the web app's limits, not Grok Build's quota.
+- **To wy.** Unless send-to-hub is off, the reading goes to `wy providers web-reading
+  --provider grok --account <key> --stdin --json` (C11): `{at, windows[{key, label, span,
+  used_pct, resets_at, remaining, total}], note}`, at most 16 KiB. wy keeps it 30 minutes
+  (providers.md) and shows it in `wy providers`, `wy account list` and, through
+  `provider_usage`, on the hub board.
+- **Antigravity tab.** Antigravity has no web page that shows plan quota, so the tab has no
+  web view: it is a native panel (record with no view) that shows the windows `wy providers
+  --json` reports for its account, refreshed on the scheduler, and an **Open Antigravity**
+  link (`tab:external`, opened with `openExternalSafe` at `https://antigravity.google.com`).
+  Reading is on by default and no warning is asked, because the panel reads only wy's own
+  data. Nothing is read from the web.
+
 ## C6. Hub connection
 
 - At start, run `wy desktop info --json`. With no `wy` (C11 resolution fails), or with `wy`
@@ -494,7 +552,7 @@ account in a hidden or background start until the window is shown.
 ## C8. Shell layout
 
 - Top bar: **Hub** (badge = needs-you count), one tab per account (colour dot and label from the
-  seat when known, else the tab name), **+**, **Settings**. Ctrl/Cmd+0 opens Hub, 1…9 the tabs,
+  seat when known, else the tab name), **+**, **Settings**. **+** opens the kind menu (Claude account, Grok, Antigravity; C5b). Ctrl/Cmd+0 opens Hub, 1…9 the tabs,
   and Ctrl/Cmd+, opens Settings.
 - Under an account tab sits a 40 px strip: 5h and 7d bars, per-model weeks, reset times, the
   reading state (on, off, retrying, stopped + Resume) and "last read 14:05". Numbers come from
@@ -512,7 +570,12 @@ account in a hidden or background start until the window is shown.
   - **Hub:** URL, connected, version, owner yes/no ("Sign in as owner"), pairing, and for a
     local hub the service state with Start and Stop.
   - **Notifications** and **Background:** run at login, start hidden, keep running when
-    closed, tray.
+    closed, tray, and a switch per notification category (C9).
+  - **Appearance:** Theme, **System** (default), **Light** or **Dark** (`settings.theme` in
+    `app-state.json`, per computer). It sets `nativeTheme.themeSource` before the window is
+    made, so the shell, the Hub view (which has no Theme control of its own, pwa.md 6) and the
+    account tabs start in that theme, and the window background follows it. The Windows tray
+    ink keeps following the system theme (C9).
   - **Hub settings** links: Machines, Alerts and rules, Devices, Phone pairing, the hub's own
     Settings. Each opens the Hub view at its route (pwa.md 3).
   - **About:** this app's version, wy's (`wy desktop info` → `wy`), the hub's, Electron,
@@ -540,15 +603,22 @@ account in a hidden or background start until the window is shown.
   ("7-day dropped 64% → 31%", without the leading account name the title already says)
   when the alert carries one, else its trigger in words ("usage reset", "changed account",
   "weekly use dropped: something changed, check", "limits changed"). An alert id is notified once per run. No notification is shown when
-  `settings.notifications` is false, or when the window is focused and showing the Hub view
+  `settings.notifications` is false, when the alert's category is in
+  `settings.mute_categories`, or when the window is focused and showing the Hub view
   on that session.
+- Categories (push.md 5.5): **Sessions**, **Limits**, **Account switch**, **Drain**, **Usage
+  notices** and **Machines**, the same names, texts and triggers as the board and the phone
+  (`shared/notify-categories.js`); all on by default. The app is not a push target, so the
+  choice is kept on this computer (`app-state.json`) and filtered here, not sent to the hub. A
+  trigger the app does not know is shown. The category switches are greyed while the main
+  notification switch is off.
 - There are no Snooze or Seen buttons, because the desktop token has no `push` scope. The
   board's buttons work with an owner session.
 - Tray: a monochrome chevron glyph (no tile) from committed PNGs under `assets/tray/{dark,light}/`
   (16, 22, 24, 32 px with `@2x`; the dark ink for light bars, the light ink for dark bars. Linux
   always uses the light ink: GNOME, KDE and most panels are dark even under a light system theme
   (black on black was invisible), and `WATCHYARD_TRAY_ICON=dark|light` overrides it for an odd
-  panel. Windows follows `nativeTheme.shouldUseDarkColors` and swaps on theme change; macOS uses
+  panel. Windows follows `nativeTheme.shouldUseDarkColorsForSystemIntegratedUI` (the taskbar, not the app's Theme) and swaps on theme change; macOS uses
   the `trayTemplate` template images). "Needs you" is a small dot at the top-right of the glyph; the
   count is in the tooltip ("2 sessions need you") and the first menu line. macOS also sets
   `app.dock.setBadge`; Windows uses `win.setOverlayIcon` (a dot); Linux uses `app.setBadgeCount`
@@ -605,6 +675,8 @@ Watchyard menu: Hub, Account 1…9, Refresh usage, Run at login, Keep running, Q
   | service | `desktop hub <status\|start\|stop> --json` | — |
   | local accounts | `account list --json` | — |
   | share | `account share <folder ^~?[A-Za-z0-9._/-]{1,200}$> --share <^[a-z,=:+-]{1,200}$> --yes --json` | — |
+  | providers | `providers --json` | — |
+  | web reading | `providers web-reading --provider grok --account <^[A-Za-z0-9._-]{1,40}$> --stdin --json` | reading JSON (C5b) |
 
 ## C12. Module interfaces
 
@@ -645,15 +717,15 @@ the fakes of `app/test/fakes/electron.js`.
 
 ## C13. Packaging and release
 
-- Targets (`app/electron-builder.yml`): Linux AppImage, deb and rpm; macOS dmg; Windows NSIS
-  installer. File names are `Watchyard-<version>-<os>-<arch>.<ext>`. Nothing is signed or
+- Targets (`app/electron-builder.yml`): Linux AppImage, deb and rpm; macOS dmg (`arm64` and `x64`);
+  Windows NSIS installer. File names are `Watchyard-<version>-<os>-<arch>.<ext>`. Nothing is signed or
   notarized (no paid certificates), and the app has no updater.
 - The bundled `wy` is built, not downloaded: `scripts/fetch-wy.mjs <os> <arch>` runs
   `go build ./cmd/wy` on the checkout with `CGO_ENABLED=0`, `-trimpath` and the ldflags of
   `scripts/release/build.sh` (`Version` from `WY_VERSION`, else `app/package.json`; `Commit` is
   `git rev-parse --short HEAD`). It is placed in `resources/wy/<os>-<arch>/`.
 - A tag `v<semver>` (`.github/workflows/release.yml`) runs a `desktop` matrix job (ubuntu,
-  macos, windows) after `check`. Each job fails unless `app/package.json`'s version equals the
+  macos for arm64, macos-15-intel for x64, windows) after `check`. Each job fails unless `app/package.json`'s version equals the
   tag without `v`, bundles `wy` with `WY_VERSION=<tag>` and checks that `wy --version` reports
   that version, runs `npm run dist`, checks it produced exactly the expected package types for
   that OS, and uploads them as an artifact. `phone/package.json` is not checked: the Android

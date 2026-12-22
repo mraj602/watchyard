@@ -204,4 +204,18 @@ wy hub prune --older-than 90d
 wy hub prune --before 2026-01-01
 ```
 
-This deletes raw records and fine-grained rows older than the cut-off. Take a backup first.
+This deletes raw records and fine-grained rows older than the cut-off, a few hundred rows at a
+time so the hub can stay up. Take a backup first. `--dry-run` also shows the records by kind and
+size. Session states, usage windows and the analytics sums are kept. The database file does not
+shrink; the freed space is used again.
+
+To have the hub do this once a day, set a retention of 30 days or more. It is off unless set:
+
+```sh
+wy hub retention 90d
+wy hub retention        # show it
+wy hub retention off
+```
+
+Before a schema upgrade the hub copies the database to `hub.db.pre-v<N>-<time>.bak` beside it.
+It never removes these copies; `wy hub prune` lists them so you can delete old ones by hand.

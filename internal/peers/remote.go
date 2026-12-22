@@ -29,11 +29,19 @@ type Remote interface {
 	Tag(session, op, tag string) (TagAnswer, error)
 }
 
+// EndedFinder is a Remote that can ask the hub which ended sessions an address names
+// (peerlink.Remote). Entry.SessionID, Handle and MachineName are set.
+type EndedFinder interface {
+	Ended(to string) ([]Session, error)
+}
+
 // HubName is how the hub names one session: the canonical handle every machine shows, its
 // name part, the account's canonical label, and the aliases the hub knows (peers.md 3.2).
 type HubName struct {
 	Handle, Name, Label, Account string
 	Aliases                      []string
+	// MovedFrom: the handles under accounts the session left (WireSession.MovedFrom).
+	MovedFrom []string
 	// Mine: a session of the machine that asked.
 	Mine bool
 	// Tags are the session's tags (peers.md 3.4).

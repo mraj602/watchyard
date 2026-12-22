@@ -297,7 +297,7 @@ type AlertRoomRow struct {
 	HasReading bool
 }
 
-// AlertRoom lists every seat in list order (sort_order, created_at, id, as the board shows
+// AlertRoom lists every Claude seat in list order (sort_order, created_at, id, as the board shows
 // them) with its current window of key: the newest one, as the board's overview has it. A
 // window with no used % is no reading.
 func (tx *Tx) AlertRoom(key string, now int64) ([]AlertRoomRow, error) {
@@ -306,7 +306,8 @@ func (tx *Tx) AlertRoom(key string, now int64) ([]AlertRoomRow, error) {
 		return nil, err
 	}
 	rows, err := tx.QueryContext(tx.ctx, `SELECT se.id, se.label, a.email, `+seatHiddenSQL+`
-		FROM seat se LEFT JOIN account a ON a.uuid = se.account_uuid ORDER BY se.sort_order, se.created_at, se.id`)
+		FROM seat se LEFT JOIN account a ON a.uuid = se.account_uuid
+		WHERE se.provider = 'claude' ORDER BY se.sort_order, se.created_at, se.id`) // limit alerts are Claude's windows
 	if err != nil {
 		return nil, err
 	}

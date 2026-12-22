@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"github.com/mraj602/watchyard/internal/hub/auth"
 	"github.com/mraj602/watchyard/internal/hub/store"
 	"github.com/mraj602/watchyard/internal/hub/usage"
+	"github.com/mraj602/watchyard/internal/provider"
 	"github.com/mraj602/watchyard/internal/scan"
 	"github.com/mraj602/watchyard/internal/version"
 )
@@ -34,6 +36,14 @@ type Window struct {
 	// or idle (claude.ai's newest reading is 0 % with no reset: the window has not started;
 	// resets_at is null).
 	State string `json:"state"`
+	// Group is the provider's quota group of the window (agy); null for Claude.
+	Group *string `json:"group"`
+	// Estimate marks numbers Watchyard summed itself (Grok's runs), not the provider's own.
+	Estimate bool `json:"estimate"`
+	// Remaining and Total are the counts of a limit shown as "n of m" (grok.com windows);
+	// absent otherwise.
+	Remaining *int64 `json:"remaining,omitempty"`
+	Total     *int64 `json:"total,omitempty"`
 }
 
 // Window states (api.yaml Window.state).
@@ -48,6 +58,10 @@ type PaceJSON struct {
 	ProjectedPct float64    `json:"projected_pct"`
 	FullAt       store.Time `json:"full_at"`
 	Band         string     `json:"band"`
+	// Basis is the rate it used: "recent" (the last hour's readings) or "average" (the whole
+	// window so far); RatePerHour that rate in percent points an hour.
+	Basis       string  `json:"basis"`
+	RatePerHour float64 `json:"rate_per_hour"`
 }
 
 // windowOf renders a window. current is true for the overview and stream, where a window
@@ -84,8 +98,12 @@ func windowOf(w store.WindowRow, now time.Time, current bool) Window {
 		return out
 	}
 	if w.Final != nil && w.StartedAt != 0 {
-		if p := usage.PaceOf(*w.Final, time.UnixMilli(w.StartedAt), resets, now); p != nil {
-			out.Pace = &PaceJSON{ProjectedPct: p.ProjectedPct, Band: p.Band}
+		recent := make([]usage.Reading, len(w.Recent))
+		for i, r := range w.Recent {
+			recent[i] = usage.Reading{At: time.UnixMilli(r.TS), Used: r.Used}
+		}
+		if p := usage.PaceOf(*w.Final, time.UnixMilli(w.StartedAt), resets, now, recent); p != nil {
+			out.Pace = &PaceJSON{ProjectedPct: p.ProjectedPct, Band: p.Band, Basis: p.Basis, RatePerHour: p.RatePerHour}
 			if p.FullAt != nil {
 				out.Pace.FullAt = store.Time(p.FullAt.UnixMilli())
 			}
@@ -119,6 +137,7 @@ type Seat struct {
 	Label        *string           `json:"label"`
 	Colour       *string           `json:"colour"`
 	Mode         *string           `json:"mode"`
+	DrainUntil   store.Time        `json:"drain_until"`
 	Order        int64             `json:"order"`
 	Hidden       bool              `json:"hidden"`
 	Windows      []Window          `json:"windows"`
@@ -128,9 +147,139 @@ type Seat struct {
 	Places       []store.Place     `json:"places"`
 	SignedOut    []store.SlotPlace `json:"signed_out"`
 	LiveSessions int               `json:"live_sessions"`
+	// Provider is the agent CLI the seat is a login of ("claude", "grok", "agy"); OpenURL its
+	// browser link, Models its model list (non-Claude seats; [] otherwise) and ReadingNote
+	// the provider's reason when its reading has no numbers (docs/providers.md).
+	Provider    string          `json:"provider"`
+	OpenURL     *string         `json:"open_url"`
+	Models      json.RawMessage `json:"models"`
+	ReadingNote *string         `json:"reading_note"`
 }
 
+// drainOf is a seat's drain_until for the API (null when not draining).
+func drainOf(x store.SeatRow) store.Time {
+	if x.DrainUntil == nil {
+		return 0
+	}
+	return store.Time(*x.DrainUntil)
+}
+
+// providerOf is seat.provider for the API ("claude" when unset).
+func providerOf(p string) string {
+	if p == "" {
+		return store.ProviderClaude
+	}
+	return p
+}
+
+// seatWindows is a seat's current windows. A Claude seat's come from its stored readings; a
+// seat of another agent CLI shows its newest provider_usage reading, with the provider's
+// note when that reading has no numbers (docs/providers.md).
+func (s *Server) seatWindows(ctx context.Context, seatID, prov string, reading json.RawMessage, now time.Time) ([]Window, *string, error) {
+	if providerOf(prov) != store.ProviderClaude {
+		ws, note := providerWindows(reading, now)
+		return ws, note, nil
+	}
+	ws, err := s.store.Windows(ctx, seatID, nil, time.Time{}, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	return windowsOf(ws, now), nil, nil
+}
+
+// providerWindows renders a stored provider.Reading. A window whose resets_at has passed is
+// in state reset and reads 0 % used, as a Claude window does; one without resets_at stays
+// current. Its label is its own display text when it has one (grok.com windows), else its
+// span ("5h", "7d", "weekly"), or its key.
+func providerWindows(raw json.RawMessage, now time.Time) ([]Window, *string) {
+	out := []Window{}
+	if len(raw) == 0 {
+		return out, nil
+	}
+	var r provider.Reading
+	if json.Unmarshal(raw, &r) != nil {
+		return out, nil
+	}
+	var note *string
+	if r.Note != "" {
+		n := r.Note
+		note = &n
+	}
+	source := r.Source
+	if source == "" {
+		source = "cli"
+	}
+	for _, pw := range r.Windows {
+		label := pw.Label
+		if label == "" {
+			label = pw.Span
+		}
+		if label == "" {
+			label = pw.Key
+		}
+		w := Window{Key: pw.Key, Label: &label, Source: source, State: StateCurrent, Estimate: pw.Estimate,
+			Remaining: pw.Remaining, Total: pw.Total}
+		if !r.At.IsZero() {
+			w.UpdatedAt = store.Time(r.At.UnixMilli())
+		}
+		if pw.Group != "" {
+			g := pw.Group
+			w.Group = &g
+		}
+		if pw.UsedPct != nil {
+			u := *pw.UsedPct
+			w.UsedPct = &u
+			if !pw.Estimate {
+				left := math.Max(0, 100-u)
+				w.UnusedPct = &left
+			}
+		}
+		if pw.ResetsAt != nil {
+			w.ResetsAt = store.Time(pw.ResetsAt.UnixMilli())
+			if !now.Before(*pw.ResetsAt) {
+				w.State = StateReset
+				zero, full := 0.0, 100.0
+				w.UsedPct = &zero
+				if !pw.Estimate {
+					w.UnusedPct = &full
+				}
+			}
+		}
+		out = append(out, w)
+	}
+	return out, note
+}
+
+// providerFilter reads ?provider= of the legacy seat endpoints (/v1/accounts, /v1/usage,
+// /v1/overview): absent means Claude seats only, so builds from before providers (pickers,
+// movers, desktop, phone) never see a Grok or agy seat as a Claude account; "all" is every
+// provider; else a comma list of provider ids.
+func providerFilter(r *http.Request) func(provider string) bool {
+	v := strings.TrimSpace(r.URL.Query().Get("provider"))
+	if v == "" {
+		v = store.ProviderClaude
+	}
+	if v == "all" {
+		return func(string) bool { return true }
+	}
+	want := map[string]bool{}
+	for _, p := range strings.Split(v, ",") {
+		want[strings.TrimSpace(p)] = true
+	}
+	return func(p string) bool { return want[providerOf(p)] }
+}
+
+// seats lists the seats the request's ?provider= selects (Claude's by default).
 func (s *Server) seats(r *http.Request, includeHidden bool) ([]Seat, error) {
+	return s.seatsOf(r, includeHidden, providerFilter(r))
+}
+
+// seatsAny lists every seat whatever its provider (seat edits find their seat by id).
+func (s *Server) seatsAny(r *http.Request, includeHidden bool) ([]Seat, error) {
+	return s.seatsOf(r, includeHidden, func(string) bool { return true })
+}
+
+func (s *Server) seatsOf(r *http.Request, includeHidden bool, keep func(string) bool) ([]Seat, error) {
 	now := s.now()
 	rows, err := s.store.Seats(r.Context(), includeHidden, now)
 	if err != nil {
@@ -138,14 +287,20 @@ func (s *Server) seats(r *http.Request, includeHidden bool) ([]Seat, error) {
 	}
 	out := make([]Seat, 0, len(rows))
 	for _, x := range rows {
-		ws, err := s.store.Windows(r.Context(), x.ID, nil, time.Time{}, true)
+		if !keep(x.Provider) {
+			continue
+		}
+		ws, note, err := s.seatWindows(r.Context(), x.ID, x.Provider, x.Reading, now)
 		if err != nil {
 			return nil, err
 		}
 		seat := Seat{ID: x.ID, Account: x.Account, Org: x.Org, Email: x.Email, OrgName: x.OrgName, Plan: x.Plan, Label: x.Label,
-			Colour: x.Colour, Mode: x.Mode, Order: x.Order, Hidden: x.Hidden, Windows: windowsOf(ws, now), ExtraUsage: x.ExtraUsage,
+			Colour: x.Colour, Mode: x.Mode, DrainUntil: drainOf(x), Order: x.Order, Hidden: x.Hidden, Windows: ws, ExtraUsage: x.ExtraUsage,
 			Spend: x.Spend, WebRawAt: store.Time(x.WebRawAt), Places: x.Places, SignedOut: x.SignedOut,
-			LiveSessions: x.LiveSessions}
+			LiveSessions: x.LiveSessions, Provider: providerOf(x.Provider), OpenURL: x.OpenURL, Models: x.Models, ReadingNote: note}
+		if seat.Models == nil {
+			seat.Models = json.RawMessage("[]")
+		}
 		if seat.ExtraUsage == nil {
 			seat.ExtraUsage = json.RawMessage("null")
 		}

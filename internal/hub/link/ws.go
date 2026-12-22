@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -35,6 +36,8 @@ type conn struct {
 	acked    int64
 	seenAt   time.Time
 	kick     chan struct{} // an ack made room in the window
+
+	busy atomic.Int64 // odd while readLoop handles a message and so reads nothing
 
 	once   sync.Once
 	closed chan struct{}
@@ -188,6 +191,9 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	go c.pump()
+	if isMachine(s.kind) {
+		go c.pinger()
+	}
 	c.readLoop(seen)
 }
 
@@ -328,10 +334,40 @@ func (c *conn) wakePump() {
 	}
 }
 
+// pinger checks that a machine still answers, so a half-dead link is dropped in minutes and
+// does not wait for the idle timeout. Phones are never pinged: they own the radio (link.md 2).
+// Every wy answers a ping while it reads.
+func (c *conn) pinger() {
+	every, wait := c.h.cfg.PingEvery, c.h.cfg.PongWait
+	if every <= 0 {
+		every = MachinePingEvery
+	}
+	if wait <= 0 {
+		wait = MachinePongWait
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-t.C:
+		}
+		if !link.Silent(c.ctx, c.ws.Ping, wait, &c.busy) {
+			continue
+		}
+		c.close(link.CloseIdle, "idle")
+		return
+	}
+}
+
 // readLoop handles the device's frames until the connection ends.
 func (c *conn) readLoop(seen func()) {
 	h, s := c.h, c.s
 	for {
+		if c.busy.Load()%2 == 1 {
+			c.busy.Add(1)
+		}
 		msg, err := readMessage(c.ctx, c.ws)
 		if err != nil {
 			var le *loginError
@@ -342,6 +378,7 @@ func (c *conn) readLoop(seen func()) {
 			}
 			return
 		}
+		c.busy.Add(1)
 		seen()
 		u, err := link.ParseUp(msg)
 		if err != nil {

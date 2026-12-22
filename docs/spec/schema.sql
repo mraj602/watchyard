@@ -1,4 +1,4 @@
--- Watchyard hub schema, version 21.
+-- Watchyard hub schema, version 22.
 --
 -- One SQLite file (WAL mode). Applied by the hub at start inside one transaction
 -- after `PRAGMA foreign_keys = ON`. Later versions add numbered migrations
@@ -31,6 +31,17 @@
 --       push.md 3.9; record.md 4.11).
 --   v20 seat.pick_mode, seat.pick_mode_src (setup.md 8.5, Kind).
 --   v21 peer_trust; peer_message.from_kind/via_tag (peers.md 4.1a, 10).
+--   v22 session.moved_from_seat/moved_at, session_move (identity.md 5.3: a session moved to another account).
+--   v23 the switch-notice base rules session_moved and switch_digest (push.md 3.9; record.md 4.12).
+--   v24 switch_move: the Smart Account Switch log, one row per move (record.md 4.13; setup.md 8.6 Switch log).
+--   v25 seat.pick_off, seat.drain_until and the drain-notice base rules (setup.md 8.5, Kind and
+--       Owner drain; push.md 3.9).
+--   v26 seat.provider/open_url/models_json/reading_json/reading_at; job_outcome
+--       (docs/providers.md; record.md 4.14, 4.15).
+--   v27 index token_row_analytics (ts, seat_id, model, session_id, project and the counters):
+--       the analytics scans of token_row (analytics.md).
+--   v28 token_rollup and token_rollup_state: token_row summed per 15-minute bucket, session,
+--       seat, model and project (analytics.md 3).
 --
 -- Conventions
 --   * Times are INTEGER milliseconds since the Unix epoch, UTC (`*_at`, `ts`).
@@ -55,7 +66,7 @@ CREATE TABLE schema_version (
 ) STRICT;
 
 INSERT INTO schema_version (version, applied_at, wy_version)
-VALUES (21, CAST(unixepoch('subsec') * 1000 AS INTEGER), 'spec');
+VALUES (28, CAST(unixepoch('subsec') * 1000 AS INTEGER), 'spec');
 
 -- Hub-wide settings that are not secrets (retention days, last-message policy, …).
 CREATE TABLE setting (
@@ -107,7 +118,7 @@ CREATE TABLE seat (
   sort_order    INTEGER NOT NULL DEFAULT 0,
   hidden        INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1)),
   track_web     INTEGER NOT NULL DEFAULT 1 CHECK (track_web IN (0, 1)),
-  created_at    INTEGER NOT NULL, look_src TEXT CHECK (look_src IS NULL OR look_src IN ('ui', 'slot', 'import')), pick_mode TEXT CHECK (pick_mode IS NULL OR pick_mode IN ('protected', 'aggressive')), pick_mode_src TEXT CHECK (pick_mode_src IS NULL OR pick_mode_src IN ('ui', 'slot')),
+  created_at    INTEGER NOT NULL, look_src TEXT CHECK (look_src IS NULL OR look_src IN ('ui', 'slot', 'import')), pick_mode TEXT CHECK (pick_mode IS NULL OR pick_mode IN ('protected', 'aggressive')), pick_mode_src TEXT CHECK (pick_mode_src IS NULL OR pick_mode_src IN ('ui', 'slot')), pick_off INTEGER NOT NULL DEFAULT 0 CHECK (pick_off IN (0, 1)), drain_until INTEGER, provider TEXT NOT NULL DEFAULT 'claude' CHECK (length(provider) BETWEEN 1 AND 32), open_url TEXT, models_json TEXT CHECK (models_json IS NULL OR json_valid(models_json)), reading_json TEXT CHECK (reading_json IS NULL OR json_valid(reading_json)), reading_at INTEGER,
   UNIQUE (account_uuid, org_uuid)
 ) STRICT;
 -- sort_order: the display position (`order` on Seat). PUT /v1/seats/order puts the listed seats
@@ -120,6 +131,16 @@ CREATE TABLE seat (
 -- applied only while pick_mode and pick_mode_src are both NULL: nobody has chosen). Added by
 -- migration 0020 (ALTER TABLE ADD COLUMN), so the columns sit on the created_at line, as
 -- SQLite writes them.
+-- pick_off, drain_until: v25 (setup.md 8.5, Kind and Owner drain). pick_off 1: the account
+-- is Off (never picked, nothing moved into it; pick_mode kept for when it is on again).
+-- drain_until: the owner's drain end (ms), NULL when not draining; the alert engine clears it
+-- when the drain ends. Added by migration 0024, on the created_at line too.
+-- provider, open_url, models_json, reading_json, reading_at: v26 (docs/providers.md). provider:
+-- the agent CLI the seat is a login of, 'claude' for every Claude seat; a Grok or agy seat is
+-- keyed account_uuid '<provider>:<stable id>', org_uuid '<provider>'. open_url: its browser
+-- link (https only). models_json, reading_json, reading_at: the newest provider_usage record
+-- of a non-Claude seat (record.md 4.14), kept whole; it never feeds limit_sample,
+-- usage_window, alerts or calibration. Added by migration 0026, on the created_at line too.
 -- look_src: v5 (desktop.md C10). Who set label and colour last: 'ui' (PATCH /v1/accounts/{seat}),
 -- 'slot' (slot_info; applies only while look_src is NULL or 'slot'), 'import' (rows imported by earlier versions; nothing writes it now).
 
@@ -310,10 +331,54 @@ CREATE TABLE session (
   missed_lists    INTEGER NOT NULL DEFAULT 0,        -- complete lists since then that did not
   context_pct     REAL,
   model           TEXT
-) STRICT;
+, moved_from_seat TEXT REFERENCES seat(id), moved_at INTEGER) STRICT;
+-- seat_id: since v22 a live record of the session from another slot moves it there (identity.md 5.3).
+-- moved_from_seat, moved_at: v22. The seat the session had before its last move
+-- to another account (a live hook event or complete session_list from another slot) and when.
 CREATE INDEX session_seat ON session(seat_id, last_event_at);
 CREATE INDEX session_machine ON session(machine_id, last_event_at);
 CREATE INDEX session_slot ON session(slot_id);
+
+-- Every move of a session to another account (v22, identity.md 5.3), so each seat it left keeps
+-- its peers handle as an alias (peers.md 3.2) after several moves.
+CREATE TABLE session_move (
+  session_id    TEXT    NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+  at            INTEGER NOT NULL,
+  from_seat     TEXT    REFERENCES seat(id),
+  to_seat       TEXT    REFERENCES seat(id),
+  from_slot     INTEGER REFERENCES slot(id),
+  to_slot       INTEGER REFERENCES slot(id)
+) STRICT;
+CREATE INDEX session_move_session ON session_move(session_id, at);
+
+-- Every move of a session to another account with what made it and its result (v24, record.md
+-- 4.13): the board's Switches page. record_id: a replayed record makes no second row.
+CREATE TABLE switch_move (
+  record_id     TEXT    NOT NULL PRIMARY KEY,
+  machine_id    TEXT    NOT NULL REFERENCES machine(id) ON DELETE CASCADE,
+  at            INTEGER NOT NULL,
+  session_id    TEXT    NOT NULL,
+  session_name  TEXT,
+  kind          TEXT    NOT NULL,
+  interactive   INTEGER NOT NULL CHECK (interactive IN (0, 1)),
+  from_label    TEXT    NOT NULL,
+  to_label      TEXT    NOT NULL,
+  auto          INTEGER NOT NULL CHECK (auto IN (0, 1)),
+  reason        TEXT,
+  window        TEXT,
+  p5            REAL,
+  p7            REAL,
+  cap5          REAL,
+  cap7          REAL,
+  burn5         REAL,
+  cross_org     INTEGER NOT NULL CHECK (cross_org IN (0, 1)),
+  error         TEXT
+) STRICT;
+-- One row per machine, session and second: a back-filled move that was also sent live is one row.
+CREATE UNIQUE INDEX switch_move_once ON switch_move(machine_id, session_id, at);
+CREATE INDEX switch_move_at ON switch_move(at DESC);
+CREATE INDEX switch_move_session ON switch_move(session_id, at);
+CREATE INDEX switch_move_machine ON switch_move(machine_id, at DESC);
 
 -- Current state only (states.md). History is in hook_event.
 CREATE TABLE session_state (
@@ -380,6 +445,8 @@ CREATE INDEX token_row_ts ON token_row(ts);
 CREATE INDEX token_row_session ON token_row(session_id);
 CREATE INDEX token_row_session_ts ON token_row(session_id, ts);                  -- LastTokenRowAt (v15)
 CREATE INDEX token_row_seat_ts ON token_row(seat_id, ts);
+-- Analytics scans (v27): a ts range plus every column TokenBuckets and TokenSessions read.
+CREATE INDEX token_row_analytics ON token_row(ts, seat_id, model, session_id, project, input, output, cache_5m, cache_1h, cache_read);
 
 -- "You've hit your limit" replies found in transcripts.
 CREATE TABLE limit_hit (
@@ -461,6 +528,40 @@ CREATE TABLE seat_calibration (
   updated_at    INTEGER NOT NULL
 ) STRICT;
 
+-- One job handed to a provider model (record.md 4.15): the newest job_outcome record of a
+-- record_id (by updated_at). verdicts_json holds the verdict entries so the hub folds the
+-- same effective verdict as the machine (pass needs test pass and a reviewer pass; an owner
+-- entry wins). Not a prune target.
+CREATE TABLE job_outcome (
+  id              INTEGER NOT NULL PRIMARY KEY,
+  record_id       TEXT    NOT NULL UNIQUE,
+  seat_id         TEXT,                              -- the seat of the record's envelope, if any
+  machine_id      TEXT    NOT NULL,
+  provider        TEXT    NOT NULL,
+  account         TEXT    NOT NULL DEFAULT '',
+  model           TEXT    NOT NULL DEFAULT '',
+  effort          TEXT    NOT NULL DEFAULT '',
+  task_kind       TEXT    NOT NULL DEFAULT '',
+  source          TEXT    NOT NULL CHECK (source IN ('lane', 'bench')),
+  job_ref         TEXT    NOT NULL DEFAULT '',
+  bench_task      TEXT    NOT NULL DEFAULT '',
+  verdict         TEXT    NOT NULL DEFAULT 'unknown' CHECK (verdict IN ('pass', 'fail', 'partial', 'unknown')),
+  verdict_by      TEXT,
+  verdicts_json   TEXT    NOT NULL DEFAULT '[]' CHECK (json_valid(verdicts_json)),
+  tokens_in       INTEGER NOT NULL DEFAULT 0,
+  tokens_out      INTEGER NOT NULL DEFAULT 0,
+  tokens_cached   INTEGER NOT NULL DEFAULT 0,
+  tokens_thinking INTEGER NOT NULL DEFAULT 0,
+  cost_usd        REAL,
+  quota_pct       REAL,
+  quota_est       INTEGER NOT NULL DEFAULT 0 CHECK (quota_est IN (0, 1)),
+  duration_ms     INTEGER NOT NULL DEFAULT 0,
+  started_at      INTEGER NOT NULL,
+  updated_at      INTEGER NOT NULL,
+  received_at     INTEGER NOT NULL                   -- hub time of the newest stored version
+) STRICT;
+CREATE INDEX job_outcome_fit ON job_outcome(provider, model, task_kind, started_at);
+
 -- One row per seat: what the calibration job watches for usage notices (push.md 3.9) and the
 -- usage relation it folds (setup.md 8.5, Usage relation), brought up to date with the
 -- calibration. GET /v1/accounts/{seat}/relation reads `relation`.
@@ -508,7 +609,7 @@ CREATE TABLE usage_window (
   PRIMARY KEY (seat_id, window_key, resets_at)
 ) STRICT;
 
--- Rebuilt on demand from token_row (and history_day for older days).
+-- Not used: a day depends on the viewer's time zone (analytics.md 3); see token_rollup.
 CREATE TABLE rollup_daily (
   day           TEXT    NOT NULL,                    -- local day of the hub's configured time zone
   seat_id       TEXT    NOT NULL DEFAULT '',         -- '' = Unattributed
@@ -524,6 +625,35 @@ CREATE TABLE rollup_daily (
   built_at      INTEGER NOT NULL,
   PRIMARY KEY (day, seat_id, model, project)
 ) STRICT;
+
+CREATE TABLE token_rollup (
+  bucket        INTEGER NOT NULL,                    -- ts of the 15-minute bucket's start
+  session_id    TEXT    NOT NULL,
+  seat_id       TEXT    NOT NULL DEFAULT '',         -- '' = Unattributed
+  model         TEXT    NOT NULL DEFAULT '',
+  project       TEXT    NOT NULL DEFAULT '',
+  input         INTEGER NOT NULL,
+  output        INTEGER NOT NULL,
+  cache_5m      INTEGER NOT NULL,
+  cache_1h      INTEGER NOT NULL,
+  cache_read    INTEGER NOT NULL,
+  replies       INTEGER NOT NULL,
+  first_ts      INTEGER NOT NULL,
+  last_ts       INTEGER NOT NULL,
+  PRIMARY KEY (bucket, session_id, seat_id, model, project)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX token_rollup_session ON token_rollup(session_id);
+
+-- How far the rows that were there before this version are summed: a token_row at or before
+-- (upto_ts, upto_key) is in token_rollup, and every row is once done = 1.
+CREATE TABLE token_rollup_state (
+  id            INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+  upto_ts       INTEGER NOT NULL,
+  upto_key      TEXT    NOT NULL,
+  done          INTEGER NOT NULL CHECK (done IN (0, 1)),
+  pruned_to     INTEGER NOT NULL DEFAULT 0       -- token rows before this may be pruned (0 = never)
+) STRICT;
+-- A new database has its one token_rollup_state row with done = 1 (migration 28).
 
 ---------------------------------------------------------------------------- alerts
 
@@ -556,6 +686,15 @@ INSERT INTO rule (id, trigger, base, enabled, delay_s, bypass_quiet, scope, upda
   ('rule_usage_reset',      'usage_reset',      1, 1,    0, 0, '{}', 0),
   ('rule_seat_change',      'seat_change',      1, 1,    0, 0, '{}', 0),
   ('rule_weekly_drop',      'weekly_drop',      1, 1,    0, 0, '{}', 0);
+-- v23: the Smart Account Switch notices (push.md 3.9).
+INSERT INTO rule (id, trigger, base, enabled, delay_s, bypass_quiet, scope, updated_at) VALUES
+  ('rule_session_moved',    'session_moved',    1, 1,    0, 0, '{}', 0),
+  ('rule_switch_digest',    'switch_digest',    1, 1,    0, 0, '{}', 0);
+-- v25: the owner drain notices (push.md 3.9).
+INSERT INTO rule (id, trigger, base, enabled, delay_s, bypass_quiet, scope, updated_at) VALUES
+  ('rule_drain_started',    'drain_started',    1, 1,    0, 0, '{}', 0),
+  ('rule_drain_ended',      'drain_ended',      1, 1,    0, 0, '{}', 0),
+  ('rule_drain_pulled',     'drain_pulled',     1, 1,    0, 0, '{}', 0);
 
 -- One row per episode (push.md 3.2 and 4).
 CREATE TABLE alert (

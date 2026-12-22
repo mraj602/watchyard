@@ -32,6 +32,13 @@ type SendResult struct {
 	// can tell (it may still be delivered, and counts in the thread).
 	Unconfirmed bool
 	Pending     *Pending
+	// Via is the old handle the sender used: the target moved to another account since
+	// (identity.md 5.3), and Target.Handle is its handle now. "" when the send named it by
+	// its current handle (or anything else).
+	Via string
+	// Busy: the target is another agent's session in the middle of a turn; the message waits
+	// in its inbox and is injected when the turn ends.
+	Busy bool
 }
 
 // Line is the one status line `wy peers send` prints on success.
@@ -39,18 +46,47 @@ func (r SendResult) Line() string {
 	if r.Status == "queued" {
 		why := "not delivered yet"
 		switch {
+		case r.Busy:
+			why = "that session is busy; the message is injected when its turn ends"
 		case r.Offline:
 			why = "its machine is offline"
 		case r.Unconfirmed:
 			why = "the hub has not confirmed it, so it may still be delivered; do not resend"
 		}
-		return fmt.Sprintf("queued for %s: %s; expires %s (msg %s)", r.Target.Handle, why, r.Expires.Local().Format("15:04"), r.Msg)
+		return fmt.Sprintf("queued for %s: %s; expires %s (msg %s)", r.Target.Handle, why, r.Expires.Local().Format("15:04"), r.Msg) + r.movedNote()
 	}
 	s := fmt.Sprintf("delivered to %s (msg %s, thread %s)", r.Target.Handle, r.Msg, r.Thread)
 	if r.HeldLikely {
 		s += ": the receiving session is in a different permission mode, so Claude Code may ask its user to approve it"
 	}
-	return s
+	return s + r.movedNote()
+}
+
+// movedNote tells a sender that used an old handle the session's handle now.
+func (r SendResult) movedNote() string {
+	if r.Via == "" || r.Target.Handle == "" || strings.EqualFold(r.Via, r.Target.Handle) {
+		return ""
+	}
+	return fmt.Sprintf("; %s moved to another account and is now %s: use %s from now on (the old handle still works)", r.Via, r.Target.Handle, r.Target.Handle)
+}
+
+// MovedVia is the old handle of target that to names exactly ("" when to is not one).
+func MovedVia(target Session, to string) string {
+	to = strings.TrimSpace(to)
+	if strings.EqualFold(to, target.Handle) {
+		return ""
+	}
+	for _, h := range target.MovedFrom {
+		if strings.EqualFold(h, to) {
+			return h
+		}
+	}
+	for _, id := range target.PastIDs {
+		if to == id || (len(to) >= 8 && strings.HasPrefix(id, to)) {
+			return to
+		}
+	}
+	return ""
 }
 
 // ReplySocketPath is `$XDG_RUNTIME_DIR/wy/r/<16 hex>.sock`, the first 16 hex of
@@ -117,11 +153,7 @@ func (e Env) SendWith(c Caller, to, text string, o SendOpts) (SendResult, *Refus
 	}
 	target, _, rf := Resolve(all, to)
 	if rf != nil {
-		if rf.Code == CodeUnknownTarget && remoteErr != nil {
-			return SendResult{}, Refuse(CodeHubUnreachable,
-				"no session on this machine matches %q, and the hub cannot be asked for other machines' sessions now (%v)", to, remoteErr)
-		}
-		return SendResult{}, rf
+		return SendResult{}, e.unmatched(to, rf, remoteErr)
 	}
 	if target.Entry.SessionID == sender.Entry.SessionID {
 		return SendResult{}, Refuse(CodeUnknownTarget, "that is this session")
@@ -130,7 +162,11 @@ func (e Env) SendWith(c Caller, to, text string, o SendOpts) (SendResult, *Refus
 		return SendResult{}, Refuse(CodeUnknownTarget, "%s runs on %s, which has no wy agent (wy agent enable there)", target.Handle, target.MachineName)
 	}
 	o.Service, o.Tag = "", "" // a session never sends as the trusted sender
-	return e.sendTo(sender, target, dir, text, o)
+	res, rf := e.sendTo(sender, target, dir, text, o)
+	if rf == nil {
+		res.Via = MovedVia(target, to)
+	}
+	return res, rf
 }
 
 // sendTo runs the checks of 4.2 from the content on (content, TTL, rates, matrix, loop guard)
@@ -229,7 +265,8 @@ func (e Env) sendTo(sender *Session, target Session, dir []Session, text string,
 		Body: header + "\n\n" + clean,
 	}
 	frame := NewFrame(msg, target.Entry.SessionID, w)
-	if err := WriteFrame(target.Entry.SocketOf(e.Runtime), frame); err != nil {
+	queued, err := e.writeTo(target, frame, w)
+	if err != nil {
 		code := CodeFailed
 		if errors.Is(err, ErrTargetGone) {
 			code = CodeTargetGone
@@ -239,13 +276,21 @@ func (e Env) sendTo(sender *Session, target Session, dir []Session, text string,
 	th.RecordMessageFrom(sender.Entry.SessionID, now)
 	_ = threads.Save(e.ThreadsPath())
 	_ = MarkDelivered(e.State, target.Entry.SessionID, now)
+	status := "delivered"
+	if queued {
+		status = "queued"
+	}
 	e.audit(auditLine{Msg: msg, Thread: th.ID, From: sender.Entry.SessionID, To: target.Entry.SessionID, FromA: sender.Account,
-		ToA: target.Account, Size: len(clean), Local: true, Status: "delivered", FromKind: o.Service, Tag: o.Tag}, now)
+		ToA: target.Account, Size: len(clean), Local: true, Status: status, FromKind: o.Service, Tag: o.Tag}, now)
 	if e.Remote != nil {
 		e.Remote.Log(LocalLog{Msg: msg, Thread: th.ID, FromSession: sender.Entry.SessionID, ToSession: target.Entry.SessionID,
-			Kind: kind, Status: "delivered", Size: len(clean), At: now, FromKind: o.Service, Tag: o.Tag})
+			Kind: kind, Status: status, Size: len(clean), At: now, FromKind: o.Service, Tag: o.Tag})
 	}
-	return SendResult{Msg: msg, Thread: th.ID, Target: target, Sender: *sender, HeldLikely: mode != target.Mode}, nil
+	res := SendResult{Msg: msg, Thread: th.ID, Target: target, Sender: *sender, HeldLikely: mode != target.Mode && target.Host == nil}
+	if queued {
+		res.Status, res.Busy, res.Expires = "queued", true, now.Add(ttl)
+	}
+	return res, nil
 }
 
 // sendRemote hands a checked message to the hub. The state lock is released while the hub
@@ -356,6 +401,8 @@ func Describe(r *Refusal) string {
 		return "not delivered: " + r.Detail + ". Pick one handle and send again."
 	case CodeHeld:
 		return "held: " + r.Detail + "."
+	case CodeNoHolder:
+		return "not delivered: " + r.Detail + ". " + NoHolderHint
 	}
 	return "not delivered: " + strings.TrimPrefix(r.Detail, r.Code+": ")
 }

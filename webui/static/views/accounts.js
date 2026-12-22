@@ -7,13 +7,15 @@ import { seatIndex, seatName, namesCollide } from '../components/seat.js';
 import { windowRow, sortWindows } from '../components/windows.js';
 import { kvList, usageMoney, noUsage, dot } from '../components/cards.js';
 import { mostRoom, tighter, attention, signedOutOn } from '../components/accounts-fmt.js';
+import { providerTabs, seatsOf, providerOf, providerName, tabFromHash, tabHash, openLink, hasModes } from '../components/providers-fmt.js';
+import { anyBar, LIMIT_UNKNOWN } from '../components/reading.js';
 import { liveCounts } from '../components/state.js';
-import { agoLabel, pct, clock } from '../format.js';
+import { agoLabel, pct, clock, httpsUrl } from '../format.js';
 import { isOwner, ensureSessions, reorderSeats } from '../store.js';
 import { moveBy, dropTarget, dropOrder, moveSentence } from '../components/order.js';
 import { patchJSON, getRelation } from '../api.js';
 import { verdictModel, verdictAge, tilesModel, sessionLine, ratioChart, capacityModel, howRows, CHART_HINT } from '../components/relation-fmt.js';
-import { MODE_WORDS, MODE_OPTIONS, MODE_QUESTION, modeKey, localOverrideLine } from '../components/pick-mode.js';
+import { MODE_WORDS, MODE_OPTIONS, MODE_QUESTION, OFF_LINE, seatModeKey, drainText, drainInputValue, localInputValue, modeBody, localOverrideLine } from '../components/pick-mode.js';
 import { relChart } from '../components/rel-chart.js';
 import { toast } from '../components/ui.js';
 
@@ -183,9 +185,14 @@ export function render({ store, route, now }) {
   store0 = () => store;
   const o = store.overview;
   const idx = seatIndex(o.seats);
-  const seats = o.seats.filter((s) => !s.hidden);
-  const counts = liveCounts(store.sessions, now);
+  const all = o.seats.filter((s) => !s.hidden);
+  const tabs = providerTabs(o.seats);
   const want = route.query.get('seat');
+  // The tab is in the hash (#accounts/grok). A link to one seat (?seat=) opens that seat's tab.
+  const wanted = want && all.find((s) => s.id === want);
+  const tab = route.tab ? tabFromHash(`#accounts/${route.tab}`, tabs) : wanted ? providerOf(wanted) : 'claude';
+  const seats = seatsOf(all, tab);
+  const counts = liveCounts(store.sessions, now);
   if (want && focused !== want && seats.some((s) => s.id === want)) setOpen(want, true);
   const allOpen = seats.length > 0 && seats.every((s) => open.has(s.id));
 
@@ -194,17 +201,26 @@ export function render({ store, route, now }) {
       seats.length ? h('button', { type: 'button', class: 'linkish', 'data-key': 'accounts-expand-all', onclick: () => setAll(seats, !allOpen) },
         allOpen ? 'Collapse all' : 'Expand all') : null),
     namesCollide(seats) && isOwner() ? h('p', { class: 'calm small', 'data-key': 'label-hint' }, 'Some accounts have nearly the same name. Use Edit to give each one a short label.') : null,
-    roomLine(seats, now),
+    tabBar(tabs, tab),
+    tab === 'claude' ? roomLine(seats, now) : null,
     move.error ? h('p', { class: 'form-error', role: 'alert', 'data-key': 'order-error' }, move.error) : null,
     h('p', { class: 'sr-only', role: 'status', 'aria-live': 'polite', 'data-key': 'order-said' }, move.said),
-    seats.length === 0 ? h('p', { class: 'calm' }, 'No accounts yet.') : [
+    seats.length === 0 ? h('p', { class: 'calm', 'data-key': 'accounts-empty' }, tab === 'claude' ? 'No accounts yet.' : `No ${providerName(tab)} accounts yet.`) : [
       h('div', { class: 'acct-list', 'data-key': 'accounts-grid' }, seats.map((s) => accountRow(s, idx.get(s.id).colour, now, want === s.id, counts ? counts.seat.get(s.id) || 0 : s.live_sessions, isOwner() && seats.length > 1))),
-      h('p', { class: 'muted small', 'data-key': 'accounts-note' }, 'The bar shows the tighter of the 5 h and 7 d limits. Select an account for everything else.')]);
+      h('p', { class: 'muted small', 'data-key': 'accounts-note' }, tab === 'claude' ? 'The bar shows the tighter of the 5 h and 7 d limits. Select an account for everything else.'
+        : 'The bar shows the most used window. Select an account for everything else.')]);
   if (want && focused !== want) {
     focused = want;
     requestAnimationFrame(() => { const el = document.getElementById(`seat-${want}`); if (el) el.scrollIntoView({ block: 'center' }); });
   }
   return { title: 'Accounts · Watchyard', node };
+}
+
+// One tab per provider (Claude, Grok, Antigravity). Links, so the tab is in the address.
+function tabBar(tabs, active) {
+  return h('nav', { class: 'prov-tabs', 'aria-label': 'Provider', 'data-key': 'provider-tabs' },
+    tabs.map((t) => h('a', { href: tabHash(t.id), class: `prov-tab${t.id === active ? ' is-active' : ''}`, 'data-key': `ptab-${t.id}`,
+      'aria-current': t.id === active ? 'page' : undefined }, t.name, h('span', { class: 'muted small prov-count' }, ` ${t.count}`))));
 }
 
 function roomLine(seats, now) {
@@ -227,7 +243,8 @@ function issueText(i, now) {
 
 function accountRow(seat, colour, now, highlight, live, canMove) {
   const name = seatName(seat);
-  const t = tighter(seat, now);
+  const pid = providerOf(seat);
+  const t = pid === 'claude' ? tighter(seat, now) : anyBar(seat, now);
   const issues = attention(seat, now);
   const isOpen = open.has(seat.id);
   const detailId = `seat-detail-${seat.id}`;
@@ -240,12 +257,14 @@ function accountRow(seat, colour, now, highlight, live, canMove) {
     h('span', { class: `mono acct-pct${hot ? ' hot' : ''}` }, pct(t.used)),
     t.phase === 'idle' ? h('span', { class: 'muted small acct-reset', 'data-key': `reset-${seat.id}` }, 'not started')
       : t.resets_at ? h('span', { class: 'muted small acct-reset', 'data-key': `reset-${seat.id}` }, `${t.phase === 'reset' ? 'reset at' : 'resets'} ${clock(t.resets_at, now)}`) : null)
-    : h('div', { class: 'acct-bar muted small' }, 'No usage yet');
+    : h('div', { class: 'acct-bar muted small', 'data-key': `nobar-${seat.id}` }, pid === 'claude' ? 'No usage yet' : LIMIT_UNKNOWN);
   return h('article', { class: `seat-card acct${isOpen ? ' is-open' : ''}${highlight ? ' highlight' : ''}${drag.id === seat.id ? ' seat-dragging' : ''}${dropClass}`, id: `seat-${seat.id}`, style: { '--seat': colour }, 'aria-label': name,
     onkeydown: canMove ? (e) => { if (e.altKey) keyMove(e, seat, true); } : undefined },
     h('div', { class: 'acct-row', onclick: (e) => { if (!e.target.closest('a, button, input, label, form')) toggle(seat.id); } },
       canMove ? grip(seat, name) : h('span', { class: 'acct-nogrip' }),
-      h('div', { class: 'acct-who' }, dot(colour), h('h2', { class: 'seat-name' }, name), h('span', { class: 'muted small acct-plan' }, seat.plan || '')),
+      h('div', { class: 'acct-who' }, dot(colour), h('h2', { class: 'seat-name' }, name),
+        pid === 'claude' ? null : h('span', { class: 'prov-badge', 'data-key': `badge-${seat.id}` }, providerName(pid)),
+        h('span', { class: 'muted small acct-plan' }, seat.plan || '')),
       bar,
       h('div', { class: 'acct-issue small', 'data-key': `issue-${seat.id}` },
         issues.length ? [h('span', { class: `acct-issue-text issue-${issues[0].kind}` }, issueText(issues[0], now)),
@@ -264,6 +283,11 @@ function accountDetail(seat, colour, now, live, name, detailId) {
   const spend = money.length ? null : kvList(seat.spend);
   const signedIn = [...new Set((seat.places || []).filter((p) => p.slot).map((p) => p.machine_name || p.machine))];
   const signedOut = signedOutOn(seat);
+  const pid = providerOf(seat);
+  const pname = providerName(pid);
+  const link = httpsUrl(openLink(seat));
+  const models = Array.isArray(seat.models) ? seat.models : [];
+  const unknown = seat.reading_note && !ws.some((w) => w.used_pct != null);
   const rows = [['Plan', seat.plan || '–'], ['Email', seat.email || '–']];
   if (seat.org_name) rows.splice(1, 0, ['Organisation', seat.org_name]);
   if (money.length) rows.push(['Extra usage', money.join(' ')]);
@@ -272,20 +296,26 @@ function accountDetail(seat, colour, now, live, name, detailId) {
     isOwner() && edit.id !== seat.id ? h('div', {}, h('button', { type: 'button', class: 'linkish', 'data-key': `seat-edit-${seat.id}`,
       'aria-label': `Edit label and colour for ${name}`, onclick: () => startEdit(seat, colour) }, 'Edit label and colour')) : null,
     edit.id === seat.id ? editForm(seat) : null,
+    link ? h('p', {}, h('a', { class: 'btn', href: link, target: '_blank', rel: 'noopener noreferrer', 'data-key': `open-${seat.id}` }, `Open ${pname}`)) : null,
     h('section', { class: 'acct-sec' }, h('h3', {}, 'Limits'),
-      ws.length ? ws.map((w) => windowRow(w, { seatName: name, full: true, now })) : noUsage()),
+      unknown ? h('p', { class: 'small reading-note', 'data-key': `note-${seat.id}` }, seat.reading_note) : null,
+      ws.length ? ws.map((w) => windowRow(w, { seatName: name, full: true, now }))
+        : unknown ? null : pid === 'claude' ? noUsage() : h('p', { class: 'muted small no-usage', 'data-key': `nolimit-${seat.id}` }, LIMIT_UNKNOWN)),
     h('section', { class: 'acct-sec', 'data-key': `where-${seat.id}` }, h('h3', {}, 'Signed in'),
       signedIn.length || signedOut.length ? h('ul', { class: 'acct-where' },
-        signedIn.map((m) => h('li', {}, h('b', {}, m), ' · Claude Code signed in')),
-        signedOut.map((m) => h('li', { class: 'issue-signed_out' }, h('b', {}, m), ' · Claude Code signed out')))
-        : h('p', { class: 'muted small' }, 'Claude Code is not signed in on any machine.')),
-    modeSection(seat),
+        signedIn.map((m) => h('li', {}, h('b', {}, m), ` · ${pname} signed in`)),
+        signedOut.map((m) => h('li', { class: 'issue-signed_out' }, h('b', {}, m), ` · ${pname} signed out`)))
+        : h('p', { class: 'muted small' }, `${pname} is not signed in on any machine.`)),
+    models.length ? h('section', { class: 'acct-sec', 'data-key': `models-${seat.id}` }, h('h3', {}, 'Models'),
+      h('ul', { class: 'acct-models small' }, models.map((m) => h('li', {}, h('span', { class: 'mono' }, m.id || ''), m.name && m.name !== m.id ? ` · ${m.name}` : '',
+        m.quota_group ? h('span', { class: 'muted' }, ` · ${m.quota_group}`) : null)))) : null,
+    hasModes(seat) ? modeSection(seat) : null,
     h('section', { class: 'acct-sec' }, h('h3', {}, 'Details'),
       h('dl', { class: 'kv' }, rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
       extra ? h('details', { class: 'extra', open: true }, h('summary', {}, 'Extra usage'), extra) : null,
       spend ? h('details', { class: 'extra' }, h('summary', {}, 'Spend'), spend) : null,
       seat.web_raw_at ? h('p', { class: 'muted small' }, `claude.ai usage read ${agoLabel(seat.web_raw_at, now)}`) : null,
-      relationBox(seat, now)));
+      pid === 'claude' ? relationBox(seat, now) : null));
 }
 
 // ---- usage and the picker (pwa.md 3.0a) -----------------------------------------------------
@@ -377,20 +407,22 @@ function relationBody(seat, st, now) {
 }
 
 // ---- how the picker uses this account (pwa.md 3.0a) -------------------------------------------
-// The seat's hub setting (Seat.mode): the owner picks with radio buttons, which save at once
-// with PATCH /v1/accounts/{seat} {"mode": ...}; a refusal puts the old choice back.
-const modeState = { busy: '', error: '', errorId: '' };
+// The seat's hub setting (Seat.mode, Seat.drain_until): the owner picks with radio buttons, which
+// save at once with PATCH /v1/accounts/{seat} (modeBody: {mode, drain_until: null}, or for Drain
+// {drain_until} from the time field); a refusal puts the old choice back.
+const modeState = { busy: '', error: '', errorId: '', drainOpen: '', time: '' };
 
-async function saveMode(seat, value) {
-  if ((seat.mode || null) === value) return;
-  const prev = seat.mode || null;
-  seat.mode = value;
+async function saveMode(seat, body) {
+  if (!body) return;
+  const prev = { mode: seat.mode || null, drain_until: seat.drain_until || null };
+  Object.assign(seat, body);
   Object.assign(modeState, { busy: seat.id, error: '', errorId: seat.id });
   again();
   try {
-    Object.assign(seat, await patchJSON(`/v1/accounts/${encodeURIComponent(seat.id)}`, { mode: value }));
+    Object.assign(seat, await patchJSON(`/v1/accounts/${encodeURIComponent(seat.id)}`, body));
+    modeState.drainOpen = '';
   } catch (ex) {
-    seat.mode = prev;
+    Object.assign(seat, prev);
     modeState.error = ex.status === 403 ? 'Sign in as owner to change this.' : ex.message || 'Could not save.';
     if (ex.name === 'AuthError') toast(ex.message);
   }
@@ -398,23 +430,58 @@ async function saveMode(seat, value) {
   again();
 }
 
+// The Drain choice: a date-and-time field (local; prefilled with the current end while draining,
+// else the end of today) and Start / Change, which send exactly what the field shows (a past
+// time is refused here, never moved to another day); "Stop draining" sends drain_until null.
+function drainForm(seat, draining) {
+  if (modeState.drainOpen !== seat.id && !draining) return null;
+  let value = modeState.drainOpen === seat.id && modeState.time ? modeState.time : drainInputValue(seat);
+  const input = h('input', { type: 'datetime-local', class: 'drain-until', value, min: localInputValue(new Date()), step: 60, required: true,
+    'aria-label': 'Drain until', 'data-key': `drain-time-${seat.id}`,
+    oninput: (e) => { value = e.target.value; modeState.time = value; modeState.drainOpen = seat.id; } });
+  input.value = value; // the property too: the attribute alone is only the default
+  const send = () => {
+    const body = modeBody('drain', value);
+    if (!body) {
+      Object.assign(modeState, { error: 'Pick a date and time in the future.', errorId: seat.id });
+      again();
+      return;
+    }
+    saveMode(seat, body);
+  };
+  return h('div', { class: 'drain-form row-ctl', 'data-key': `drain-form-${seat.id}` },
+    h('label', { class: 'drain-label' }, 'Until ', input),
+    h('button', { type: 'button', class: 'btn', 'data-key': `drain-save-${seat.id}`, onclick: send }, draining ? 'Change' : 'Start draining'),
+    draining ? h('button', { type: 'button', class: 'btn', 'data-key': `drain-stop-${seat.id}`, onclick: () => saveMode(seat, { drain_until: null }) }, 'Stop draining') : null);
+}
+
 function modeSection(seat) {
-  const key = modeKey(seat.mode);
+  const key = seatModeKey(seat);
+  const draining = key === 'drain';
   const st = rel.get(seat.id);
   const override = localOverrideLine(st && st.data ? st.data.verdict : null, seat.mode);
   const busy = modeState.busy === seat.id;
+  const shown = key === 'off' ? OFF_LINE : draining ? drainText(seat) : '';
   return h('section', { class: 'acct-sec', 'data-key': `mode-${seat.id}` }, h('h3', {}, 'How the picker uses this account'),
     key === 'none' ? h('p', { class: 'mode-unset', 'data-key': `mode-unset-${seat.id}` }, MODE_WORDS.none.definition) : null,
+    shown ? h('p', { class: 'mode-state', 'data-key': `mode-state-${seat.id}` }, shown) : null,
     isOwner() ? h('fieldset', { class: 'mode-pick', 'data-key': `mode-pick-${seat.id}`, disabled: busy ? true : undefined },
       h('legend', {}, MODE_QUESTION),
       MODE_OPTIONS.map((o) => {
         const w = MODE_WORDS[o.key];
         const id = `mode-${seat.id}-${o.key}`;
-        return h('div', { class: `mode-opt${key === o.key ? ' is-on' : ''}` },
-          h('input', { type: 'radio', name: `mode-${seat.id}`, id, value: o.key, checked: key === o.key ? true : undefined, 'data-key': `mode-opt-${seat.id}-${o.key}`,
-            'aria-describedby': `${id}-def`, onchange: () => saveMode(seat, o.value) }),
+        const on = key === o.key || (o.key === 'drain' && modeState.drainOpen === seat.id);
+        return h('div', { class: `mode-opt${on ? ' is-on' : ''}` },
+          h('input', { type: 'radio', name: `mode-${seat.id}`, id, value: o.key, checked: on ? true : undefined, 'data-key': `mode-opt-${seat.id}-${o.key}`,
+            'aria-describedby': `${id}-def`,
+            onchange: () => {
+              if (o.key === 'drain') { if (!draining) { modeState.drainOpen = seat.id; modeState.time = ''; again(); } return; }
+              modeState.drainOpen = '';
+              saveMode(seat, modeBody(o.key));
+            } }),
           h('label', { for: id }, h('b', {}, w.name)),
-          h('p', { class: 'small muted mode-def', id: `${id}-def` }, w.definition));
+          h('p', { class: 'small muted mode-def', id: `${id}-def` }, w.definition),
+          o.key === 'drain' ? drainForm(seat, draining) : null);
       }))
       : h('p', { class: 'small', 'data-key': `mode-read-${seat.id}` }, h('b', {}, MODE_WORDS[key].name), key === 'none' ? null : `: ${MODE_WORDS[key].definition}`),
     modeState.error && modeState.errorId === seat.id ? h('p', { class: 'form-error', role: 'alert', 'data-key': `mode-error-${seat.id}` }, modeState.error) : null,

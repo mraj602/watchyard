@@ -87,15 +87,16 @@ Hash routes:
 | --- | --- | --- |
 | `#/` | Now (`PhoneNow`) | Rows get **Seen** and **Snooze** (swipe left/right on touch; two buttons in a row menu for keyboard and screen readers). Every row has Seen: a skipped alert (`stale`, `rule_off`, `peers`, …) has it too, and a row with no alert uses `POST /v1/sessions/{id}/seen`; Snooze only while the alert can still push (push.md 4); a seen row leaves Needs you until its session's state changes (push.md 4); alert status ("push in 40 s", "pushed 14:04", "snoozed until 14:20"); offline banner (4) |
 | `#/sessions`, `?filter=needs_you\|working\|done\|all`, `?by=machine` | Sessions (`PhoneSessions`) | A search box (3.0b), filter chips and "By machine" grouping as drawn |
-| `#/sessions/<id>?alert=<al>` | Session (`PhoneSession`) | **Open in Claude** (`remote_url`, with the wrong-account note), **Copy resume command**, **Snooze 15 min** (alert), state history. The heading (and the Now and Sessions rows) is the folder, then ` · <title or name>` unless that only repeats the folder ("infra", not "infra · infra") |
+| `#/sessions/<id>?alert=<al>` | Session (`PhoneSession`) | A moved session shows its path through accounts (`claude-3 → claude-2 (14:02) → claude-6 (16:40)`, from `GET /v1/switches?session=<id>`; failed moves are no step) with a link to every move and why. **Open in Claude** (`remote_url`, with the wrong-account note), **Copy resume command**, **Snooze 15 min** (alert), state history. The heading (and the Now and Sessions rows) is the folder, then ` · <title or name>` unless that only repeats the folder ("infra", not "infra · infra") |
 | `#/accounts?seat=<id>` | Accounts (`PhoneAccounts`) | "Most room right now" line, then one compact row per account (3.0a); `seat` opens, scrolls to and highlights its row |
 | `#/machines?machine=<id>` | Machines | Under More on phones; stays in the desktop sidebar |
-| `#/more` | More (new) | Links: Alerts, Machines, Peers, Settings; owner only: Devices, Add phone; Analytics (`#/more/analytics`) |
+| `#/switches`, `?machine=<id>&account=<label>&session=<id>&mode=auto\|manual&result=failed&range=24h\|7d\|30d\|all\|custom&from=<day>&to=<day>` | Switches | The Smart Account Switch log (setup.md 8.6, Switch log): `GET /v1/switches`, a summary strip for the range (moves, sessions moved, moved 2 or more times, failed, moves out of and into each account), then one row per move, newest first, 25 to a page (Newer / Older); read scope, so also for a read-only phone; a Switches entry in the desktop sidebar and a pill in the More tabs, linked from each machine's card and from a moved session's page |
+| `#/more` | More (new) | Links: Alerts, Machines, Switches, Peers, Settings; owner only: Devices, Add phone; Analytics (`#/more/analytics`) |
 | `#/more/alerts` | Alerts and rules (`PhoneAlerts`) | Rule list (5 below), quiet hours, recent pushes from `GET /v1/alerts` with outcome (open, seen, snoozed, cancelled + the "cancelled means you answered first" note) |
-| `#/more/settings` | Settings | Hub address, version, live status; notifications (6); private pushes, tap behaviour, own quiet hours (device prefs); ntfy topic (push.md 7); install status; app version + "Check for update"; **Unpair this phone** |
+| `#/more/settings` | Settings | Hub address, version, live status; notifications (6); private pushes, tap behaviour, own quiet hours, and an on/off switch per notification category (Sessions, Limits, Account switch, Drain, Usage notices, Machines: `prefs.mute_categories`, `components/notif-cats.js`) (device prefs); ntfy topic (push.md 7); install status; app version + "Check for update"; **Unpair this phone** |
 | `#/more/peers` | Settings → Peers | The account matrix, **Pause all peers**, the audit list (3.1); under More on phones and a Peers entry in the desktop sidebar; linked from Settings |
 | `#/more/keys` | Settings → Keys (3.2) | The next step to take, the hub key, the owner key (pending ones confirmed by an owner session), each device's certificate state, the revocation version; a Keys entry in the desktop sidebar and a pill in the More tabs |
-| `#/more/analytics` | Analytics | `GET /v1/analytics/{report}` (analytics.md): range chips (7, 30, 90 days), a seat filter, totals, a daily cost bar chart, by model, by project, a weekday by hour heatmap, limit hits; read scope, so also for a read-only phone |
+| `#/more/analytics` | Analytics | `GET /v1/analytics/{report}` (analytics.md): range chips (7, 30, 90 days), a seat filter, totals, a daily cost bar chart, by model, by project, a weekday by hour heatmap, limit hits; read scope, so also for a read-only phone. While a report loads there is a **Cancel** button (after 5 s it says the hub is still working); a failure, a cancel, or no answer in 3 minutes shows the reason and **Retry**, and says when the figures still on screen are of the earlier choice |
 | `#/more/devices` | Devices (owner; `DeskAlerts` "Paired phones") | `GET /v1/devices`, rename, revoke, test push per target, Add phone / Add machine (QR dialog, pairing.md 2.4) |
 | `#/pair?s=…&c=…` | Pairing (`PhonePair`) | pairing.md 5: an editable device name (prefilled), and leaving before **Open the app** starts the app rather than bouncing back here (5.1) |
 | `#/owner?s=…` | Owner sign-in | Posts `/v1/session/owner`, then `#/more/settings`; a refused link says why, and an expired one the lifetime it was made with (`ttl_s`, pairing.md 4) |
@@ -103,7 +104,7 @@ Hash routes:
 | `#/login` | Sign in | Unchanged token login; adds "Pair with a code instead" |
 
 Navigation: phone bottom tabs **Now, Sessions, Accounts, More**; desktop
-sidebar Now, Sessions, Accounts, Machines, Alerts, Settings, Peers, Keys (+ Devices for the owner). `nav.js` gets a `phone`/`desk`
+sidebar Now, Sessions, Accounts, Machines, Switches, Alerts, Settings, Peers, Keys (+ Devices for the owner). `nav.js` gets a `phone`/`desk`
 flag per item; CSS decides as today.
 
 Start-up: `GET /v1/me`. 401 → pair screen when running installed (`display-mode:
@@ -115,8 +116,10 @@ screen; controls that need `push` or `owner` are hidden or show "Sign in as owne
 (`wy hub owner-link`)".
 
 Rules on the phone (`PhoneAlerts`): one row per base trigger group (the two limit triggers share
-one row, and the four usage notices, push.md 3.9, share one: "Usage and limit changes") with its global delay as text
-("· 30 s") and a switch. For a push-scoped device the switch edits `prefs.mute`
+one row, the four usage notices, push.md 3.9, share one: "Usage and limit changes", and the two switch
+notices one: "Smart Account Switch moves and digest") with its global delay as text
+("· 30 s") and a switch; the drain notices (`drain_started`, `drain_ended`, `drain_pulled`) share
+one row, "Drain started, ended or pulled early". For a push-scoped device the switch edits `prefs.mute`
 (`PATCH /v1/devices/self`); for an owner session it edits the global rule (`PUT
 /v1/rules/{id}`), and the delay is editable. Overrides are listed (owner: add/remove with a
 seat/project picker and on/off + delay). The owner changes an override in place: "Change"
@@ -187,10 +190,21 @@ The desktop app's Hub tab shows this same page.
   - **Not chosen**: "Not chosen yet; treated as aggressive."
 
   The setting is the seat's hub setting (`Seat.mode`, api.yaml), the same on every machine.
-  The owner sees the question "How should the picker use this account?" with three radio
-  options (Protected, Aggressive, Not chosen), each with its definition right under its name;
-  a change saves at once with `PATCH /v1/accounts/{seat}` `{"mode": …}` (null for Not chosen)
-  and a refusal puts the old choice back with the reason. Anyone else sees the current choice
+  The owner sees the question "How should the picker use this account?" with five radio
+  options (Aggressive, Protected, Drain, Off, Not chosen), each with its definition right under
+  its name; a change saves at once with `PATCH /v1/accounts/{seat}`: Aggressive, Protected, Off
+  and Not chosen send `{"mode": …, "drain_until": null}` (`"off"`, null for Not chosen), which
+  also stops any drain. **Drain** is not a mode: choosing it opens a date-and-time field
+  (`datetime-local`, local time, prefilled with the current end while draining, else today 23:59)
+  with **Start draining**, which sends `{"drain_until": <RFC 3339>}` for exactly the date and time
+  shown (a time already past is refused on the board, never moved to another day); while
+  draining the button reads "Change" and a **Stop draining** button sends `{"drain_until": null}`. A draining
+  account shows "Draining until 23:59" (with the weekday, "Draining until Fri 09:05", when the
+  end is not today), computed from `Seat.drain_until` while it is in the future. **Off** is
+  stricter than Protected and shows "Off: never picked, nothing moved in; sessions already
+  there stay"; its usage is still shown. The pure helpers (`seatModeKey`, `drainText`,
+  `drainInputValue`, `drainUntilISO`, `modeBody`) are in `pick-mode.js`. A refusal puts the old choice back with
+  the reason. Anyone else sees the current choice
   and its definition as text. An account with no mode shows "Not chosen yet; treated as
   aggressive." as a highlighted line at the top of the section (the options are right under
   it). When the newest verdict came from a machine whose own `next.accounts.<key>.mode`
@@ -338,6 +352,9 @@ the board, desktop.md C7) and the Android app (phone.md P4) behave the same way.
 `GET /v1/peers/matrix`, `GET /v1/peers/audit` and, when the hub serves it,
 `GET /v1/peers/messages` (peers.md 5, 10, 11).
 
+- **The matrix's rows and columns** are the visible Claude accounts, plus any account the matrix
+  already names (Grok sessions use the pseudo-account `grok`, peers.md 3.1). Grok and
+  Antigravity accounts have no row of their own.
 - **Pause all peers** comes first and is prominent: a status line ("Peers are on" / "All peers
   are paused") and one large danger button, `POST /v1/peers/pause`. Resume widens (peers.md 5.4),
   so it is offered only to an owner session.
@@ -509,6 +526,16 @@ Open windows get `postMessage({type: "push", payload})` so the Now screen refres
 
 `pushsubscriptionchange` (Chrome, Firefox; Safari does not fire it): subscribe again with the
 same VAPID key and `POST /v1/push/targets`.
+
+### Theme
+
+Settings → Appearance → **Theme** offers **System** (default), **Light** and **Dark**. The
+choice is kept per device in `localStorage` (`wy-theme`; System stores nothing). `theme.js`, a
+classic script in `<head>` (the CSP allows no inline script), sets
+`<html data-theme="light|dark">` before the first paint, so a page never shows the other theme
+first; on System it follows `prefers-color-scheme` as it changes. A forced theme also sets both
+`theme-color` metas. In the desktop app the Hub view has no Theme control: it follows the app's
+own theme (desktop.md C7).
 
 ## 6. Turning notifications on
 

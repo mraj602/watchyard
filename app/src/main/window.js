@@ -43,8 +43,8 @@ export const BACKGROUND = Object.freeze({ light: '#F3F4F1', dark: '#17191B' });
 export function create(deps) {
   const { electron, security } = deps;
   const log = deps.log ?? console;
-  const dark = !!electron.nativeTheme?.shouldUseDarkColors;
-  const backgroundColor = deps.backgroundColor ?? (dark ? BACKGROUND.dark : BACKGROUND.light);
+  const pickBackground = () => deps.backgroundColor ?? (electron.nativeTheme?.shouldUseDarkColors ? BACKGROUND.dark : BACKGROUND.light);
+  let backgroundColor = pickBackground();
 
   const win = new electron.BrowserWindow({
     width: WINDOW.WIDTH,
@@ -68,6 +68,16 @@ export function create(deps) {
 
   /** id → {view, kind} */
   const views = new Map();
+
+  // The theme changed (the app's setting or the OS): repaint what shows before a page draws.
+  const onTheme = () => {
+    if (win.isDestroyed?.()) return;
+    backgroundColor = pickBackground();
+    win.setBackgroundColor?.(backgroundColor);
+    for (const { view } of views.values()) view.setBackgroundColor?.(backgroundColor);
+  };
+  electron.nativeTheme?.on?.('updated', onTheme);
+  win.on('closed', () => electron.nativeTheme?.removeListener?.('updated', onTheme));
   /** Views kept out of sight although selected (the hub board while the app shows its own state panel). */
   const hiddenViews = new Set();
   let hubInset = 0;

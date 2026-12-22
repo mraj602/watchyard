@@ -67,9 +67,9 @@ async function request(path, init, opts = {}) {
   return res.status === 204 ? null : res.json();
 }
 
-export function getJSON(path, params) {
+export function getJSON(path, params, signal) {
   const qs = params ? new URLSearchParams(params).toString() : '';
-  return request(qs ? `${path}?${qs}` : path);
+  return request(qs ? `${path}?${qs}` : path, signal ? { signal } : undefined);
 }
 
 const JSON_HEADERS = { 'Content-Type': 'application/json', Accept: 'application/json' };
@@ -82,9 +82,10 @@ export const del = (path) => request(path, { method: 'DELETE', headers: JSON_HEA
 
 const enc = encodeURIComponent;
 
-export const getOverview = () => getJSON('/v1/overview');
+export const getOverview = () => getJSON('/v1/overview', { provider: 'all' });
 export const getSessions = () => getJSON('/v1/sessions', { include_ended: 'true', days: '2', limit: '500' });
 export const getSession = (id) => getJSON(`/v1/sessions/${enc(id)}`);
+export const getFit = (params) => getJSON('/v1/fit', params);
 export const getRelation = (seat) => getJSON(`/v1/accounts/${enc(seat)}/relation`);
 
 export const login = (token) => postJSON('/v1/session/login', { token }, { anon: true });
@@ -128,7 +129,7 @@ export const getRules = () => getJSON('/v1/rules');
 export const putRule = (id, body) => putJSON(`/v1/rules/${enc(id)}`, body);
 export const addRule = (body) => postJSON('/v1/rules', body);
 export const deleteRule = (id) => del(`/v1/rules/${enc(id)}`);
-export const getAnalytics = (report, params) => getJSON(`/v1/analytics/${enc(report)}`, params);
+export const getAnalytics = (report, params, signal) => getJSON(`/v1/analytics/${enc(report)}`, params, signal);
 export const getMatrix = () => getJSON('/v1/peers/matrix');
 export const editMatrix = (body) => putJSON('/v1/peers/matrix', body);
 export const pausePeers = (paused) => postJSON('/v1/peers/pause', { paused });
@@ -138,6 +139,7 @@ export const getPeers = () => getJSON('/v1/peers');
 export const getTrustedSenders = () => getJSON('/v1/peers/trusted');
 export const revokeTrustedSender = (body) => postJSON('/v1/peers/trusted/revoke', body);
 export const getPeerMessages = (params) => getJSON('/v1/peers/messages', params);
+export const getSwitches = (params) => getJSON('/v1/switches', params);
 export const getAlerts = (params) => getJSON('/v1/alerts', params);
 export const getAlert = (id) => getJSON(`/v1/alerts/${enc(id)}`);
 export const snoozeAlert = (id, minutes) => postJSON(`/v1/alerts/${enc(id)}/snooze`, minutes ? { minutes } : {});
@@ -153,7 +155,7 @@ export async function getHealth() {
 
 // ---- the live stream ---------------------------------------------------------------------
 
-const EVENT_TYPES = ['hello', 'reset', 'ping', 'session', 'usage', 'machine', 'alert', 'seats'];
+const EVENT_TYPES = ['hello', 'reset', 'ping', 'session', 'usage', 'machine', 'alert', 'seats', 'fit'];
 
 // Opens /v1/stream with EventSource. The browser reconnects by itself and sends
 // Last-Event-ID. When it gives up (the connection was refused or closed for good) we

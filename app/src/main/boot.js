@@ -42,6 +42,7 @@ import * as tabs from './tabs/index.js';
 import * as usage from './usage/index.js';
 import * as tray from './tray.js';
 import * as notify from './notify.js';
+import { THEMES } from '../shared/constants.js';
 import * as menu from './menu.js';
 import * as autostart from './autostart.js';
 import * as background from './background.js';
@@ -195,6 +196,9 @@ export async function boot(electron, opts = {}) {
 
   made.protocol.handle();
   await made.store.load();
+  // Before any window: every page (shell, Hub view, account tabs) reads it as prefers-color-scheme.
+  const theme = made.store.get().settings?.theme;
+  if (electron.nativeTheme && THEMES.includes(theme)) electron.nativeTheme.themeSource = theme;
 
   made.wy = m.wy.create({
     env, fs, path, log, platform, resourcesPath: process.resourcesPath ?? '',
@@ -225,6 +229,8 @@ export async function boot(electron, opts = {}) {
   made.tabs = m.tabs.create({
     electron, security: made.security, window: made.window, store: made.store, bus, ipc: made.ipc, log, platform,
     claudeOrigin, userData: made.paths.userData, seats: () => made.hub.seats(),
+    // The provider accounts wy knows (grok-1, agy-1), to name a new Grok / Antigravity tab.
+    providerAccounts: async () => ((await made.wy.providers())?.accounts ?? []).flatMap((p) => p.accounts ?? []),
   });
   await made.tabs.start();
   // Usage records go to the hub through wy; without wy (or with a wy that has no hub) the app
@@ -233,6 +239,9 @@ export async function boot(electron, opts = {}) {
     machineId: () => (useDirect() ? made.hub.direct.machineId() : made.wy.machineId()),
     append: (records) => (useDirect() ? made.hub.direct.append(records) : made.wy.append(records)),
     flushSoon: () => (useDirect() ? made.hub.direct.flushSoon() : made.wy.flushSoon()),
+    // Provider readings (Grok tab, Antigravity panel) go through wy only: it owns the provider state.
+    providers: () => made.wy.providers(),
+    webReading: (account, reading) => made.wy.webReading(account, reading),
   };
   const useDirect = () => made.hub.state().direct === true;
   made.usage = m.usage.create({

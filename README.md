@@ -162,8 +162,15 @@ Releases are on [GitHub Releases](https://github.com/mraj602/watchyard/releases)
 
 - `wy` archives for Linux, macOS and Windows (amd64 and arm64), with `SHA256SUMS`, and the
   install scripts `install.sh` and `install.ps1`;
-- the desktop app packages (AppImage, deb, rpm, dmg and the Windows installer), with
-  `SHA256SUMS-desktop`;
+- the desktop app packages, with `SHA256SUMS-desktop`:
+
+  | Desktop app | File |
+  | --- | --- |
+  | Linux (x86-64) | `.AppImage`, `.deb` or `.rpm` |
+  | macOS, Apple silicon | `-mac-arm64.dmg` |
+  | macOS, Intel | `-mac-x64.dmg` |
+  | Windows (x86-64) | `.exe` |
+
 - GitHub build-provenance attestations for every archive and package.
 
 The Android APK is a separate release, `phone-vX.Y.Z`; the newest is

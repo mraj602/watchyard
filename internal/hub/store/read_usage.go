@@ -24,6 +24,15 @@ type WindowRow struct {
 	// newer than every usage_window of the key. ResetsAt and StartedAt are 0, Final is 0 and
 	// UpdatedAt is that reading's ts. Only from Windows(…, current = true).
 	Idle bool
+	// Recent are the window's readings of the last hour, oldest first (only from
+	// Windows(…, current = true)): the pace line's recent rate.
+	Recent []RateReading
+}
+
+// RateReading is one used-percent reading of a window.
+type RateReading struct {
+	TS   int64
+	Used float64
 }
 
 // idleSQL finds, per seat and key, the newest idle claude.ai reading (used 0, no resets_at;
@@ -156,11 +165,27 @@ func (s *Store) Windows(ctx context.Context, seat string, keys []string, since t
 		return out, err
 	}
 	rows.Close()
+	if err := s.attachRecent(ctx, seat, out); err != nil {
+		return nil, err
+	}
 	idle, err := idleReadings(ctx, s.r, seat)
 	if err != nil {
 		return nil, err
 	}
 	return withIdle(out, idle[seat], keys), nil
+}
+
+// sampleByTS is how recent a since must be for a seat's samples to be found by time.
+const sampleByTS = 48 * time.Hour
+
+// sampleSeat is the seat column of a limit_sample query from since. SQLite would pick an
+// index on the seat and read its whole history; for a recent since, "+" makes it read the
+// time index instead: a few days of every seat, however old the hub is.
+func (s *Store) sampleSeat(since time.Time) string {
+	if !since.IsZero() && s.now().Sub(since) <= sampleByTS {
+		return "+seat_id"
+	}
+	return "seat_id"
 }
 
 // SampleRow is api.yaml LimitSample.
@@ -175,7 +200,7 @@ type SampleRow struct {
 // Samples returns a seat's raw limit samples, newest first (at most limit).
 func (s *Store) Samples(ctx context.Context, seat string, keys []string, since time.Time, limit int) ([]SampleRow, error) {
 	args := []any{seat}
-	q := `SELECT ts, window_key, source, used_pct, coalesce(resets_at, 0) FROM limit_sample WHERE seat_id = ?`
+	q := `SELECT ts, window_key, source, used_pct, coalesce(resets_at, 0) FROM limit_sample WHERE ` + s.sampleSeat(since) + ` = ?`
 	if len(keys) > 0 {
 		q += " AND " + in("window_key", keys, &args)
 	}
@@ -207,7 +232,8 @@ func (s *Store) Samples(ctx context.Context, seat string, keys []string, since t
 type SeatRow struct {
 	ID, Account, Org                    string
 	Email, OrgName, Plan, Label, Colour *string
-	Mode                                *string // seat.pick_mode (setup.md 8.5, Kind)
+	Mode                                *string // seat.pick_mode, or "off" (seat.pick_off; setup.md 8.5, Kind)
+	DrainUntil                          *int64  // seat.drain_until (ms) while in the future
 	Order                               int64
 	Hidden                              bool
 	ExtraUsage, Spend                   json.RawMessage // raw from the newest web_usage, nil if none
@@ -215,6 +241,13 @@ type SeatRow struct {
 	Places                              []Place
 	SignedOut                           []SlotPlace
 	LiveSessions                        int
+	// Provider is seat.provider ("claude" for every Claude seat; v26, docs/providers.md).
+	// OpenURL, Models and Reading are the newest provider_usage of a non-Claude seat (nil
+	// otherwise); ReadingAt is its time in ms.
+	Provider        string
+	OpenURL         *string
+	Models, Reading json.RawMessage
+	ReadingAt       int64
 }
 
 // SlotPlace is a Claude Code folder whose login was this seat until it logged out: its open
@@ -240,7 +273,8 @@ type Place struct {
 
 // Seats lists seats in display order.
 func (s *Store) Seats(ctx context.Context, includeHidden bool, now time.Time) ([]SeatRow, error) {
-	q := `SELECT se.id, se.account_uuid, se.org_uuid, a.email, o.name, o.plan, se.label, se.colour, se.pick_mode, se.sort_order, ` + seatHiddenSQL + `
+	q := `SELECT se.id, se.account_uuid, se.org_uuid, a.email, o.name, o.plan, se.label, se.colour, se.pick_mode, se.sort_order, ` + seatHiddenSQL + `, se.pick_off, se.drain_until,
+		se.provider, se.open_url, se.models_json, se.reading_json, se.reading_at
 		FROM seat se LEFT JOIN account a ON a.uuid = se.account_uuid LEFT JOIN org o ON o.uuid = se.org_uuid`
 	if !includeHidden {
 		q += ` WHERE NOT ` + seatHiddenSQL
@@ -253,13 +287,31 @@ func (s *Store) Seats(ctx context.Context, includeHidden bool, now time.Time) ([
 	for rows.Next() {
 		var r SeatRow
 		var email, orgName, plan, label, colour, mode sql.NullString
-		var hidden int
-		if err := rows.Scan(&r.ID, &r.Account, &r.Org, &email, &orgName, &plan, &label, &colour, &mode, &r.Order, &hidden); err != nil {
+		var hidden, off int
+		var drain, readingAt sql.NullInt64
+		var openURL, models, reading sql.NullString
+		if err := rows.Scan(&r.ID, &r.Account, &r.Org, &email, &orgName, &plan, &label, &colour, &mode, &r.Order, &hidden, &off, &drain,
+			&r.Provider, &openURL, &models, &reading, &readingAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		r.Email, r.OrgName, r.Plan, r.Label, r.Colour, r.Hidden = ns(email), ns(orgName), ns(plan), ns(label), ns(colour), hidden == 1
 		r.Mode = ns(mode)
+		r.OpenURL, r.ReadingAt = ns(openURL), readingAt.Int64
+		if models.Valid {
+			r.Models = json.RawMessage(models.String)
+		}
+		if reading.Valid {
+			r.Reading = json.RawMessage(reading.String)
+		}
+		if off == 1 {
+			o := PickOff
+			r.Mode = &o
+		}
+		if drain.Valid && drain.Int64 > now.UnixMilli() {
+			d := drain.Int64
+			r.DrainUntil = &d
+		}
 		out = append(out, r)
 	}
 	rows.Close()
@@ -398,4 +450,36 @@ type MachineView struct {
 // Machines lists machines that are not removed, by name. ids filters (nil = all).
 func (s *Store) Machines(ctx context.Context, ids []string, now time.Time) ([]MachineView, error) {
 	return s.MachineList(ctx, MachineQuery{IDs: ids}, now)
+}
+
+const recentWindow = time.Hour
+
+// attachRecent fills Recent of each window with the seat's readings of its key from the last
+// hour (both sources: they read the same account) that belong to the window (same reset).
+func (s *Store) attachRecent(ctx context.Context, seat string, ws []WindowRow) error {
+	if len(ws) == 0 {
+		return nil
+	}
+	since := s.now().Add(-recentWindow)
+	rows, err := s.r.QueryContext(ctx, `SELECT window_key, resets_at, ts, used_pct FROM limit_sample
+		WHERE `+s.sampleSeat(since)+` = ? AND ts >= ? AND used_pct IS NOT NULL AND resets_at IS NOT NULL ORDER BY ts`,
+		seat, since.UnixMilli())
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key string
+		var resets, ts int64
+		var used float64
+		if err := rows.Scan(&key, &resets, &ts, &used); err != nil {
+			return err
+		}
+		for i := range ws {
+			if ws[i].Key == key && resets >= ws[i].ResetsAt-ResetTolerance && resets <= ws[i].ResetsAt+ResetTolerance {
+				ws[i].Recent = append(ws[i].Recent, RateReading{TS: ts, Used: used})
+			}
+		}
+	}
+	return rows.Err()
 }

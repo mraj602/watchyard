@@ -96,6 +96,8 @@ var handlerRoutes = []Route{
 	{Method: "POST", Path: "/v1/alerts/{id}/seen", Scopes: []string{"push", "owner"}},
 	{Method: "POST", Path: "/v1/sessions/{id}/seen", Scopes: []string{"push", "owner"}},
 	{Method: "POST", Path: "/v1/actions/{token}"},
+	// The Smart Account Switch log (setup.md 8.6 Switch log).
+	{Method: "GET", Path: "/v1/switches", Scopes: []string{"read", "push", "owner"}},
 	// An owner session makes an owner link for another device (pairing.md 4.1).
 	{Method: "POST", Path: "/v1/owner-links", Scopes: []string{"owner"}},
 
@@ -107,9 +109,12 @@ var handlerRoutes = []Route{
 
 	// Seat usage for `wy account next` on a machine (setup.md 8.5).
 	{Method: "GET", Path: "/v1/usage", Scopes: []string{"read", "write"}},
+	// Job outcomes measured per provider, model and task kind (record.md 4.15).
+	{Method: "GET", Path: "/v1/fit", Scopes: []string{"read", "write"}},
 
 	// Seats (desktop.md C10, pwa.md Accounts).
 	{Method: "PATCH", Path: "/v1/accounts/{seat}", Scopes: []string{"owner"}},
+	{Method: "PUT", Path: "/v1/accounts/{seat}/drain", Scopes: []string{"owner", "write"}},
 	{Method: "PUT", Path: "/v1/seats/order", Scopes: []string{"owner"}},
 	// An account's usage relation, calibration and picker verdict (setup.md 8.5).
 	{Method: "GET", Path: "/v1/accounts/{seat}/relation", Scopes: []string{"read"}},

@@ -5,7 +5,7 @@
 //
 // Contract: docs/spec/record.md 4.1, docs/spec/states.md section 2.
 //
-// Depends on: record, outbox, identity, config, paths, leases.
+// Depends on: record, outbox, identity, config, paths, leases, jobs.
 package hook
 
 import (
@@ -89,6 +89,7 @@ func Run(args []string, stdin io.Reader, getenv func(string) string) {
 		rec.Derived = record.Derived{}
 	}
 	peerDerived(env, in, rec.Derived, time.Now())
+	nameDerived(env, in, rec.Derived)
 	rec.Derived.Set("hook_ms", time.Since(start).Milliseconds())
 
 	ob := outbox.New(env.OutboxDir())
@@ -99,6 +100,7 @@ func Run(args []string, stdin io.Reader, getenv func(string) string) {
 	}
 	markLease(env, getenv, eventName(in), in, time.Now())
 	maybeSlotInfo(env, getenv, eventName(in), time.Now())
+	markJob(env, getenv, eventName(in), time.Now())
 
 	if authStale(env, eventName(in)) {
 		startRefresh(env)

@@ -119,10 +119,20 @@ const folders = [
 
 const wy = {
   state: () => later(structuredClone(state), 20),
-  selectView: async ({ view }) => { state.view = view; push(); },
+  // ?stale=1: a state push from before the switch arrives first, as the app's delayed pushes can
+  selectView: async ({ view }) => {
+    if (params.get('stale')) { push(); await later(undefined, 50); }
+    state.view = view; push();
+  },
   hubRoute: async () => later(undefined),
-  addTab: async ({ name, seat }) => {
+  addTab: async ({ name, seat, kind = 'claude' }) => {
     const id = `t_${String(nextId++).padStart(16, '0')}`;
+    if (kind !== 'claude') {
+      const label = `${kind}-${state.tabs.filter((t) => t.kind === kind).length + 1}`;
+      state.tabs.push(tab(id, name || label, { kind, signed_in: false, reading: kind === 'agy' ? 'on' : 'never_asked', needs_warning: false, note: kind === 'grok' ? 'grok.com limits (the web app\u2019s own rate limits, not Grok Build\u2019s quota)' : null, windows: kind === 'agy' ? [win('agy.gemini.5h', 22, 2 * HOUR), win('agy.gemini.weekly', 41, 30 * HOUR)] : [], windows_source: 'local' }));
+      push();
+      return { id };
+    }
     if (seat) state.missing = (state.missing || []).filter((m) => m.seat !== seat);
     state.tabs.push(tab(id, name, { signed_in: false, reading: 'never_asked', needs_warning: false, last_read: null }));
     push();

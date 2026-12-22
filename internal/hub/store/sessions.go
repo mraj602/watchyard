@@ -91,6 +91,36 @@ func (tx *Tx) SetSessionSeat(id, seat string) error {
 	return nil
 }
 
+// MoveSession re-attributes a session that continues under another account (identity.md 5.3,
+// v22): its seat and slot become those of the live record that showed it there, and the seat
+// it had is kept in moved_from_seat (its old peers handle stays an alias, peers.md 3.2). Its
+// token rows and limit hits keep their seats: what it used before the move stays on the old
+// account. A seat of "" keeps the session's seat. Each move is also kept in session_move, so
+// every seat the session left keeps its handle as an alias.
+func (tx *Tx) MoveSession(id, seat string, slot int64, at int64) error {
+	if _, err := tx.exec(`INSERT INTO session_move (session_id, at, from_seat, to_seat, from_slot, to_slot)
+		SELECT id, ?, seat_id, coalesce(?, seat_id), slot_id, ? FROM session WHERE id = ?`, at, nullStr(seat), slot, id); err != nil {
+		return err
+	}
+	_, err := tx.exec(`UPDATE session SET moved_from_seat = CASE WHEN ? IS NOT NULL AND seat_id IS NOT NULL AND seat_id <> ?
+		THEN seat_id ELSE moved_from_seat END, seat_id = coalesce(?, seat_id), slot_id = ?, moved_at = ? WHERE id = ?`,
+		nullStr(seat), seat, nullStr(seat), slot, at, id)
+	if err == nil && seat != "" {
+		err = tx.backfillSeat(id, seat)
+	}
+	return err
+}
+
+// SessionMovedFrom is the seat a session had before its last move ("" when it never moved).
+func (tx *Tx) SessionMovedFrom(id string) (string, error) {
+	var seat sql.NullString
+	err := tx.queryRow(`SELECT moved_from_seat FROM session WHERE id = ?`, id).Scan(&seat)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return seat.String, err
+}
+
 // SetSessionSlot gives a session its slot and machine if it has none.
 func (tx *Tx) SetSessionSlot(id string, slot int64, machine string) error {
 	_, err := tx.exec(`UPDATE session SET slot_id = coalesce(slot_id, ?), machine_id = coalesce(machine_id, ?) WHERE id = ?`,
@@ -100,6 +130,9 @@ func (tx *Tx) SetSessionSlot(id string, slot int64, machine string) error {
 
 func (tx *Tx) backfillSeat(id, seat string) error {
 	if _, err := tx.exec(`UPDATE token_row SET seat_id = ? WHERE session_id = ? AND seat_id IS NULL`, seat, id); err != nil {
+		return err
+	}
+	if err := tx.rollupSeat(id, seat); err != nil {
 		return err
 	}
 	_, err := tx.exec(`UPDATE limit_hit SET seat_id = ? WHERE session_id = ? AND seat_id IS NULL`, seat, id)
@@ -192,10 +225,12 @@ type TransitionRow struct {
 }
 
 // AppendTransitions adds transitions after the session's existing ones; with replace, the
-// existing ones are deleted first (refold).
+// existing ones are deleted first (refold), but for those whose record was pruned: a refold
+// cannot make them again.
 func (tx *Tx) AppendTransitions(id string, ts []TransitionRow, replace bool) error {
 	if replace {
-		if _, err := tx.exec(`DELETE FROM session_transition WHERE session_id = ?`, id); err != nil {
+		if _, err := tx.exec(`DELETE FROM session_transition WHERE session_id = ?
+			AND (record_id IS NULL OR EXISTS (SELECT 1 FROM record r WHERE r.id = record_id))`, id); err != nil {
 			return err
 		}
 	}
@@ -257,9 +292,28 @@ func (tx *Tx) SessionIDs() ([]string, error) {
 	return out, rows.Err()
 }
 
+// FirstSummedAt is the ts of a session's oldest reply in token_rollup, which also knows the
+// replies whose rows and records were pruned (0: none).
+func (tx *Tx) FirstSummedAt(id string) (int64, error) {
+	var at int64
+	err := tx.queryRow(`SELECT coalesce(min(first_ts), 0) FROM token_rollup WHERE session_id = ?`, id).Scan(&at)
+	return at, err
+}
+
 // SetSessionStart replaces started_at (0 = unknown, NULL). Only wy hub refold uses it:
 // ingest keeps the earliest start (PatchSession).
 func (tx *Tx) SetSessionStart(id string, at int64) error {
 	_, err := tx.exec(`UPDATE session SET started_at = ? WHERE id = ?`, nullInt(at), id)
 	return err
+}
+
+// SessionLeftAccount reports whether the session ran under account (a seat's account uuid)
+// before a move (session_move or moved_from_seat): a sender whose directory has not seen the
+// move yet still names it there (peers.md 3.2).
+func (tx *Tx) SessionLeftAccount(id, account string) (bool, error) {
+	var n int
+	err := tx.queryRow(`SELECT count(*) FROM seat se WHERE se.account_uuid = ? AND (
+		se.id IN (SELECT from_seat FROM session_move WHERE session_id = ?) OR
+		se.id = (SELECT moved_from_seat FROM session WHERE id = ?))`, account, id, id).Scan(&n)
+	return n > 0, err
 }

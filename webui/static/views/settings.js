@@ -5,6 +5,7 @@
 import { h } from '../components/dom.js';
 import { section, select, toggle, toast, moreTabs, details } from '../components/ui.js';
 import { quietHours } from '../components/quiet.js';
+import { CATEGORIES, mutedCategories, setCategory } from '../components/notif-cats.js';
 import { liveBadge } from '../components/nav.js';
 import { notifiable, appPaired, isApp } from '../components/targets.js';
 import { store, isOwner, canPush, inApp } from '../store.js';
@@ -151,7 +152,12 @@ function prefs() {
           onChange: (v) => savePrefs({ tap: v }) })),
       h('div', { class: 'row' }, quietHours({
         device: true, value: pr.quiet_hours, hubValue: st.hub && st.hub.quiet_hours, onSave: (q) => savePrefs({ quiet_hours: q }),
-      }))));
+      }))),
+    h('p', { class: 'muted small' }, 'Turn a kind of notification off for this device. The hub then sends it none of that kind.'),
+    h('div', { class: 'panel', 'data-key': 'notif-cats' }, CATEGORIES.map((c) => h('div', { class: 'row' }, toggle({
+      label: c.label, sub: c.sub, checked: !mutedCategories(pr).includes(c.id), key: `cat-${c.id}`,
+      onChange: (v) => savePrefs({ mute_categories: setCategory(pr, c.id, v) }),
+    })))));
 }
 
 // ---- Advanced: ntfy ------------------------------------------------------------------------
@@ -202,6 +208,19 @@ function advanced() {
     h('summary', {}, 'Advanced: ntfy'),
     h('div', { class: 'tech-body' }, n));
   return h('section', { class: 'block', 'aria-label': 'Advanced' }, d);
+}
+
+// ---- theme ----------------------------------------------------------------------------------
+
+// Kept on this device (theme.js). In the desktop app the Hub view follows the app's own theme.
+function appearance() {
+  const theme = window.wyTheme;
+  if (inApp() || !theme) return null;
+  return section('Appearance',
+    h('div', { class: 'panel' },
+      h('div', { class: 'row row-ctl' }, h('span', { class: 'row-text' }, h('span', {}, 'Theme'), h('span', { class: 'muted small' }, 'For this device. System follows your light or dark setting.')),
+        select({ label: 'Theme', value: theme.get(), key: 'pref-theme', options: [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']],
+          onChange: (v) => { theme.set(v); again(); } }))));
 }
 
 // ---- install, version, sign out -----------------------------------------------------------
@@ -294,6 +313,7 @@ export function render({ store: s }) {
     h('header', { class: 'page-head col' }, h('h1', {}, inApp() ? 'Hub settings' : 'Settings'), moreTabs('settings', { owner })),
     notifications(),
     prefs(),
+    appearance(),
     installBlock(),
     hubBlock(s),
     deviceBlock(),

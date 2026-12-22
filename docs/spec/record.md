@@ -103,7 +103,7 @@ request failed (network error, 5xx, 429).
 | --- | --- | --- | --- |
 | `v` | integer | yes | Record format version. `1`. A hub that sees a higher `v` stores the record raw and does not type it. The hub says which `v` it reads (`record_v_max`) and clients never send a higher one (machines.md 7.2). |
 | `id` | string | yes | Idempotency key. See 3.1. |
-| `kind` | string | yes | One of the kinds in section 4 (seven original kinds, plus `machine_info`, `direct_push`, `account_lease` and `account_verdicts`), or any future kind (`^[a-z][a-z0-9_]{0,39}$`). |
+| `kind` | string | yes | One of the kinds in section 4 (seven original kinds, plus `machine_info`, `direct_push`, `account_lease`, `account_verdicts`, `switch_notice`, `switch_move`, `provider_usage` and `job_outcome`), or any future kind (`^[a-z][a-z0-9_]{0,39}$`). |
 | `ts` | string | yes | When the client observed the fact (RFC 3339 UTC, ms). |
 | `machine` | string | yes | The machine id from [identity.md](identity.md) (`m_` + ULID). |
 | `slot` | string | depends | The config folder the fact came from, written with `~` for the home folder and `/` as separator (`~/.claude`, `~/.claude-2`, `~/work/.claude-x`). Required for `hook_event`, `limit_sample`, `session_list`, `slot_info`; optional for `token_rows` and `history_import` (omitted when the transcripts folder is shared by several slots); absent for `web_usage`. |
@@ -210,6 +210,7 @@ question line, cut to 120 characters.
 | `remote_url` | string | Remote Control session URL, if `wy` found one in the transcript tail. The hub keeps it only when it starts with `https://claude.ai/` (the board renders it as a link) and drops anything else. |
 | `peer_prompt` | boolean | UserPromptSubmit only, present only when `true`: a peer message started this turn. The prompt starts with `<cross-session-message`, or it came within 10 s of a delivery into the session ([peers.md](peers.md) 2.4). Only the prefix is compared; nothing of the prompt is kept. Set whether or not peers are enabled (Claude Code's own `/peers` uses the same wrapper). |
 | `peer_wait` | boolean | Stop only, present only when `true` and `[peers] enabled`: the session waits on another session's reply ([peers.md](peers.md) 6.4). |
+| `session_name` | string | The name Claude Code's session registry (`<config>/sessions/<pid>.json`) holds for the session, at most 200 characters, on `SessionStart`, `UserPromptSubmit` and `Stop` when the payload has no `session_name` (a headless session). The hub takes it as the session's name, so its peers handle is made from it from the first event (peers.md 3.2). |
 | `hook_ms` | integer | How long `wy hook` took until the outbox write returned. For the 20 ms budget. |
 
 Example (Stop, last messages allowed):
@@ -479,8 +480,9 @@ The hub turns `dailyModelTokens` into `history_day` rows for that slot's seat (a
 
 ### 4.7 `slot_info`
 
-Written by `wy` on `wy connect`, on SessionStart when the login it reads differs from the
-last one it sent for that slot, and once a day per slot.
+Written by `wy` on `wy connect`, on SessionStart when the login, label or colour it reads
+differs from the last one it sent for that slot, on any other hook event when the login
+differs (a `/login` inside a session that goes on), and once a day per slot.
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -601,7 +603,109 @@ the hub is skipped. A payload the hub cannot type is stored with `typed = 0` and
 | `accounts[].burst`, `accounts[].burst_cap` | integer | no | `lanes`: leases in the last 60 minutes, and the cap. |
 | `accounts[].stale` | boolean | no | `lanes`: its newest reading is stale. |
 | `accounts[].mode_from` | string | no | Where its kind came from (setup.md 8.5 *Kind*): `local` (this machine's `next.accounts.<key>.mode`), `hub` (the seat's hub setting), `proposed` (this machine's `slots.modes`, not on the hub yet) or `none` (not chosen: aggressive). |
-| `accounts[].weekly_cap`, `accounts[].five_hour_cap` | number | no | `lanes`: the weekly and 5-hour levels at which it takes no new session now (protected: the pace line `min(T, T × (1 − hours_to_reset / 168) + 10)` and the 5-hour floor; aggressive: the aggressive limits), after `reserve_pct`. |
+| `accounts[].weekly_cap`, `accounts[].five_hour_cap` | number | no | `lanes`: the weekly and 5-hour levels at which it takes no new session now (protected: the pace line `min(T, T × (1 − hours_to_reset / 168) + 10)` and the 5-hour floor; aggressive: the aggressive limits), after `reserve_pct` and the pin reserve. |
+| `accounts[].pins`, `accounts[].pin_reserve_5h_pct`, `accounts[].pin_reserve_7d_pct` | integer, number | no | `lanes`: its live pinned sessions on this machine and the 5-hour and weekly points they keep free now, scaled to the time left (setup.md 8.6 *Pinned sessions*); absent when none. |
+| `accounts[].pin_reserve_full_5h_pct`, `accounts[].pin_reserve_full_7d_pct`, `accounts[].weekly_resets_at` | number, string | no | `lanes`, with pins: the reserve before scaling, and when its week resets (RFC 3339 UTC). |
+
+### 4.12 `switch_notice`
+
+Written by `wy tick` on a machine with a hub (`hub.url` set) for the Smart Account Switch's
+notices (setup.md 8.6, Notices and digest): after its automatic moves, batched at most once per
+5 minutes, and once a day for the digest. Uploaded by the usual flush (the tick flushes again
+right after writing one). No `seat` and no `slot`: it is the machine's. `ts` is when it was
+written. The hub hands it to the alert engine, which makes a `session_moved` or `switch_digest`
+alert for every enabled target (push.md 3.9); a hub that does not know the kind stores it
+untyped. A payload the hub cannot type is stored with `typed = 0` and a `type_error` (section 5).
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `trigger` | string | yes | `session_moved` or `switch_digest`. |
+| `episode` | string | yes | 1 to 100 characters naming the notice on this machine: `m:<ms of the batch's first move>` or `d:<local day YYYY-MM-DD>`. The hub prefixes `sw:<machine id>:`; the same episode twice is one alert. |
+| `since_at` | string | yes | RFC 3339 UTC: the batch's first move, or when the digest was made. |
+| `moves` | integer | yes | The moves in the batch (at least 1), or in the digest's 24 hours (0 or more). |
+| `text` | string | yes | What the owner reads, at most 2000 bytes: one move "<session> <from> -> <to>: <reason>", several "3 moves: a x->y; b ...", or the digest's summary line. |
+| `direct` | boolean | no | True when the machine already pushed it through direct push because the hub was not reachable (machines.md 5.4, condition 4); the hub keeps the alert `skipped` / `direct` and sends nothing. |
+
+### 4.13 `switch_move`
+
+Written by `wy move` on a machine with a hub (`hub.url` set) for every move of a session to
+another account (setup.md 8.6, Switch log): the Smart Account Switch's automatic moves and moves
+by hand, interactive sessions included, and a move that failed (with its error). One record per
+move, written when the move ends and uploaded by the usual flush (no extra flush: the next tick
+sends it). No `seat` and no `slot`: it is the machine's. `ts` is when it was written. The hub
+keeps it in `switch_move` (one row per record id and per machine, session and `at`, so a replay or a back-fill of a move already sent makes no second row) for the
+board's Switches page (`GET /v1/switches`, api.yaml); it makes no alert. The hub works out the
+move's number in its session's path (the moves that worked, oldest first) when it reads. A
+machine's first tick after the update also sends the moves of the last 14 days in its `moves.jsonl` that were not sent (a mark in `<state>/move/hub_sent.json`); a line from an older release lacks the projections, window and reason, and those fields are absent. A machine that does not send the kind has no rows; a hub that does not know the kind stores it
+untyped. A move of a session that another machine runs is stored with `typed = 0` and a
+`type_error` (section 5.1).
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `at` | string | yes | RFC 3339 UTC: when the move was made. |
+| `session_id` | string | yes | 1 to 100 characters: the Claude session's id. |
+| `session_name` | string | no | The session's name, at most 100 bytes. |
+| `kind` | string | yes | How the session ran: `tmux`, `wy-run`, `terminal`, `background` or `headless`. |
+| `interactive` | boolean | no | True for `tmux`, `wy-run` and `terminal`: a human-facing session that got a message where its owner sees it (setup.md 8.6, Interactive). |
+| `from`, `to` | string | yes | 1 to 100 characters each: the labels of the account it left and the one it went to (the folder's name when it has no label). |
+| `auto` | boolean | no | True when the Smart Account Switch moved it; absent or false for a move by hand. |
+| `reason` | string | no | At most 500 bytes: "5h 97% >= 95", "stopped at the 5h limit", "by hand". |
+| `window` | string | no | The window that triggered an automatic move: `5h` or `7d`. |
+| `p5`, `p7` | number | no | The account's projected 5-hour and weekly levels (percent) at its burn when the move was made; absent when the machine had no projection. |
+| `cap5`, `cap7` | number | no | The caps those projections were held to (less the pin reserve). |
+| `burn5` | number | no | The account's 5-hour points per hour. |
+| `cross_org` | boolean | no | True when the destination is another organisation. |
+| `error` | string | no | At most 1000 bytes: why the move failed, without the command line to run by hand and without what the launch printed (`wy move --list` on the machine shows both: they can hold prompts and tokens). Absent when the session was resumed on the new account. |
+
+### 4.14 `provider_usage`
+
+Written by `wy tick` on a machine with a hub (`hub.url` set), at most once per 5 minutes, for
+each signed-in account of an enabled, installed agent CLI other than Claude (Grok, agy; see
+[providers.md](../providers.md)). A reading is sent again only when it changed or 30 minutes
+passed (sent state in `<state>/provider-upload.json`). Claude's usage is never sent this way:
+it stays `limit_sample` and `web_usage`.
+
+The `seat` is the account's, keyed so it never collides with a Claude seat: `account` is
+`<provider>:<stable id>`, `org` is `<provider>` and the seat's extra field `provider` names the
+provider. The stable id is a hash: `u` + 16 hex of the provider user id, `e` + 16 hex of the
+lower-cased email, or `m` + 16 hex of the machine and account key when neither is known. No
+email is sent. A seat without `provider` (every older record) is Claude's. No `slot`.
+
+The hub makes or updates the seat (`seat.provider`, label, colour; the plan is not stored) and keeps the newest
+reading on it (`seat.reading_json`, `reading_at`, `open_url`, `models_json`); an older reading
+than the stored one changes nothing, and one dated after its record's `ts` (clamped, 1.6) counts
+as read at that `ts`. It writes no `limit_sample` or `usage_window` row, so
+Claude alerts and calibration never see it. A record whose seat is not keyed for its
+`provider`, or whose payload fails the checks below, is stored with `typed = 0` and a
+`type_error` (section 5). A hub that does not know the kind stores it untyped.
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `provider` | string | yes | `^[a-z][a-z0-9_-]{0,31}$`, not `claude`: `grok` or `agy`. |
+| `account` | string | yes | The machine's key for the account (`default`), at most 200 bytes. |
+| `label`, `colour`, `plan` | string | no | Display label, `#rrggbb` colour and plan name, at most 200 bytes each. |
+| `open_url` | string | no | The account's browser link. The hub keeps it only when it is an absolute `https` URL with a host and no user info, at most 500 bytes. |
+| `reading` | object | no | The plan reading: `known`, `source`, `at` (RFC 3339), `windows` (at most 64: `key`, `group`, `span`, `used_pct`, `resets_at`, `estimate`, `spend_usd`, `tokens`, `label` (display text, at most 200 bytes, no line breaks), `remaining`, `total`), `credits`, `raw` and `note` (at most 4000 bytes each). |
+| `models` | array | no | At most 200: `id`, `name`, `efforts`, `context_tokens`, `quota_group`, `default`, `hidden`. |
+
+### 4.15 `job_outcome`
+
+Written by `wy tick` on a machine with a hub (`hub.url` set), at most once per 5 minutes, for
+each job in `<state>/jobs/outcomes.jsonl` whose `updated_at` is newer than the copy last sent
+(at most 500 a run; sent state in `<state>/provider-upload.json`). No `seat`, no `slot`. The
+payload is the whole job outcome as `wy job list --json` prints it (providers.md, Jobs):
+`schema`, `record_id`, `machine`, `provider` (`claude`, `grok` or `agy`), `account`, `model`,
+`effort`, `task_kind`, `source` (`lane` or `bench`), `job_ref`, `bench_task`, the token counts,
+`cost_usd`, `quota_pct`, `quota_est`, `duration_ms`, `started_at`, `updated_at`, `verdicts`
+(`by`, `verdict`, `at`) and `verdict`.
+
+The hub keeps one `job_outcome` row per `record_id`. A copy with a newer `updated_at` replaces
+it (a new verdict entry is an update); the same or an older one changes nothing, so a resend
+is a no-op. The hub folds the effective verdict from `verdicts` itself (the owner overrides;
+`self` never counts) and records who decided it. Rows are never pruned. A stored or changed
+row sends the `fit` event (api.yaml), and `GET /v1/fit` measures them. An outcome that fails
+the checks of `wy job record` is stored with `typed = 0` and a `type_error`; a hub that does
+not know the kind stores it untyped.
 
 ## 5. Validation on the hub
 

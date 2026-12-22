@@ -5,7 +5,7 @@ import { create } from './notify.js';
 import { createBus } from './bus.js';
 import { fakeElectron } from '../../test/fakes/electron.js';
 
-function setup({ notifications = true, showing = false, url = '' } = {}) {
+function setup({ mute = [], notifications = true, showing = false, url = '' } = {}) {
   const fake = fakeElectron();
   const bus = createBus();
   const routes = [];
@@ -16,7 +16,7 @@ function setup({ notifications = true, showing = false, url = '' } = {}) {
     seats: () => [{ id: 'st1', label: 'client' }],
   };
   const window = { isShowing: (id) => showing && id === 'hub', showWindow: () => shown.push('show') };
-  const store = { get: () => ({ settings: { notifications } }) };
+  const store = { get: () => ({ settings: { notifications, mute_categories: mute } }) };
   const n = create({ electron: fake.electron, bus, hub, window, store, log: console });
   n.start();
   return { fake, bus, routes, shown, n };
@@ -101,4 +101,13 @@ test('stop() unsubscribes', () => {
   n.stop();
   bus.emit('alert', fired());
   assert.equal(fake.notifications.length, 0);
+});
+
+test('a muted category shows nothing; the others still do', () => {
+  const { fake, bus } = setup({ mute: ['sessions', 'drain'] });
+  bus.emit('alert', fired());
+  bus.emit('alert', { alert: { id: 'al2', trigger: 'drain_started', title: 'work \u00b7 draining' } });
+  assert.equal(fake.notifications.length, 0);
+  bus.emit('alert', { alert: { id: 'al3', trigger: 'machine_silent', title: 'vps silent for 1 h' } });
+  assert.equal(fake.notifications.length, 1);
 });

@@ -62,8 +62,17 @@ cannot, and tags are limited to `[A-Za-z0-9_:.-]{0,64}` (5.3).
   with pong (the library does this). The hub closes a connection that has sent nothing, not
   even a ping, for `2 × ping_s + 30` seconds (close 4408), where `ping_s` is the larger of the
   channel's and the device's own `hello.client.ping_s` (60–900, when sent), so a phone that
-  raised its interval is not cut off. The hub sends no pings of its own:
-  the device owns the radio.
+  raised its interval is not cut off. The hub sends no pings to phones: the phone owns the
+  radio.
+- **Dead links.** A network change or a suspend can leave a connection open on one side with
+  nothing getting through. A machine's agent therefore pings at least every 60 s (the smaller
+  of `ping_s` and 60, by the wall clock, so it pings at once after a resume) and drops the
+  connection when no pong comes within 30 s, nor to the pings after that for 60 s in all (one
+  missed pong is not enough: a hub busy with a message is not reading), then reconnects with the backoff of section 8.
+  The hub also pings `machine` and `desktop` connections every 60 s and closes one that does
+  not answer for 120 s in the same way (4408). Older agents answer these pings, and a newer agent works with
+  an older hub. A side that is busy handling a message, and so is not reading, is not counted
+  as silent.
 - **One connection per device.** A new authenticated connection closes the old one with 4409
   `superseded`.
 - **Load.** At most 256 connections in the challenge phase hub-wide, and at most 8 from one
@@ -380,7 +389,7 @@ re-pairing.
 | `peer_msg` | `doc` (peers.md 8.2) | A signed envelope, body sealed to the target machine, from a session on this machine to a session on another machine; the hub answers `peer_ack`. |
 | `peer_result` | `msg`, `status`, `detail?`, `human_at?` | The receiving agent's verdict on a `peer_msg` it got (peers.md 8.4). |
 | `peer_log` | `msg`, `thread`, `from_session`, `to_session`, `kind`, `status`, `detail?`, `size`, `at`, `from_kind?` and `tag?` (a trusted send, peers.md 4.1a); or `event`, `thread`, `detail`, `at` | Metadata of a same-machine delivery, for the audit (peers.md 10). With `event` it is instead this machine's event about a thread: `thread_resume_refused` (`detail` `hub_may_widen`): it refused a `peer_thread_resume` and keeps its stop (peers.md 6.3). The hub records it only when a session of the thread runs on this device's machine. |
-| `peers_list` | `id` | Ask for the session directory (peers.md 3); the hub answers `peers` with the same `id`. |
+| `peers_list` | `id`, `find?` | Ask for the session directory (peers.md 3); the hub answers `peers` with the same `id`. With `find`, the reply also has `ended`: at most 5 ended or gone sessions that address names (peers.md 3.3). |
 | `peer_tag` | `id`, `session`, `op` (`add` or `rm`), `tag` | Add or remove one tag of a session on this device's machine (peers.md 3.4). The hub answers `peers` with the same `id`: the directory after the change, with `tag` set. |
 | `peer_trust` | `op` (`set` or `off`), `sender` (`doorbell`), and with `set`: `account`, `program`, `interpreter`, `venv`, `approved_at`, `test_build` (true when a `trusttest` build made the record, peers.md 15; omitted otherwise) | This machine's trusted-sender record (peers.md 4.1a): `set` on approval and whenever the hub's `trust` answer (6.3) lacks it or holds an older `approved_at`; `off` after `wy peers trust doorbell --off`. The hub keeps one `peer_trust` row per machine and sender (only a strictly newer `approved_at` replaces the row and clears a revocation, so a late report never undoes one) and answers nothing. From a phone, or a revoked device, it is dropped. |
 

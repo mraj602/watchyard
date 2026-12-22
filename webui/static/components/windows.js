@@ -3,6 +3,7 @@
 import { h } from './dom.js';
 import { clock, until, pct, humanKey } from '../format.js';
 import { windowPhase } from './accounts-fmt.js';
+import { providerWindowLabel } from './providers-fmt.js';
 
 export { windowPhase };
 
@@ -14,15 +15,21 @@ const LABELS = {
   iguana_necktie: 'Cloud session credits',
 };
 
+// agy. and grok. keys belong to another provider; Claude keys keep the labels above.
+const isProviderKey = (k) => typeof k === 'string' && (k.startsWith('agy.') || k.startsWith('grok.'));
+
 export function windowLabel(w) {
+  if (isProviderKey(w.key)) return providerWindowLabel(w);
   if (LABELS[w.key]) return LABELS[w.key];
   if (w.label) return w.label;
   const m = /^seven_day_(.+)$/.exec(w.key);
   return m ? `7-day · ${humanKey(m[1])}` : humanKey(w.key);
 }
 
-// five_hour and seven_day first, then the rest in the order the hub sent them.
+// five_hour and seven_day first, then the rest in the order the hub sent them. Estimate
+// windows (Watchyard's own spend) are dropped: the board never shows them.
 export function sortWindows(ws) {
+  ws = ws.filter((w) => w.estimate !== true);
   const rank = (w) => (w.key === 'five_hour' ? 0 : w.key === 'seven_day' ? 1 : 2);
   return [...ws].sort((a, b) => rank(a) - rank(b));
 }
@@ -35,14 +42,23 @@ const BAND = {
 };
 
 // null when the window has no projection.
+// Which rate a projection used: the last hour's, or the whole window's average ('' from a hub
+// that does not say).
+export function paceBasis(basis, key) {
+  if (basis === 'recent') return "at the last hour's pace";
+  if (basis === 'average') return key === 'seven_day' ? "at this week's average pace" : "at this window's average pace";
+  return '';
+}
+
 export function paceInfo(w, now = Date.now()) {
   const p = w.pace;
   if (!p || !p.band) return null;
   const b = BAND[p.band] || { cls: 'ok', text: humanKey(p.band) };
   const proj = p.projected_pct != null ? Math.round(p.projected_pct) : null;
+  const basis = paceBasis(p.basis, w.key);
   let text;
-  if (p.band === 'runaway' && p.full_at) text = `At this pace: 100% by ${clock(p.full_at, now)}`;
-  else if (proj != null) text = `${b.text}: ~${proj}% at reset`;
+  if (p.band === 'runaway' && p.full_at) text = `At ${basis ? basis.replace(/^at /, '') : 'this pace'}: 100% by ${clock(p.full_at, now)}`;
+  else if (proj != null) text = `${b.text}: ~${proj}% at reset${basis ? ` ${basis}` : ''}`;
   else text = b.text;
   return { cls: b.cls, text, band: p.band, projected: p.projected_pct || 0 };
 }

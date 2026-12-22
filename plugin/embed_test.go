@@ -9,13 +9,13 @@ import (
 
 // The eleven events of docs/spec/states.md section 2.
 var wantEvents = []string{
-	"Notification", "PermissionDenied", "PermissionRequest", "PreCompact", "PreToolUse",
+	"Notification", "PermissionDenied", "PermissionRequest", "PostToolUse", "PostToolUseFailure", "PreCompact", "PreToolUse",
 	"SessionEnd", "SessionStart", "Stop", "StopFailure", "SubagentStop", "UserPromptSubmit",
 }
 
 func TestEmbedHasPluginFiles(t *testing.T) {
 	fsys := FS()
-	for _, p := range []string{".claude-plugin/plugin.json", "hooks/hooks.json", "README.md", "skills/status/SKILL.md", "skills/peers/SKILL.md"} {
+	for _, p := range []string{".claude-plugin/plugin.json", "hooks/hooks.json", "README.md", "skills/status/SKILL.md", "skills/peers/SKILL.md", "skills/providers/SKILL.md"} {
 		if _, err := fs.Stat(fsys, p); err != nil {
 			t.Errorf("%s: %v", p, err)
 		}

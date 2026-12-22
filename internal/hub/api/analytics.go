@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"path"
 	"sort"
@@ -142,6 +143,21 @@ type anaRange struct {
 	seat     string
 }
 
+// analyticsSlots is how many analytics reports run at once. analyticsWait is how long one
+// may wait for its turn, and analyticsBudget how long its queries may run once it holds the
+// slot (analytics.md 2). Waiting does not count against the query budget. A report scans
+// every token row in its range; on the micro VM, after the hourly backup has pushed the
+// database out of the page cache, one scan takes several seconds (it used to take a minute).
+// The board asks for four at once, and four was the whole read pool: auth lookups,
+// /v1/sessions, ingest and a settings PATCH then queued behind them (503s, a 47 s PATCH).
+// A report waiting for its turn holds no connection. One still waiting when analyticsWait
+// ends answers 503.
+const (
+	analyticsSlots  = 1
+	analyticsWait   = 120 * time.Second
+	analyticsBudget = 45 * time.Second
+)
+
 func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 	report := r.PathValue("report")
 	switch report {
@@ -150,7 +166,19 @@ func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 		auth.WriteError(w, http.StatusNotFound, "not_found", "unknown report "+strconv.Quote(report))
 		return
 	}
-	ctx := r.Context()
+	wait, stopWait := context.WithTimeout(r.Context(), analyticsWait)
+	select {
+	case s.anaSlots <- struct{}{}:
+		stopWait()
+		defer func() { <-s.anaSlots }()
+	case <-wait.Done():
+		stopWait()
+		auth.WriteError(w, http.StatusServiceUnavailable, "unavailable", "the hub is busy with other reports; try again")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), analyticsBudget)
+	defer cancel()
+	r = r.WithContext(ctx)
 	rg, msg := s.analyticsRange(r)
 	if msg != "" {
 		auth.WriteError(w, http.StatusBadRequest, "bad_request", msg)
@@ -262,7 +290,7 @@ func seatLabel(names map[string]string, id string) string {
 
 func (s *Server) anaDaily(r *http.Request, head anaHead, rg anaRange, f store.AnalyticsFilter) (any, error) {
 	ctx := r.Context()
-	buckets, err := s.store.TokenBuckets(ctx, f)
+	buckets, err := s.tokenBuckets(ctx, f)
 	if err != nil {
 		return nil, err
 	}
@@ -329,7 +357,7 @@ func (s *Server) anaDaily(r *http.Request, head anaHead, rg anaRange, f store.An
 }
 
 func (s *Server) anaModels(r *http.Request, head anaHead, f store.AnalyticsFilter) (any, error) {
-	rows, err := s.store.TokenSessions(r.Context(), f)
+	rows, err := s.tokenSessions(r.Context(), f)
 	if err != nil {
 		return nil, err
 	}
@@ -364,7 +392,7 @@ func (s *Server) anaModels(r *http.Request, head anaHead, f store.AnalyticsFilte
 }
 
 func (s *Server) anaProjects(r *http.Request, head anaHead, f store.AnalyticsFilter) (any, error) {
-	rows, err := s.store.TokenSessions(r.Context(), f)
+	rows, err := s.tokenSessions(r.Context(), f)
 	if err != nil {
 		return nil, err
 	}
@@ -410,7 +438,7 @@ func (s *Server) anaProjects(r *http.Request, head anaHead, f store.AnalyticsFil
 }
 
 func (s *Server) anaHeatmap(r *http.Request, head anaHead, rg anaRange, f store.AnalyticsFilter) (any, error) {
-	buckets, err := s.store.TokenBuckets(r.Context(), f)
+	buckets, err := s.tokenBuckets(r.Context(), f)
 	if err != nil {
 		return nil, err
 	}
@@ -432,7 +460,7 @@ func (s *Server) anaHeatmap(r *http.Request, head anaHead, rg anaRange, f store.
 
 func (s *Server) anaSessions(r *http.Request, head anaHead, f store.AnalyticsFilter) (any, error) {
 	ctx := r.Context()
-	rows, err := s.store.TokenSessions(ctx, f)
+	rows, err := s.tokenSessions(ctx, f)
 	if err != nil {
 		return nil, err
 	}

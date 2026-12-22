@@ -55,7 +55,7 @@ func (s *Store) MachineAccounts(ctx context.Context, machineID string) ([]string
 	rows, err := s.r.QueryContext(ctx, `SELECT DISTINCT se.account_uuid FROM slot sl
 		JOIN slot_login l ON l.slot_id = sl.id AND l.until_at IS NULL
 		JOIN seat se ON se.id = l.seat_id
-		WHERE sl.machine_id = ? AND sl.removed_at IS NULL ORDER BY se.account_uuid`, machineID)
+		WHERE sl.machine_id = ? AND sl.removed_at IS NULL AND se.provider = 'claude' ORDER BY se.account_uuid`, machineID)
 	if err != nil {
 		return nil, err
 	}

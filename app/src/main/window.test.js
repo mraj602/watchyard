@@ -90,6 +90,25 @@ test('layout: the selected view fills the window under the top bar (and the stri
   assert.deepEqual([hub.visible, a.visible, b.visible], [false, false, false], 'settings shows the shell only');
 });
 
+test('layout: a provider (Grok) tab view is visible with non-zero bounds when selected, and after a restore', () => {
+  const { w, e, sec } = setup();
+  w.win.setBounds({ width: 1200, height: 800 });
+  const hub = new e.WebContentsView({});
+  const grok = new e.WebContentsView({ webPreferences: sec.webPreferences('provider', { partition: `persist:tab-${TAB_A}` }) });
+  w.addView('hub', hub, 'hub');
+  w.addView(TAB_A, grok, 'tab');
+  w.select(TAB_A); // a restored tab is added first, then selected from the saved state
+  assert.equal(grok.visible, true);
+  const b = grok.getBounds();
+  assert.ok(b.width > 0 && b.height > 0, 'non-zero bounds');
+  assert.deepEqual(b, { x: 0, y: TOP_BAR_PX + STRIP_PX, width: 1200, height: 800 - TOP_BAR_PX - STRIP_PX });
+  w.select('settings'); // a dialog over the tab hides it ...
+  assert.equal(grok.visible, false);
+  w.select(TAB_A); // ... and closing it brings it back
+  assert.equal(grok.visible, true);
+  assert.deepEqual(grok.getBounds(), b);
+});
+
 test('select notifies listeners on change; removeView of the selected view falls back', () => {
   const { w, tabView } = setup();
   const seen = [];

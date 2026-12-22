@@ -51,7 +51,8 @@ func known(kind string) bool {
 	switch kind {
 	case record.KindHookEvent, record.KindLimitSample, record.KindWebUsage, record.KindTokenRows,
 		record.KindSessionList, record.KindHistoryImport, record.KindSlotInfo,
-		record.KindMachineInfo, record.KindDirectPush, record.KindAccountLease, record.KindAccountVerdicts:
+		record.KindMachineInfo, record.KindDirectPush, record.KindAccountLease, record.KindAccountVerdicts,
+		record.KindSwitchNotice, record.KindSwitchMove, record.KindProviderUsage, record.KindJobOutcome:
 		return true
 	}
 	return false
@@ -68,10 +69,13 @@ type chSnap struct {
 	sessions map[string]SessionChange
 	seats    map[string]bool
 	prev     map[string]string
+	notices  int
+	fit      bool
 }
 
 func (t *typer) snapshot() chSnap {
-	s := chSnap{sessions: map[string]SessionChange{}, seats: map[string]bool{}, prev: map[string]string{}}
+	s := chSnap{sessions: map[string]SessionChange{}, seats: map[string]bool{}, prev: map[string]string{},
+		notices: len(t.ch.Notices), fit: t.ch.Fit}
 	for k, v := range t.ch.Sessions {
 		s.sessions[k] = v
 	}
@@ -84,7 +88,11 @@ func (t *typer) snapshot() chSnap {
 	return s
 }
 
-func (t *typer) restore(s chSnap) { t.ch.Sessions, t.ch.Seats, t.prev = s.sessions, s.seats, s.prev }
+func (t *typer) restore(s chSnap) {
+	t.ch.Sessions, t.ch.Seats, t.prev = s.sessions, s.seats, s.prev
+	t.ch.Notices = t.ch.Notices[:s.notices]
+	t.ch.Fit = s.fit
+}
 
 func (t *typer) dispatch(r *record.Record, ts time.Time) error {
 	at := ts.UnixMilli()
@@ -124,6 +132,14 @@ func (t *typer) dispatch(r *record.Record, ts time.Time) error {
 		return t.accountLease(c)
 	case record.KindAccountVerdicts:
 		return t.accountVerdicts(c)
+	case record.KindSwitchNotice:
+		return t.switchNotice(c)
+	case record.KindSwitchMove:
+		return t.switchMove(c)
+	case record.KindProviderUsage:
+		return t.providerUsage(c)
+	case record.KindJobOutcome:
+		return t.jobOutcome(c)
 	}
 	return nil
 }
@@ -145,8 +161,16 @@ func (t *typer) seatOf(r *record.Record, slotID, at int64) (string, error) {
 	if s := r.Seat; s != nil {
 		switch {
 		case s.Account != "" && s.Org != "":
-			id, err := t.tx.UpsertSeat(store.SeatKey{Account: s.Account, Org: s.Org, Email: s.Email}, at)
+			email := s.Email
+			p := record.SeatProvider(s)
+			if p != store.ProviderClaude {
+				email = "" // a non-Claude login's email never names a Claude account
+			}
+			id, err := t.tx.UpsertSeat(store.SeatKey{Account: s.Account, Org: s.Org, Email: email}, at)
 			if err != nil {
+				return "", err
+			}
+			if err := t.tx.SetSeatProvider(id, p); err != nil {
 				return "", err
 			}
 			seat = id
@@ -278,8 +302,12 @@ func (t *typer) noteForeign(c *ctx, id, owner string) {
 }
 
 // ensureSession creates the session from its first record, or fills what it lacks. A
-// session of another machine is refused with errForeignSession.
-func (t *typer) ensureSession(c *ctx, id string, info store.SessionInfo) error {
+// session of another machine is refused with errForeignSession. live marks a record that
+// shows the session running in the record's slot now (a hook event, a complete
+// session_list): newer than everything seen of the session and from another slot, it moves
+// the session to that slot and its seat (identity.md 5.3, a session resumed under another
+// account).
+func (t *typer) ensureSession(c *ctx, id string, info store.SessionInfo, live bool) error {
 	if !sessionIDPattern.MatchString(id) {
 		return fmt.Errorf("session id %q is not a Claude Code session id", id)
 	}
@@ -307,6 +335,13 @@ func (t *typer) ensureSession(c *ctx, id string, info store.SessionInfo) error {
 	}
 	if err := t.touch(id, false); err != nil {
 		return err
+	}
+	if live && c.slotID != 0 && s.SlotID != 0 && c.slotID != s.SlotID && c.at > s.LastEventAt && c.at > s.StartedAt {
+		if err := t.tx.MoveSession(id, c.seat, c.slotID, c.at); err != nil {
+			return err
+		}
+		t.logs = append(t.logs, fmt.Sprintf("ingest: %s record=%s: session %s moved from slot %d to slot %d", c.r.Kind, c.r.ID, id, s.SlotID, c.slotID))
+		s.SlotID = c.slotID
 	}
 	if err := t.tx.SetSessionSeat(id, c.seat); err != nil {
 		return err
@@ -354,6 +389,9 @@ func (t *typer) hookEvent(c *ctx) error {
 	if u, ok := derivedStr(c.r, "remote_url"); ok {
 		info.RemoteURL = u
 	}
+	if n, ok := derivedStr(c.r, "session_name"); ok && info.Name == "" {
+		info.Name = n
+	}
 	if m := str(p.Model); m != "" {
 		info.Model = m
 	} else {
@@ -364,7 +402,7 @@ func (t *typer) hookEvent(c *ctx) error {
 			info.Model = mo.ID
 		}
 	}
-	if err := t.ensureSession(c, p.SessionID, info); err != nil {
+	if err := t.ensureSession(c, p.SessionID, info, true); err != nil {
 		return err
 	}
 	var sub string
@@ -429,7 +467,7 @@ func (t *typer) sessionList(c *ctx) error {
 			started = c.at
 		}
 		if err := t.ensureSession(c, it.SessionID, store.SessionInfo{Cwd: it.Cwd, Project: project(it.Cwd), Kind: it.Kind,
-			Name: it.Name, StartedAt: started}); err != nil {
+			Name: it.Name, StartedAt: started}, p.Complete); err != nil {
 			return err
 		}
 		s, _, err := t.tx.GetSession(it.SessionID)
@@ -656,7 +694,7 @@ func (t *typer) tokenRows(c *ctx) error {
 		}
 		e := ext[s.SessionID]
 		if err := t.ensureSession(&sc, s.SessionID, store.SessionInfo{RemoteURL: s.RemoteURL, Title: s.Title,
-			Project: project(e.cwd), StartedAt: e.first}); err != nil {
+			Project: project(e.cwd), StartedAt: e.first}, false); err != nil {
 			return err
 		}
 		facts = append(facts, s.SessionID)

@@ -1,6 +1,6 @@
 # Release: a tag v<semver> runs the checks, builds the six wy archives with
 # scripts/release/build.sh (the same script the E2E harness uses) and the desktop app packages
-# (Linux AppImage/deb/rpm, macOS dmg, Windows NSIS; unsigned) on three OSes, attests build
+# (Linux AppImage/deb/rpm, macOS dmg for Apple silicon and Intel, Windows NSIS; unsigned), attests build
 # provenance for every file and publishes ONE GitHub Release with every file at once. The
 # release job needs every build job, so a failed desktop build means no release at all, never
 # a half release. See docs/spec/setup.md 1.1, docs/spec/desktop.md C13 and docs/RELEASING.md.
@@ -56,12 +56,12 @@ jobs:
           git merge-base --is-ancestor "${GITHUB_SHA}" origin/main || {
             echo "${GITHUB_SHA} is not an ancestor of origin/main; refusing to release"; exit 1; }
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.x"
           cache: true
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -80,7 +80,9 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macos-latest is Apple silicon (arm64 dmg); macos-15-intel builds the x64 dmg. Each
+        # runner bundles the wy of its own arch.
+        os: [ubuntu-latest, macos-latest, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     permissions:
@@ -103,12 +105,12 @@ jobs:
           [ "${have}" = "${want}" ] || {
             echo "app/package.json version ${have} != tag version ${want}; refusing to release"; exit 1; }
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.x"
           cache: false  # a release must not consume a cache a pull request could have poisoned
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22.x"
           package-manager-cache: false  # as for Go: no cache in a release
@@ -177,7 +179,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.x"
           cache: false  # a release must not consume a cache a pull request could have poisoned
@@ -199,9 +201,9 @@ jobs:
       - name: Desktop checksums
         working-directory: dist/desktop
         run: |
-          for pat in AppImage deb rpm dmg exe; do
-            n=$(find . -maxdepth 1 -name "*.${pat}" | wc -l | tr -d ' ')
-            [ "${n}" = 1 ] || { echo "expected one .${pat}, found ${n}"; ls -l; exit 1; }
+          for pat in '*.AppImage' '*.deb' '*.rpm' '*-mac-arm64.dmg' '*-mac-x64.dmg' '*.exe'; do
+            n=$(find . -maxdepth 1 -name "${pat}" | wc -l | tr -d ' ')
+            [ "${n}" = 1 ] || { echo "expected one ${pat}, found ${n}"; ls -l; exit 1; }
           done
           find . -maxdepth 1 -name 'Watchyard-*' -printf '%f\n' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS-desktop
           cat SHA256SUMS-desktop

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import type { AnalyticsReplies } from '../../contract/api';
 import { barPercents, cacheHit, dateTime, heatLevel, hitText, pct, plural, projectName, seatName, shortDay, tokens, tokenSum, usd, WEEKDAYS } from '../../lib/format';
+import FitSection from '../FitSection';
 import { useHubApi } from '../hub-api';
 import { useTheme } from '../theme';
 import { Calm, Card, Chip, Muted, Page, Section } from '../ui';
@@ -280,6 +281,7 @@ export default function AnalyticsScreen() {
           <Muted>No limit hits in this range.</Muted>
         )}
       </Section>
+      <FitSection />
       <Muted>Cost is the API list price of the same tokens, a yardstick, not a bill. Days follow the hub time zone.</Muted>
     </Page>
   );

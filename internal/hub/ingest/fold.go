@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -105,6 +106,12 @@ func (t *typer) fold(sessionID string, in state.Input) error {
 	var s state.Session
 	if ok {
 		s = sessionFrom(f)
+	}
+	if in.List != nil && s.State == state.NeedsPermission {
+		// Session.Mode is not persisted; only this case reads it.
+		if s.Mode, err = t.tx.PermissionModeAt(sessionID, at); err != nil {
+			return err
+		}
 	}
 	s.Apply(in)
 	if s.State == "" {
@@ -219,6 +226,7 @@ func loadInputs(tx *store.Tx, sessionID string) ([]state.Input, error) {
 		if err != nil {
 			return nil, err
 		}
+		id, plain := []byte(sessionID), plainJSON(sessionID)
 		for _, l := range lists {
 			var r struct {
 				Payload record.SessionListPayload `json:"payload"`
@@ -228,6 +236,11 @@ func loadInputs(tx *store.Tx, sessionID string) ([]state.Input, error) {
 			}
 			listed, status, active := false, "", int64(0)
 			for _, raw := range r.Payload.Sessions {
+				// Most items are other sessions: a slot's whole list history is read
+				// here, so only those that can be this one are decoded.
+				if plain && !bytes.Contains(raw, id) {
+					continue
+				}
 				var it listItem
 				if json.Unmarshal(raw, &it) == nil && it.SessionID == sessionID {
 					if rows == nil {
@@ -250,6 +263,18 @@ func loadInputs(tx *store.Tx, sessionID string) ([]state.Input, error) {
 		}
 	}
 	return inputs, nil
+}
+
+// plainJSON says s is written in a JSON string only as itself (a session uuid is): no
+// encoder escapes its characters, so an item without these bytes is not about s.
+func plainJSON(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' && c != '_' {
+			return false
+		}
+	}
+	return s != ""
 }
 
 // persistFold folds inputs from scratch and replaces the session's persisted fold.

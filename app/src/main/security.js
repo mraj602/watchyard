@@ -20,13 +20,13 @@
 // - openExternalSafe is the only caller of shell.openExternal (the lint checks it).
 
 import * as defaultUrls from '../shared/urls.js';
-import { SAFE_WEB_PREFERENCES, PERMISSIONS, VIEW_SHELL, VIEW_TAB, VIEW_HUB, TAB_PARTITION_PREFIX, HUB_PARTITION, TAB_ID_RE } from '../shared/constants.js';
+import { SAFE_WEB_PREFERENCES, PERMISSIONS, VIEW_SHELL, VIEW_TAB, VIEW_HUB, VIEW_PROVIDER, TAB_PARTITION_PREFIX, HUB_PARTITION, TAB_ID_RE } from '../shared/constants.js';
 
 /** What one page may trigger on its own: PAGE_OPEN_BURST external opens or handoffs per PAGE_OPEN_WINDOW_MS. */
 const PAGE_OPEN_BURST = 3;
 const PAGE_OPEN_WINDOW_MS = 10_000;
 
-const KINDS = new Set([VIEW_SHELL, VIEW_TAB, VIEW_HUB]);
+const KINDS = new Set([VIEW_SHELL, VIEW_TAB, VIEW_HUB, VIEW_PROVIDER]);
 
 /** Extra webPreferences a caller may add; anything else (and any SAFE key) throws. */
 const EXTRA_KEYS = new Set(['partition', 'preload', 'backgroundThrottling', 'zoomFactor', 'autoplayPolicy', 'safeDialogs', 'disableDialogs']);
@@ -126,6 +126,12 @@ export function create(deps) {
         if (action === 'external') externalFromPage(wc, url);
         return false;
       }
+      case VIEW_PROVIDER: {
+        const action = urls.providerLinkAction(url);
+        if (action === 'tab') return true;
+        if (action === 'external') externalFromPage(wc, url);
+        return false;
+      }
       case VIEW_HUB: {
         const action = urls.hubLinkAction(url, { hubOrigin: hubOriginOf(p.opts) });
         if (action === 'hub') return true;
@@ -166,6 +172,12 @@ export function create(deps) {
         else if (action === 'external') externalFromPage(wc, url);
         return { action: 'deny' };
       }
+      case VIEW_PROVIDER: {
+        const action = urls.providerLinkAction(url);
+        if (action === 'tab') loadIn(wc, url);
+        else if (action === 'external') externalFromPage(wc, url);
+        return { action: 'deny' };
+      }
       case VIEW_HUB: {
         const action = urls.hubLinkAction(url, { hubOrigin: hubOriginOf(p.opts) });
         if (action === 'hub') loadIn(wc, url);
@@ -187,6 +199,8 @@ export function create(deps) {
     switch (p.kind) {
       case VIEW_TAB:
         return urls.tabFrameAllowed(url, urlOpts);
+      case VIEW_PROVIDER:
+        return urls.providerFrameAllowed(url);
       case VIEW_HUB:
         return urls.hubFrameAllowed(url, { hubOrigin: hubOriginOf(p.opts) });
       default:
@@ -266,7 +280,7 @@ export function create(deps) {
     }
     if (out.preload !== undefined && kind !== VIEW_SHELL) throw new Error('security: only the shell has a preload');
     if (kind === VIEW_SHELL && out.partition !== undefined) throw new Error('security: the shell uses the default session');
-    if (kind === VIEW_TAB) {
+    if (kind === VIEW_TAB || kind === VIEW_PROVIDER) {
       const p = out.partition;
       if (typeof p !== 'string' || !p.startsWith(TAB_PARTITION_PREFIX) || !TAB_ID_RE.test(p.slice(TAB_PARTITION_PREFIX.length))) {
         throw new Error('security: an account tab needs partition persist:tab-<tab id>');
@@ -292,6 +306,7 @@ export function create(deps) {
   function permissionAllowed(kind, permission, requestingUrl, details) {
     const allowed = PERMISSIONS[kind] ?? [];
     if (!allowed.includes(permission)) return false;
+    if (kind === VIEW_PROVIDER) return urls.isGrokUrl(requestingUrl); // no media: Grok voice is not offered here
     if (kind === VIEW_TAB) {
       // Only claude.ai pages (not a sign-in hop or an embedded frame elsewhere) get permissions.
       if (!urls.isClaudeUrl(requestingUrl, urlOpts)) return false;
@@ -326,7 +341,7 @@ export function create(deps) {
     // No arguments to the callback = the request is denied.
     session.setDisplayMediaRequestHandler((_request, callback) => callback());
     session.on('will-download', (event, item) => {
-      if (kind === VIEW_TAB) return; // the default save dialog
+      if (kind === VIEW_TAB || kind === VIEW_PROVIDER) return; // the default save dialog
       event.preventDefault();
       try {
         item?.cancel?.();

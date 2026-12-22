@@ -15,7 +15,7 @@ func enablePeers(t *testing.T, sb *sandbox) {
 	if err := os.MkdirAll(cfg, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(cfg, "config.toml"), []byte("[peers]\nenabled = true\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg, "config.toml"), []byte("[peers]\nenabled = true\n[hook]\nproviders_line = false\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }

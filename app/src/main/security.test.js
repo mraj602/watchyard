@@ -409,3 +409,77 @@ test('lint: the app source tree is clean', () => {
   assert.ok(files > 10);
   assert.deepEqual(findings, []);
 });
+
+test('provider tab: grok.com and x.ai navigate in the tab, claude.ai is not allowed, other https goes out', async () => {
+  const { sec, e, fake } = setup();
+  const wc = view(e, 'provider', sec, TAB);
+  for (const u of ['https://grok.com/chat', 'https://accounts.x.ai/sign-in']) {
+    assert.equal(wc._cancellable('will-navigate', u), false, u);
+  }
+  for (const u of ['https://claude.ai/new', 'http://grok.com/', 'javascript:alert(1)', 'file:///etc/passwd']) {
+    assert.equal(wc._cancellable('will-navigate', u), true, u);
+  }
+  await tick();
+  assert.deepEqual(fake.callsOf('shell.openExternal').map((c) => c[0]), ['https://claude.ai/new'], 'only the https one went to the system browser');
+});
+
+test('provider tab: Google and X sign-in hops load in the tab but get no permissions', async () => {
+  const { sec, e } = setup();
+  const wc = view(e, 'provider', sec, TAB);
+  for (const u of ['https://accounts.google.com/o/oauth2/v2/auth', 'https://x.com/i/oauth2/authorize', 'https://api.x.com/oauth/authorize']) {
+    assert.equal(wc._cancellable('will-navigate', u), false, u);
+  }
+  for (const u of ['http://accounts.google.com/', 'https://x.com.evil.test/', 'https://mail.google.com/']) {
+    assert.equal(wc._cancellable('will-navigate', u), true, u);
+  }
+  await tick();
+  const ps = e.session.fromPartition('persist:tab-prov');
+  sec.guardSession(ps, 'provider');
+  assert.equal(await ps.requestPermission('clipboard-sanitized-write', { requestingUrl: 'https://grok.com/chat' }), true, 'grok.com keeps its permissions');
+  for (const u of ['https://accounts.google.com/x', 'https://x.com/i/oauth2/authorize', 'https://api.x.com/x']) {
+    assert.equal(await ps.requestPermission('clipboard-sanitized-write', { requestingUrl: u }), false, `${u} gets none`);
+  }
+});
+
+test('provider tab: grok sign-in finish (auth.x.ai -> auth.grokusercontent.com -> grok.com) stays in the tab for navigate, redirect and window.open', async () => {
+  const { sec, e, fake } = setup();
+  const wc = view(e, 'provider', sec, TAB);
+  const chain = ['https://auth.x.ai/set-cookie?q=1', 'https://auth.grokusercontent.com/set-cookie?q=1', 'https://grok.com/', 'https://appleid.apple.com/auth/authorize', 'https://accounts.google.com/o/oauth2/v2/auth'];
+  for (const u of chain) {
+    assert.equal(wc._cancellable('will-navigate', u), false, `navigate ${u}`);
+    assert.equal(wc._cancellable('will-redirect', u, false, true), false, `redirect ${u}`);
+  }
+  for (const u of chain.slice(0, 2)) assert.notDeepEqual(wc._windowOpen(u), { action: 'allow' });
+  await tick();
+  assert.deepEqual(fake.callsOf('shell.openExternal'), [], 'nothing reached the system browser');
+  // unrelated links still go out
+  assert.equal(wc._cancellable('will-navigate', 'https://example.com/'), true);
+  wc._windowOpen('https://example.com/page');
+  await tick();
+  assert.deepEqual(fake.callsOf('shell.openExternal').map((c) => c[0]), ['https://example.com/', 'https://example.com/page']);
+});
+
+test('provider tab: the claude tab policy is untouched, and the provider sandbox preferences match the baseline', () => {
+  const { sec, e } = setup();
+  const p = sec.webPreferences('provider', TAB);
+  const t = sec.webPreferences('tab', TAB);
+  assert.equal(p.sandbox, true);
+  assert.equal(p.contextIsolation, true);
+  assert.equal(p.nodeIntegration, false);
+  assert.equal(p.partition, TAB.partition);
+  assert.equal(p.preload, undefined);
+  assert.deepEqual(Object.keys(p).sort(), Object.keys(t).sort());
+  const wc = view(e, 'tab', sec, TAB);
+  assert.equal(wc._cancellable('will-navigate', 'https://grok.com/chat'), true, 'a claude tab does not load grok.com');
+});
+
+test('provider tab: the Cloudflare Turnstile challenge frame and its sub-frames are allowed, other hosts are not', () => {
+  const { sec, e } = setup();
+  const wc = view(e, 'provider', sec, TAB);
+  for (const u of ['https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/if/ov2/av0/rcv/0x4AAA/auto/fbE/normal/auto/', 'https://challenges.cloudflare.com/turnstile/v0/api.js', 'about:blank']) {
+    assert.equal(frameNav(wc, u), false, u);
+  }
+  for (const u of ['http://challenges.cloudflare.com/', 'https://challenges.cloudflare.com.evil.test/', 'https://evil.test/']) {
+    assert.equal(frameNav(wc, u), true, u);
+  }
+});

@@ -13,6 +13,8 @@ const ALLOWED = [
   (a) => a.join(' ') === 'desktop owner-link --json',
   (a) => a.length === 4 && a[0] === 'desktop' && a[1] === 'hub' && ['status', 'start', 'stop'].includes(a[2]) && a[3] === '--json',
   (a) => a.join(' ') === 'account list --json',
+  (a) => a.join(' ') === 'providers --json',
+  (a) => a.length === 8 && a.slice(0, 5).join(' ') === 'providers web-reading --provider grok --account' && /^[A-Za-z0-9._-]{1,40}$/.test(a[5]) && !a[5].startsWith('-') && a.slice(6).join(' ') === '--stdin --json',
   (a) => a.length === 7 && a[0] === 'account' && a[1] === 'share' && /^~?[A-Za-z0-9._/-]{1,200}$/.test(a[2]) && !a[2].startsWith('-') && a[3] === '--share' && /^[a-z,=:+-]{1,200}$/.test(a[4]) && a[5] === '--yes' && a[6] === '--json',
 ];
 const inTable = (argv) => ALLOWED.some((f) => f(argv));
@@ -59,7 +61,7 @@ test('property: random strings for every parameter either throw or give a table 
   let refused = 0;
   for (let i = 0; i < 6000; i++) {
     const params = {
-      name: randString(r), action: randString(r), folder: randString(r), share: randString(r),
+      account: randString(r), name: randString(r), action: randString(r), folder: randString(r), share: randString(r),
       code_stdin: [true, false, undefined, 'yes', 1][Math.floor(r() * 5)],
     };
     for (const purpose of PURPOSES) {
@@ -112,4 +114,12 @@ test('no parameter can add flags: params outside the table are not copied into a
 test('token name: no spaces (an ssh admin channel refuses them as a remote word)', () => {
   assert.throws(() => build('token', { name: 'Watchyard desktop laptop' }), /wy: bad token name/);
   assert.deepEqual(build('token', { name: 'Watchyard-desktop-laptop' }).argv, ['desktop', 'token', '--json', '--name', 'Watchyard-desktop-laptop']);
+});
+
+test('providers: a fixed argv; web-reading takes a validated account and the reading on stdin', () => {
+  assert.deepEqual(build('providers').argv, ['providers', '--json']);
+  const b = build('webreading', { account: 'grok-1' });
+  assert.deepEqual(b.argv, ['providers', 'web-reading', '--provider', 'grok', '--account', 'grok-1', '--stdin', '--json']);
+  assert.equal(b.stdin, true);
+  for (const bad of [undefined, '', '-x', '--json', 'a b', 'a;b', 'x'.repeat(41), 5]) assert.throws(() => build('webreading', { account: bad }), /wy:/);
 });

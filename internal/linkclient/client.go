@@ -26,6 +26,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -66,10 +67,19 @@ type Config struct {
 	// Now is the clock; nil = time.Now.
 	Now func() time.Time
 	// Backoff overrides link.md 8's delays (tests); PingEvery the ping interval (default
-	// the welcome's ping_s).
+	// the welcome's ping_s, at most MaxPingEvery); PongWait how long a ping may go
+	// unanswered before it is asked again (default PongWait).
 	Backoff   []time.Duration
 	PingEvery time.Duration
+	PongWait  time.Duration
 }
+
+// The agent has no radio to spare: it pings often enough to notice a link that a network
+// change or a suspend killed silently (link.md 2).
+const (
+	MaxPingEvery = 60 * time.Second
+	PongWait     = 30 * time.Second
+)
 
 // Backoff is link.md 8's reconnect schedule; each step gets ±20 % jitter.
 var Backoff = []time.Duration{1 * time.Second, 2 * time.Second, 5 * time.Second, 10 * time.Second, 20 * time.Second,
@@ -368,29 +378,18 @@ func (c *Client) session(ctx context.Context) (int, error) {
 
 	sctx, scancel := context.WithCancel(ctx)
 	defer scancel()
-	// pings (the device owns the radio, link.md 2)
+	// pings (the device owns the radio, link.md 2); a ping left unanswered is the read
+	// deadline that ends a half-dead connection
 	every := c.cfg.PingEvery
 	if every <= 0 {
-		every = time.Duration(max(w.PingS, 60)) * time.Second
+		every = min(time.Duration(max(w.PingS, 60))*time.Second, MaxPingEvery)
 	}
-	go func() {
-		t := time.NewTicker(every)
-		defer t.Stop()
-		for {
-			select {
-			case <-sctx.Done():
-				return
-			case <-t.C:
-				pctx, pc := context.WithTimeout(sctx, every)
-				err := ws.Ping(pctx)
-				pc()
-				if err != nil && sctx.Err() == nil {
-					ws.CloseNow() // silent drop: reconnect
-					return
-				}
-			}
-		}
-	}()
+	wait := c.cfg.PongWait
+	if wait <= 0 {
+		wait = PongWait
+	}
+	var busy atomic.Int64 // frames being processed: nothing reads, so no pong is seen
+	go c.pinger(sctx, ws, every, wait, &busy)
 	// batched acks: at most one per 500 ms, or one per 16 frames (link.md 5.6)
 	acks := &acker{c: c, ws: ws, sent: st.Last}
 	go acks.loop(sctx)
@@ -405,11 +404,41 @@ func (c *Client) session(ctx context.Context) (int, error) {
 			acks.flush(context.Background())
 			return int(websocket.CloseStatus(err)), err
 		}
-		if err := c.frame(sctx, ws, cr, ch.Nonce, f, offset, acks); err != nil {
+		busy.Add(1)
+		err := c.frame(sctx, ws, cr, ch.Nonce, f, offset, acks)
+		busy.Add(1)
+		if err != nil {
 			acks.flush(context.Background())
 			_ = ws.Close(websocket.StatusNormalClosure, "")
 			return -1, err
 		}
+	}
+}
+
+// pinger pings every interval of wall-clock time and drops the connection when the
+// hub is silent (link.Silent). It looks at the wall clock on a short tick, because Go's timers stand
+// still while the machine is suspended: the first tick after a resume pings at once.
+func (c *Client) pinger(ctx context.Context, ws *websocket.Conn, every, wait time.Duration, busy *atomic.Int64) {
+	t := time.NewTicker(min(every, 5*time.Second))
+	defer t.Stop()
+	last := time.Now().Round(0) // Round(0): wall clock, not monotonic
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		now := time.Now().Round(0)
+		if d := now.Sub(last); d >= 0 && d < every {
+			continue
+		}
+		last = now
+		if !link.Silent(ctx, ws.Ping, wait, busy) {
+			continue
+		}
+		c.log.Printf("link: no pong from the hub in %s; dropping the connection", 2*wait)
+		_ = ws.CloseNow()
+		return
 	}
 }
 

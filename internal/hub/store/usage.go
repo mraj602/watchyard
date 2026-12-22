@@ -102,16 +102,10 @@ type TokenRowIn struct {
 	Sidechain                                        bool
 }
 
-// MergeTokenRow upserts a token row keeping the largest value of each counter (token
-// upsert); record_id moves to the record that raised a count.
-func (tx *Tx) MergeTokenRow(r TokenRowIn) error {
-	side := 0
-	if r.Sidechain {
-		side = 1
-	}
-	_, err := tx.exec(`INSERT INTO token_row (key, session_id, seat_id, ts, project, model, input, output, cache_5m, cache_1h, cache_read, thinking, sidechain, record_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(key) DO UPDATE SET
+const insertTokenRow = `INSERT INTO token_row (key, session_id, seat_id, ts, project, model, input, output, cache_5m, cache_1h, cache_read, thinking, sidechain, record_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+const mergeTokenRow = ` ON CONFLICT(key) DO UPDATE SET
 		  record_id = CASE WHEN excluded.input > input OR excluded.output > output OR excluded.cache_5m > cache_5m
 		    OR excluded.cache_1h > cache_1h OR excluded.cache_read > cache_read OR excluded.thinking > thinking
 		    THEN excluded.record_id ELSE record_id END,
@@ -120,10 +114,57 @@ func (tx *Tx) MergeTokenRow(r TokenRowIn) error {
 		  cache_read = max(cache_read, excluded.cache_read), thinking = max(thinking, excluded.thinking),
 		  sidechain = max(sidechain, excluded.sidechain),
 		  seat_id = coalesce(seat_id, excluded.seat_id), project = coalesce(project, excluded.project),
-		  model = coalesce(model, excluded.model)`,
-		r.Key, r.SessionID, nullStr(r.SeatID), r.TS, nullStr(r.Project), nullStr(r.Model), r.Input, r.Output, r.Cache5m,
-		r.Cache1h, r.CacheRead, r.Thinking, side, r.RecordID)
-	return err
+		  model = coalesce(model, excluded.model)`
+
+// MergeTokenRow upserts a token row keeping the largest value of each counter (token
+// upsert); record_id moves to the record that raised a count.
+func (tx *Tx) MergeTokenRow(r TokenRowIn) error {
+	side := 0
+	if r.Sidechain {
+		side = 1
+	}
+	m, err := tx.rollupState()
+	if err != nil {
+		return err
+	}
+	args := []any{r.Key, r.SessionID, nullStr(r.SeatID), r.TS, nullStr(r.Project), nullStr(r.Model), r.Input, r.Output,
+		r.Cache5m, r.Cache1h, r.CacheRead, r.Thinking, side, r.RecordID}
+	// Most rows are new, and what a new row adds to its sum is known without reading it back.
+	// A row from a time that was pruned takes the long way: it may have been counted already.
+	if r.TS >= m.prunedTo {
+		res, err := tx.execPrepared(insertTokenRow+` ON CONFLICT(key) DO NOTHING`, args...)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n > 0 {
+			if err != nil || !m.counted(r.TS, r.Key) {
+				return err // RollupStep will sum it
+			}
+			return tx.rollupAdd(rollupRow{bucket: r.TS / BucketMS * BucketMS, ts: r.TS, session: r.SessionID, seat: r.SeatID,
+				model: r.Model, project: r.Project, c: Counts{Input: r.Input, Output: r.Output, Cache5m: r.Cache5m,
+					Cache1h: r.Cache1h, CacheRead: r.CacheRead, Replies: 1}})
+		}
+	}
+	old, had, err := tx.rollupRowOf(r.Key)
+	if err != nil {
+		return err
+	}
+	if !had && r.TS < m.prunedTo {
+		if pruned, err := tx.rowWasPruned(r.SessionID, r.TS); err != nil || pruned {
+			return err
+		}
+	}
+	if _, err := tx.execPrepared(insertTokenRow+mergeTokenRow, args...); err != nil {
+		return err
+	}
+	cur, _, err := tx.rollupRowOf(r.Key)
+	switch {
+	case err != nil || !m.counted(cur.ts, r.Key):
+		return err
+	case !had:
+		return tx.rollupAdd(cur)
+	}
+	return tx.rollupChange(old, cur)
 }
 
 // SessionSeat returns a session's seat ("" when unknown or no such session).

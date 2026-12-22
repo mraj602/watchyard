@@ -337,7 +337,7 @@ func parsePeersFlags(fs *flag.FlagSet, args []string) ([]string, error) {
 			return nil, usageErr(err)
 		}
 		if fs.NArg() == 0 {
-			return pos, nil
+			return pos, flagLike(pos)
 		}
 		pos = append(pos, fs.Arg(0))
 		args = fs.Args()[1:]
@@ -665,6 +665,32 @@ func readLocalAudit(e peerspkg.Env, since time.Time) []localAuditLine {
 	return out
 }
 
+// byMessage folds the log's lines (newest first) into one per message, in the order of each
+// one's newest line. A message to another machine has two: the send's, "queued", with who
+// and what, and the final status (peer_status), with only the id and the outcome; the second
+// may be written first. The final status wins over "queued". Lines without a message id stay.
+func byMessage(lines []localAuditLine) []localAuditLine {
+	at := map[string]int{}
+	var out []localAuditLine
+	for _, l := range lines {
+		i, ok := at[l.Msg]
+		if !ok || l.Msg == "" {
+			at[l.Msg] = len(out)
+			out = append(out, l)
+			continue
+		}
+		have := out[i]
+		if have.From == "" && l.From != "" {
+			have, l = l, have // the line that says who is the base
+		}
+		if have.Status == "queued" && l.Status != "queued" && l.Status != "" {
+			have.TS, have.Status, have.Detail = l.TS, l.Status, l.Detail
+		}
+		out[i] = have
+	}
+	return out
+}
+
 func shortID(s string) string { return s[:min(8, len(s))] }
 
 // peersStatus is `wy peers status [<msg>]`: what became of recent messages on this machine,
@@ -680,7 +706,7 @@ func peersStatus(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	lines := readLocalAudit(pe.Env, time.Time{})
+	lines := byMessage(readLocalAudit(pe.Env, time.Time{}))
 	session := ""
 	if c, rf := pe.Env.Whoami(); rf == nil {
 		session = c.Entry.SessionID

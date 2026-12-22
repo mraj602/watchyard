@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/mraj602/watchyard/internal/grokpeer"
 	"io"
 	"os"
 	"runtime"
@@ -58,8 +59,10 @@ var peersEnv = func() (peerEnv, error) {
 			Home: home, State: dirs.State.Path, Runtime: os.Getenv("XDG_RUNTIME_DIR"), Machine: m,
 			SlotExtra: cfg.Slots.Extra, SlotLabels: cfg.Slots.Labels,
 			Proc: peerspkg.NewProc(), StartPID: os.Getppid(), FS: identity.OSFS{},
+			PastSlots: movedSlots(dirs.State.Path), PastIDs: resumedIDs(dirs.State.Path), MarkerTags: scopeTags(cfg.Account.SmartSwitchScope),
+			Hosts: []peerspkg.AgentHost{&grokpeer.Host{State: dirs.State.Path}},
 		},
-		Enabled: cfg.Peers.Enabled, NoHubWiden: !cfg.Peers.HubMayWiden,
+		HubURL: cfg.Hub.URL, Enabled: cfg.Peers.Enabled, NoHubWiden: !cfg.Peers.HubMayWiden,
 	}, nil
 }
 
@@ -67,6 +70,8 @@ var peersEnv = func() (peerEnv, error) {
 type peerEnv struct {
 	peerspkg.Env
 	Enabled bool
+	// HubURL is hub.url: with it, a direct send (no agent) cannot know other machines.
+	HubURL string
 	// NoHubWiden is peers.hub_may_widen = false: this machine refuses a hub-signed matrix that
 	// widens (keys.md 5.4). The zero value keeps the default, true.
 	NoHubWiden bool
@@ -160,7 +165,7 @@ func peersList(args []string, stdout, stderr io.Writer) error {
 		return enc.Encode(entries)
 	}
 	if len(entries) == 0 && *tag != "" {
-		fmt.Fprintf(stdout, "No session you may message holds tag %s.\n", *tag)
+		fmt.Fprintf(stdout, "No session you may message holds tag %s. %s\n", *tag, peerspkg.NoHolderHint)
 		return nil
 	}
 	if len(entries) == 0 {
@@ -372,7 +377,7 @@ func peersDeliver(pe peerEnv, caller peerspkg.Caller, to, text string, ttl time.
 		if rf := rep.Refusal(); rf != nil {
 			return peerspkg.SendResult{}, rf, nil
 		}
-		res := peerspkg.SendResult{Msg: rep.Msg, Thread: rep.Thread, Target: peerspkg.Session{Handle: rep.To}, HeldLikely: rep.HeldLikely}
+		res := peerspkg.SendResult{Msg: rep.Msg, Thread: rep.Thread, Target: peerspkg.Session{Handle: rep.To}, HeldLikely: rep.HeldLikely, Via: rep.Via}
 		if rep.Status == "queued" {
 			res.Status, res.Offline, res.Unconfirmed = "queued", rep.Detail == "offline", rep.Detail == "unconfirmed"
 			res.Expires, _ = time.Parse(time.RFC3339, rep.Expires)
@@ -381,6 +386,10 @@ func peersDeliver(pe peerEnv, caller peerspkg.Caller, to, text string, ttl time.
 	case !errors.Is(err, agent.ErrNoAgent):
 		return peerspkg.SendResult{}, nil, fmt.Errorf("wy agent: %w", err)
 	}
-	res, rf := pe.Env.Send(caller, to, text)
+	env := pe.Env
+	if env.Remote == nil && pe.HubURL != "" {
+		env.HubUnasked = errors.New("the wy agent is not running: wy agent enable")
+	}
+	res, rf := env.Send(caller, to, text)
 	return res, rf, nil
 }

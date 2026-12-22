@@ -66,6 +66,9 @@ type Options struct {
 	// WarpColour maps a seat colour to Warp's colour name; nil is board's built-in table.
 	// wy passes internal/warp's, the table the tab configs use.
 	WarpColour func(hex string) string
+	// Drains and Offs: board.Options.Drains and Offs.
+	Drains func() map[string]time.Time
+	Offs   func() map[string]bool
 	// Loc is the zone of the reset times shown; nil is time.Local.
 	Loc *time.Location
 	// Now, Backoff, PingTimeout and FetchTimeout are test seams (zero: the T3 values).
@@ -287,7 +290,7 @@ func (s *Source) compose(st *state) (board.View, bool) {
 		hub.OfflineSince = nil
 		v := s.o.Build(BuildInput{
 			Now: now, Loc: s.o.Loc, Machine: s.o.Machine, ThisSession: s.o.ThisSession, Hub: hub, Source: board.SourceHub,
-			IncludeEnded: s.o.IncludeEnded, WarpColour: s.o.WarpColour,
+			IncludeEnded: s.o.IncludeEnded, WarpColour: s.o.WarpColour, Drains: s.o.Drains, Offs: s.o.Offs,
 			Seats: st.seats, Sessions: st.sessions, MachineCount: len(liveMachines(st.ov)),
 		})
 		st.lastHub, st.unsaved = &v, true
@@ -324,7 +327,7 @@ func (s *Source) compose(st *state) (board.View, bool) {
 // boardOptions are the builder options of this source at now.
 func (s *Source) boardOptions(now time.Time) board.Options {
 	return board.Options{Now: now, Loc: s.o.Loc, Machine: s.o.Machine, SessionID: s.o.ThisSession,
-		IncludeEnded: s.o.IncludeEnded, WarpColour: s.o.WarpColour}
+		IncludeEnded: s.o.IncludeEnded, WarpColour: s.o.WarpColour, Drains: s.o.Drains, Offs: s.o.Offs}
 }
 
 func (s *Source) maybeSave(st *state, now time.Time, force bool) {
@@ -499,7 +502,7 @@ func statusErr(resp *http.Response) error {
 // fetchAll is T3's order: overview, then accounts, then sessions.
 func (s *Source) fetchAll(ctx context.Context) (snapshot, error) {
 	var snap snapshot
-	if err := s.get(ctx, "/v1/overview", &snap.ov); err != nil {
+	if err := s.get(ctx, "/v1/overview?provider=all", &snap.ov); err != nil {
 		return snap, err
 	}
 	seats, err := s.fetchAccounts(ctx)
@@ -546,7 +549,7 @@ func (s *Source) fetchAccounts(ctx context.Context) ([]wireSeat, error) {
 	var as struct {
 		Accounts []wireSeat `json:"accounts"`
 	}
-	if err := s.get(ctx, "/v1/accounts", &as); err != nil {
+	if err := s.get(ctx, "/v1/accounts?provider=all", &as); err != nil {
 		return nil, err
 	}
 	return as.Accounts, nil

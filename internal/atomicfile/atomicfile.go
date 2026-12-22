@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"time"
 )
 
 // TempName is the transient name used while writing target: ".<base>.<random>.tmp".
@@ -86,5 +88,24 @@ func syncDir(dir string) {
 	if d, err := os.Open(dir); err == nil {
 		_ = d.Sync()
 		_ = d.Close()
+	}
+}
+
+var tempRe = regexp.MustCompile(`^\..+\.[0-9a-f]{12}\.tmp$`)
+
+// RemoveStale deletes the temporary files TempName names in dir (not in its subfolders) that a
+// killed process left behind: regular files last written more than age ago.
+func RemoveStale(dir string, age time.Duration, now time.Time) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range ents {
+		if !e.Type().IsRegular() || !tempRe.MatchString(e.Name()) {
+			continue
+		}
+		if fi, err := e.Info(); err == nil && now.Sub(fi.ModTime()) > age {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
 	}
 }

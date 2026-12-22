@@ -4,7 +4,10 @@
 //   #/sessions               Sessions (?filter=open|needs_you|working|done|ended|all, ?by=machine|project, ?machine=<id>)
 //   #/sessions/<id>          Session (?alert=<alert id>)
 //   #/accounts               Accounts (?seat=<id>)
+//   #/accounts/<provider>    Accounts, that provider's tab (grok, agy)
+//   #/fit                    Fit: pass rate, n and cost per provider and model, per task kind
 //   #/machines               Machines (?machine=<id>)
+//   #/switches               Switches: the Smart Account Switch log (?machine, ?account, ?session, ?mode=auto|manual, ?result=failed, ?range=24h|7d|30d|all|custom, ?from, ?to)
 //   #/more                   More
 //   #/more/alerts            Alerts and rules
 //   #/more/settings          Settings
@@ -23,8 +26,8 @@ export const PUBLIC_VIEWS = new Set(['login', 'pair', 'owner']);
 
 // Which bottom-tab (phone) is lit for a page.
 export const TAB_OF = {
-  now: 'now', sessions: 'sessions', accounts: 'accounts',
-  machines: 'more', alerts: 'more', settings: 'more', devices: 'more', peers: 'more', keys: 'more', analytics: 'more', more: 'more',
+  now: 'now', sessions: 'sessions', accounts: 'accounts', fit: 'more',
+  machines: 'more', switches: 'more', alerts: 'more', settings: 'more', devices: 'more', peers: 'more', keys: 'more', analytics: 'more', more: 'more',
   notfound: '',
 };
 
@@ -41,10 +44,13 @@ export function parseRoute(hash) {
   if (a === 'alerts' && b) return { page: 'alerts', view: 'alertRedirect', id: b, query };
   if (a === 'sessions' && b) return { page: 'sessions', view: 'session', id: b, query };
   const notFound = { page: 'notfound', view: 'notfound', query };
+  if (a === 'accounts' && b && parts.length === 2) return { page: 'accounts', view: 'accounts', tab: b, query };
   if (parts.length > (a === 'more' ? 2 : 1)) return notFound;
   if (a === 'sessions') return { page: 'sessions', view: 'sessions', query };
   if (a === 'accounts') return { page: 'accounts', view: 'accounts', query };
+  if (a === 'fit') return { page: 'fit', view: 'fit', query };
   if (a === 'machines') return { page: 'machines', view: 'machines', query };
+  if (a === 'switches') return { page: 'switches', view: 'switches', query };
   if (a === 'more') {
     if (b === 'alerts') return { page: 'alerts', view: 'alerts', query };
     if (b === 'settings') return { page: 'settings', view: 'settings', query };

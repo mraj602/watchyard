@@ -1,0 +1,458 @@
+# Capability facts: one table per "<provider>/<model>" the provider CLIs list.
+#
+# FACTS ONLY. Allowed keys: efforts, context_tokens, price_input, price_output,
+# price_cache_read, price_note, price_relative, quota_group, plan_limits, quality, source.
+# Any value nobody can cite is the string "unknown". Prices are USD per million tokens and
+# need a `source`. `quality` is always "unknown": how well a model does a kind of task is
+# measured from recorded jobs (`wy job measure`), never written here. There is no
+# strengths/notes field on purpose. capability_test.go enforces all of this.
+
+# ---- grok: ids from `grok models`; efforts and context from grok's models_cache.json ----
+
+["grok/grok-4.7"]
+efforts = ["xhigh", "high", "medium", "low"]
+context_tokens = [256000, 500000]
+price_input = "unknown"
+price_output = "unknown"
+price_cache_read = "unknown"
+price_note = "grok reports a per-session cost (costUsdTicks, 1e-10 USD) in `grok usage <id>`"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "~/.grok/models_cache.json reasoning_efforts and context_windows (read 2026-11-28)"
+
+["grok/grok-4.7-build-fast"]
+efforts = ["xhigh", "high", "medium", "low"]
+context_tokens = [256000, 500000]
+price_input = "unknown"
+price_output = "unknown"
+price_cache_read = "unknown"
+price_note = "grok reports a per-session cost (costUsdTicks, 1e-10 USD) in `grok usage <id>`"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "~/.grok/models_cache.json reasoning_efforts and context_windows (read 2026-11-28)"
+
+["grok/grok-4.6"]
+efforts = ["xhigh", "high", "medium", "low"]
+context_tokens = [256000, 500000]
+price_input = "unknown"
+price_output = "unknown"
+price_cache_read = "unknown"
+price_note = "grok reports a per-session cost (costUsdTicks, 1e-10 USD) in `grok usage <id>`"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "~/.grok/models_cache.json reasoning_efforts and context_windows (read 2026-11-28)"
+
+["grok/grok-4.5"]
+efforts = ["high", "medium", "low"]
+context_tokens = [256000, 500000]
+price_input = "unknown"
+price_output = "unknown"
+price_cache_read = "unknown"
+price_note = "grok reports a per-session cost (costUsdTicks, 1e-10 USD) in `grok usage <id>`"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "~/.grok/models_cache.json reasoning_efforts and context_windows (read 2026-11-28)"
+
+# ---- agy: ids from `agy models`; the effort is part of the id; quota groups from /usage ----
+
+["agy/gemini-4-hydrogen-low"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = "unknown"
+price_output = "unknown"
+price_cache_read = "unknown"
+price_note = "plan quota; agy reports no per-token price"
+price_relative = "unknown"
+quota_group = "Gemini Models"
+plan_limits = "unknown"
+quality = "unknown"
+source = "`agy models` and `agy -p /usage` group names (internal/provider/agy QuotaGroup)"
+
+["agy/gemini-4-hydrogen-medium"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = "unknown"
+price_output = "unknown"
+price_cache_read = "unknown"
+price_note = "plan quota; agy reports no per-token price"
+price_relative = "unknown"
+quota_group = "Gemini Models"
+plan_limits = "unknown"
+quality = "unknown"
+source = "`agy models` and `agy -p /usage` group names (internal/provider/agy QuotaGroup)"
+
+["agy/gemini-4-hydrogen-high"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = "unknown"
+price_output = "unknown"
+price_cache_read = "unknown"
+price_note = "plan quota; agy reports no per-token price"
+price_relative = "unknown"
+quota_group = "Gemini Models"
+plan_limits = "unknown"
+quality = "unknown"
+source = "`agy models` and `agy -p /usage` group names (internal/provider/agy QuotaGroup)"
+
+["agy/gemini-4-hydrogen-xhigh"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = "unknown"
+price_output = "unknown"
+price_cache_read = "unknown"
+price_note = "plan quota; agy reports no per-token price"
+price_relative = "unknown"
+quota_group = "Gemini Models"
+plan_limits = "unknown"
+quality = "unknown"
+source = "`agy models` and `agy -p /usage` group names (internal/provider/agy QuotaGroup)"
+
+["agy/gemini-3.8-flash-low"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = "unknown"
+price_output = "unknown"
+price_cache_read = "unknown"
+price_note = "plan quota; agy reports no per-token price"
+price_relative = "unknown"
+quota_group = "Gemini Models"
+plan_limits = "unknown"
+quality = "unknown"
+source = "`agy models` and `agy -p /usage` group names (internal/provider/agy QuotaGroup)"
+
+["agy/gemini-3.8-flash-medium"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = "unknown"
+price_output = "unknown"
+price_cache_read = "unknown"
+price_note = "plan quota; agy reports no per-token price"
+price_relative = "unknown"
+quota_group = "Gemini Models"
+plan_limits = "unknown"
+quality = "unknown"
+source = "`agy models` and `agy -p /usage` group names (internal/provider/agy QuotaGroup)"
+
+["agy/gemini-3.8-flash-high"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = "unknown"
+price_output = "unknown"
+price_cache_read = "unknown"
+price_note = "plan quota; agy reports no per-token price"
+price_relative = "unknown"
+quota_group = "Gemini Models"
+plan_limits = "unknown"
+quality = "unknown"
+source = "`agy models` and `agy -p /usage` group names (internal/provider/agy QuotaGroup)"
+
+["agy/claude-sonnet-4-6"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = "unknown"
+price_output = "unknown"
+price_cache_read = "unknown"
+price_note = "plan quota; agy reports no per-token price"
+price_relative = "unknown"
+quota_group = "Claude and GPT models"
+plan_limits = "unknown"
+quality = "unknown"
+source = "`agy models` and `agy -p /usage` group names (internal/provider/agy QuotaGroup)"
+
+["agy/claude-opus-4-6-thinking"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = "unknown"
+price_output = "unknown"
+price_cache_read = "unknown"
+price_note = "plan quota; agy reports no per-token price"
+price_relative = "unknown"
+quota_group = "Claude and GPT models"
+plan_limits = "unknown"
+quality = "unknown"
+source = "`agy models` and `agy -p /usage` group names (internal/provider/agy QuotaGroup)"
+
+["agy/gpt-oss-120b-medium"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = "unknown"
+price_output = "unknown"
+price_cache_read = "unknown"
+price_note = "plan quota; agy reports no per-token price"
+price_relative = "unknown"
+quota_group = "Claude and GPT models"
+plan_limits = "unknown"
+quality = "unknown"
+source = "`agy models` and `agy -p /usage` group names (internal/provider/agy QuotaGroup)"
+
+# ---- claude: the aliases Claude Code accepts (internal/provider/claude Models) ----
+# An alias moves to newer models over time, so it carries no price.
+
+["claude/opus"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = "unknown"
+price_output = "unknown"
+price_cache_read = "unknown"
+price_note = "alias; the price is that of the model it resolves to"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+
+["claude/sonnet"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = "unknown"
+price_output = "unknown"
+price_cache_read = "unknown"
+price_note = "alias; the price is that of the model it resolves to"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+
+["claude/haiku"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = "unknown"
+price_output = "unknown"
+price_cache_read = "unknown"
+price_note = "alias; the price is that of the model it resolves to"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+
+# ---- claude: full ids with the API-equivalent rates Watchyard already uses ----
+# Prices are copied from internal/scan/pricing.go (the `wy scan` cost yardstick, a port of
+# core/pricing.js); the test checks they stay equal. Subscriptions are not billed per token.
+
+["claude/claude-fable-5-1"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = 10.0
+price_output = 50.0
+price_cache_read = 0.25
+price_note = "API-equivalent USD per million tokens; plan accounts use quota, not dollars"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "internal/scan/pricing.go rates (port of core/pricing.js)"
+
+["claude/claude-mythos-5-1"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = 10.0
+price_output = 50.0
+price_cache_read = 0.25
+price_note = "API-equivalent USD per million tokens; plan accounts use quota, not dollars"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "internal/scan/pricing.go rates (port of core/pricing.js)"
+
+["claude/claude-fable-5"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = 10.0
+price_output = 50.0
+price_cache_read = 1.0
+price_note = "API-equivalent USD per million tokens; plan accounts use quota, not dollars"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "internal/scan/pricing.go rates (port of core/pricing.js)"
+
+["claude/claude-mythos-5"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = 10.0
+price_output = 50.0
+price_cache_read = 1.0
+price_note = "API-equivalent USD per million tokens; plan accounts use quota, not dollars"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "internal/scan/pricing.go rates (port of core/pricing.js)"
+
+["claude/claude-opus-5-5"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = 4.0
+price_output = 20.0
+price_cache_read = 0.2
+price_note = "API-equivalent USD per million tokens; plan accounts use quota, not dollars"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "internal/scan/pricing.go rates (port of core/pricing.js)"
+
+["claude/claude-opus-5"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = 5.0
+price_output = 25.0
+price_cache_read = 0.5
+price_note = "API-equivalent USD per million tokens; plan accounts use quota, not dollars"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "internal/scan/pricing.go rates (port of core/pricing.js)"
+
+["claude/claude-opus-4-8"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = 5.0
+price_output = 25.0
+price_cache_read = 0.5
+price_note = "API-equivalent USD per million tokens; plan accounts use quota, not dollars"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "internal/scan/pricing.go rates (port of core/pricing.js)"
+
+["claude/claude-opus-4-7"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = 5.0
+price_output = 25.0
+price_cache_read = 0.5
+price_note = "API-equivalent USD per million tokens; plan accounts use quota, not dollars"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "internal/scan/pricing.go rates (port of core/pricing.js)"
+
+["claude/claude-opus-4-6"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = 5.0
+price_output = 25.0
+price_cache_read = 0.5
+price_note = "API-equivalent USD per million tokens; plan accounts use quota, not dollars"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "internal/scan/pricing.go rates (port of core/pricing.js)"
+
+["claude/claude-opus-4-5"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = 5.0
+price_output = 25.0
+price_cache_read = 0.5
+price_note = "API-equivalent USD per million tokens; plan accounts use quota, not dollars"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "internal/scan/pricing.go rates (port of core/pricing.js)"
+
+["claude/claude-opus-4"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = 15.0
+price_output = 75.0
+price_cache_read = 1.5
+price_note = "API-equivalent USD per million tokens; plan accounts use quota, not dollars"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "internal/scan/pricing.go rates (port of core/pricing.js)"
+
+["claude/claude-sonnet-5-5"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = 2.0
+price_output = 10.0
+price_cache_read = 0.2
+price_note = "API-equivalent USD per million tokens; plan accounts use quota, not dollars"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "internal/scan/pricing.go rates (port of core/pricing.js)"
+
+["claude/claude-sonnet-5"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = 2.0
+price_output = 10.0
+price_cache_read = 0.2
+price_note = "API-equivalent USD per million tokens; plan accounts use quota, not dollars"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "internal/scan/pricing.go rates (port of core/pricing.js)"
+
+["claude/claude-sonnet-4"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = 3.0
+price_output = 15.0
+price_cache_read = 0.3
+price_note = "API-equivalent USD per million tokens; plan accounts use quota, not dollars"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "internal/scan/pricing.go rates (port of core/pricing.js)"
+
+["claude/claude-haiku-5-5"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = 0.1
+price_output = 0.5
+price_cache_read = 0.01
+price_note = "API-equivalent USD per million tokens; plan accounts use quota, not dollars"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "internal/scan/pricing.go rates (port of core/pricing.js)"
+
+["claude/claude-haiku-4-5"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = 1.0
+price_output = 5.0
+price_cache_read = 0.1
+price_note = "API-equivalent USD per million tokens; plan accounts use quota, not dollars"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "internal/scan/pricing.go rates (port of core/pricing.js)"
+
+["claude/claude-3-5-haiku"]
+efforts = "unknown"
+context_tokens = "unknown"
+price_input = 0.8
+price_output = 4.0
+price_cache_read = 0.08
+price_note = "API-equivalent USD per million tokens; plan accounts use quota, not dollars"
+price_relative = "unknown"
+quota_group = "unknown"
+plan_limits = "unknown"
+quality = "unknown"
+source = "internal/scan/pricing.go rates (port of core/pricing.js)"

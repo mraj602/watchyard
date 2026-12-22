@@ -48,7 +48,15 @@ export type Trigger =
   | 'limit_change'
   | 'usage_reset'
   | 'seat_change'
-  | 'weekly_drop';
+  | 'weekly_drop'
+  | 'session_moved'
+  | 'switch_digest'
+  | 'drain_started'
+  | 'drain_ended'
+  | 'drain_pulled';
+
+/** Notification categories (push.md): each has its own Android channel; a device can mute any of them. */
+export type NotifyCategory = 'sessions' | 'limits' | 'switch' | 'drain' | 'usage' | 'machines';
 
 /** api.yaml AlertBrief. */
 export interface AlertBrief {
@@ -156,13 +164,20 @@ export interface Window {
   unused_pct?: number | null;
   source?: 'statusline' | 'web' | 'both';
   updated_at?: Iso | null;
-  pace?: { projected_pct: number; full_at?: Iso | null; band: 'comfortable' | 'on_track' | 'fast' | 'runaway' } | null;
+  pace?: { projected_pct: number; full_at?: Iso | null; basis?: 'recent' | 'average'; rate_per_hour?: number; band: 'comfortable' | 'on_track' | 'fast' | 'runaway' } | null;
   /** current: resets ahead; reset: resets_at passed (used 0 since); idle: not started (hubs before it omit it). */
   state?: 'current' | 'reset' | 'idle';
+  /** Provider windows (providers.md): the bar's group name, e.g. "Gemini". */
+  group?: string | null;
+  /** True for a local estimate (Grok): used_pct is null and spend_usd / tokens carry the figure. */
+  estimate?: boolean;
+  spend_usd?: number | null;
+  tokens?: number | null;
 }
 
 /** api.yaml Seat.mode: the picker's use of an account. */
-export type PickMode = 'protected' | 'aggressive';
+/** `off` is stricter than protected: never picked, nothing moved in; sessions already there stay. */
+export type PickMode = 'protected' | 'aggressive' | 'off';
 
 /** api.yaml SeatPatch: what PATCH /v1/accounts/{seat} takes (owner only). A missing key leaves the field; `mode: null` is not chosen. */
 export interface SeatPatch {
@@ -171,11 +186,21 @@ export interface SeatPatch {
   order?: number;
   hidden?: boolean;
   mode?: PickMode | null;
+  /** Drain until this time (RFC 3339, in the future), or null to stop; refused with mode `off`. */
+  drain_until?: Iso | null;
 }
 
 /** api.yaml Seat (an account card). */
 export interface Seat {
   id: string;
+  /** claude, grok or agy; a hub before providers omits it (claude). */
+  provider?: string | null;
+  /** The provider's account page (https only) or null. */
+  open_url?: string | null;
+  /** Models the account can use; [] for Claude. */
+  models?: string[];
+  /** Said verbatim when the plan reading is unknown. */
+  reading_note?: string | null;
   account: string;
   org: string;
   email?: string | null;
@@ -186,6 +211,8 @@ export interface Seat {
   order?: number;
   /** How `wy account next` uses the account, the same on every machine (setup.md 8.5 Kind); null or missing: not chosen, treated as aggressive. */
   mode?: PickMode | null;
+  /** Draining (used up first) until this time; non-null only while in the future. */
+  drain_until?: Iso | null;
   hidden?: boolean;
   windows?: Window[];
   live_sessions?: number;
@@ -261,6 +288,8 @@ export type TapMode = 'auto' | 'session' | 'claude';
 /** api.yaml DevicePrefs (push.md 5.4); `widgets` turns widget refresh frames over the link on. */
 export interface DevicePrefs {
   mute?: Trigger[] | string[];
+  /** Categories this device does not get at all (the hub does not send them); missing: none muted. */
+  mute_categories?: NotifyCategory[] | string[];
   quiet_hours?: QuietHours | null;
   private?: boolean | null;
   tap?: TapMode;

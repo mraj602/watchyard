@@ -347,16 +347,15 @@ func (c wyConnector) Connect(ctx context.Context, req model.ConnectRequest) (mod
 // (records leave only through `wy outbox drain --stdio` when the hub calls), no token, and
 // the timer for the local work (scan, agents, share sync).
 func (c wyConnector) connectPull() (model.ConnectResult, error) {
-	f, err := config.Load(c.e.dirs.Config.Path)
-	if err != nil {
-		return model.ConnectResult{}, err
-	}
-	for _, kv := range [][2]string{{"hub.reach", config.ReachPull}, {"hub.url", ""}, {"hub.dial", ""}} {
-		if err := f.Set(kv[0], []string{kv[1]}); err != nil {
-			return model.ConnectResult{}, err
+	f, err := config.Update(c.e.dirs.Config.Path, c.e.dirs.State.Path, func(f *config.File) error {
+		for _, kv := range [][2]string{{"hub.reach", config.ReachPull}, {"hub.url", ""}, {"hub.dial", ""}} {
+			if err := f.Set(kv[0], []string{kv[1]}); err != nil {
+				return err
+			}
 		}
-	}
-	if err := f.Save(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return model.ConnectResult{}, err
 	}
 	fmt.Fprintf(c.e.stderr, "Set hub.reach = \"pull\" in %s: the hub pulls this machine over SSH.\n", f.Path())
@@ -413,31 +412,27 @@ func (c wyConnector) WaitHealthy(ctx context.Context, url string, seconds int) e
 // is an object of dotted keys ("share.primary", "slots.labels.<folder>", ...); a non-empty
 // key sets that one key.
 func (e *setupEnv) configSet(key string, value json.RawMessage) error {
-	f, err := config.Load(e.dirs.Config.Path)
-	if err != nil {
-		return err
-	}
-	if key != "" {
-		if err := f.SetJSON(key, value); err != nil {
-			return err
+	_, err := config.Update(e.dirs.Config.Path, e.dirs.State.Path, func(f *config.File) error {
+		if key != "" {
+			return f.SetJSON(key, value)
 		}
-		return f.Save()
-	}
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(value, &m); err != nil {
-		return fmt.Errorf("config_set: want an object of keys: %w", err)
-	}
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		if err := f.SetJSON(k, m[k]); err != nil {
-			return err
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(value, &m); err != nil {
+			return fmt.Errorf("config_set: want an object of keys: %w", err)
 		}
-	}
-	return f.Save()
+		keys := make([]string, 0, len(m))
+		for k := range m {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if err := f.SetJSON(k, m[k]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return err
 }
 
 // contentsFor returns apply.Deps.Contents for a plan: a write_file action is a launcher

@@ -110,6 +110,8 @@ button { cursor: pointer; }
 /* ---- content */
 .content { flex: 1 1 auto; min-height: 0; position: relative; overflow: auto; }
 .view-slot { position: absolute; inset: 0; }
+.agy-panel { padding: 20px 24px; }
+.agy-panel h1, .agy-panel h2 { margin-top: 0; }
 .page { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100%; }
 .page-nav {
   position: sticky; top: 0; align-self: start; display: flex; flex-direction: column; gap: 2px; padding: 20px 14px;
@@ -145,6 +147,7 @@ td.muted, .muted { color: var(--muted); }
 }
 .field input[type="color"] { width: 44px; height: 34px; padding: 2px; border: 1px solid var(--btn-border); border-radius: 8px; background: var(--panel); }
 .field input:disabled { opacity: 0.6; }
+.field select { font: inherit; font-size: 14px; color: var(--ink); background: var(--panel); border: 1px solid var(--btn-border); border-radius: 8px; padding: 6px 10px; }
 .err { color: var(--failed); font-size: 12px; }
 .switches { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; }
 

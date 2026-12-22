@@ -22,11 +22,11 @@ type CalibrationRow struct {
 	State               []byte
 }
 
-// CalibrationRows lists every seat (hidden ones too) with its calibration row.
+// CalibrationRows lists every Claude seat (hidden ones too) with its calibration row.
 func (s *Store) CalibrationRows(ctx context.Context) ([]CalibrationRow, error) {
 	rows, err := s.r.QueryContext(ctx, `SELECT se.id, se.account_uuid, se.org_uuid,
 			coalesce(c.account_uuid, ''), coalesce(c.org_uuid, ''), coalesce(c.cursor, 0), coalesce(c.lease_cursor, 0), coalesce(c.state, '')
-		FROM seat se LEFT JOIN seat_calibration c ON c.seat_id = se.id ORDER BY se.id`)
+		FROM seat se LEFT JOIN seat_calibration c ON c.seat_id = se.id WHERE se.provider = 'claude' ORDER BY se.id`)
 	if err != nil {
 		return nil, err
 	}

@@ -5,12 +5,14 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -332,3 +334,107 @@ func TestHubURL(t *testing.T) {
 }
 
 var _ = linktest.WSURL
+
+// blackhole is a TCP forwarder that can go silent: it keeps both connections open and passes
+// nothing on, as a link does after the network under it changed.
+type blackhole struct {
+	ln     net.Listener
+	silent atomic.Bool // connections made while false go silent when it turns true
+	hold   atomic.Bool // passes nothing on until it turns false again, then everything
+	mu     sync.Mutex
+	conns  []net.Conn
+	dials  atomic.Int32
+}
+
+func newBlackhole(t *testing.T, to string) *blackhole {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &blackhole{ln: ln}
+	t.Cleanup(func() {
+		ln.Close()
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		for _, c := range b.conns {
+			c.Close()
+		}
+	})
+	go func() {
+		for {
+			in, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			out, err := net.Dial("tcp", to)
+			if err != nil {
+				in.Close()
+				continue
+			}
+			b.dials.Add(1)
+			b.mu.Lock()
+			b.conns = append(b.conns, in, out)
+			b.mu.Unlock()
+			dead := b.silent.Load() // a later connection gets through again
+			pipe := func(dst, src net.Conn) {
+				buf := make([]byte, 4096)
+				for {
+					n, err := src.Read(buf)
+					if err != nil {
+						return
+					}
+					if !dead && b.silent.Load() {
+						continue // swallowed
+					}
+					for b.hold.Load() {
+						time.Sleep(10 * time.Millisecond)
+					}
+					if _, err := dst.Write(buf[:n]); err != nil {
+						return
+					}
+				}
+			}
+			go pipe(out, in)
+			go pipe(in, out)
+		}
+	}()
+	return b
+}
+
+// A link that goes silent without closing is dropped after an unanswered ping and dialled
+// again.
+func TestSilentLinkReconnects(t *testing.T) {
+	hb := newHub(t)
+	state, _ := hb.machine("a-machine")
+	b := newBlackhole(t, strings.TrimPrefix(hb.srv.URL, "http://"))
+	u, err := HubURL("http://" + b.ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _, _ := start(t, Config{State: state, URL: u, PingEvery: 50 * time.Millisecond, PongWait: 300 * time.Millisecond})
+	waitFor(t, "connected", func() bool { return c.Status().State == "connected" })
+	b.silent.Store(true)
+	waitFor(t, "a second connection", func() bool { return b.dials.Load() >= 2 && c.Status().State == "connected" })
+}
+
+// A hub that is busy with this machine's last message does not read, so it does not answer
+// pings either: one missed pong is not a dead link.
+func TestSlowHubIsKept(t *testing.T) {
+	hb := newHub(t)
+	state, _ := hb.machine("a-machine")
+	b := newBlackhole(t, strings.TrimPrefix(hb.srv.URL, "http://"))
+	u, err := HubURL("http://" + b.ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _, _ := start(t, Config{State: state, URL: u, PingEvery: 100 * time.Millisecond, PongWait: 400 * time.Millisecond})
+	waitFor(t, "connected", func() bool { return c.Status().State == "connected" })
+	b.hold.Store(true) // nothing gets through for longer than one PongWait, then all of it does
+	time.Sleep(600 * time.Millisecond)
+	b.hold.Store(false)
+	time.Sleep(500 * time.Millisecond)
+	if n := b.dials.Load(); n != 1 || c.Status().State != "connected" {
+		t.Fatalf("a slow hub was dropped: %d connections, %s", n, c.Status().State)
+	}
+}

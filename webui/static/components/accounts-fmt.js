@@ -1,7 +1,7 @@
 // Accounts page: the tighter window, what needs a look, and "most room right now" (pure; no imports).
 
 const win = (seat, key) => (seat.windows || []).find((w) => w.key === key);
-const has = (w) => !!w && w.used_pct != null && !Number.isNaN(Number(w.used_pct));
+const has = (w) => !!w && w.estimate !== true && w.used_pct != null && !Number.isNaN(Number(w.used_pct));
 
 // True when the seat has any reading at all.
 export const hasReading = (seat) => (seat.windows || []).some(has);
@@ -82,4 +82,17 @@ export function attention(seat, now = Date.now()) {
     if (p.stopped_reason) { out.push({ kind: 'other', text: 'claude.ai usage reading stopped' }); break; }
   }
   return out;
+}
+
+// The most-used window of a seat of any provider (Grok and agy keys are not five_hour or
+// seven_day): { w, used, phase } or null with no reading. Estimate windows are skipped.
+export function tighterAny(seat, now = Date.now()) {
+  let best = null;
+  for (const w of seat.windows || []) {
+    if (!has(w)) continue;
+    const phase = windowPhase(w, now);
+    const used = phase === 'current' ? Number(w.used_pct) : 0;
+    if (!best || used > best.used) best = { w, used, phase };
+  }
+  return best;
 }

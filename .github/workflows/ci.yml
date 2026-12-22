@@ -24,12 +24,12 @@ jobs:
           persist-credentials: false
 
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.x"
           cache: true
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -47,8 +47,11 @@ jobs:
       - name: go build
         run: CGO_ENABLED=0 go build ./...
 
+      # -timeout 20m: the picker and mover simulators run under -race in parallel; on a busy
+      # macOS runner the picker package took 600 s (Go's default per-package limit) where it
+      # usually takes 6 min.
       - name: go test
-        run: go test -race ./...
+        run: go test -race -timeout 20m ./...
 
       - name: spec check (schema load, OpenAPI validation)
         run: make spec-check PYTHON=python
@@ -72,7 +75,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.x"
           cache: true
@@ -95,7 +98,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22.x"
 
@@ -121,12 +124,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.x"
           cache: true
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22.x"
 
@@ -168,7 +171,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.x"
           cache: true
@@ -193,7 +196,7 @@ jobs:
           persist-credentials: false
 
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.x"
           cache: true
@@ -214,7 +217,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.x"
           cache: true
@@ -236,7 +239,7 @@ jobs:
           persist-credentials: false
 
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.x"
           cache: true
@@ -264,7 +267,7 @@ jobs:
           persist-credentials: false
 
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.x"
           cache: true
@@ -324,7 +327,9 @@ jobs:
           export USERPROFILE="$(cygpath -w "$home")" HOME="$home"
           export PATH="$out/bin:$PATH"
           mkdir -p "$home/.local/bin"
-          unzip -o -q "$out"/release/wy_*_windows_amd64.zip wy.exe -d "$home/.local/bin"
+          # Git Bash on the runner has no unzip, and its GNU tar cannot read a zip; Windows' own
+          # tar.exe (bsdtar) can.
+          "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$out"/release/wy_*_windows_amd64.zip -C "$home/.local/bin" wy.exe
           "$home/.local/bin/wy.exe" setup --yes --json --add work:amber,client --hub later --no-timer > "$RUNNER_TEMP/s1.json"
           test -f "$home/.local/bin/claude-2.cmd"
           test -f "$home/.local/bin/claude-3.cmd"

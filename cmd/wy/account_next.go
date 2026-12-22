@@ -8,6 +8,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -27,9 +29,11 @@ import (
 	"github.com/mraj602/watchyard/internal/config"
 	"github.com/mraj602/watchyard/internal/detach"
 	"github.com/mraj602/watchyard/internal/identity"
+	"github.com/mraj602/watchyard/internal/jobs"
 	"github.com/mraj602/watchyard/internal/leases"
 	"github.com/mraj602/watchyard/internal/outbox"
 	"github.com/mraj602/watchyard/internal/paths"
+	peerspkg "github.com/mraj602/watchyard/internal/peers"
 	"github.com/mraj602/watchyard/internal/picker"
 	"github.com/mraj602/watchyard/internal/record"
 	"github.com/mraj602/watchyard/internal/version"
@@ -50,8 +54,13 @@ const nextFlushEvery = 2 * time.Second
 
 var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
-// nextHubTimeout bounds all hub reads of one run.
-const nextHubTimeout = 5 * time.Second
+// nextHubTimeout bounds all hub reads of one run; moveHubTimeout those of a switch pass, which
+// runs in the background: during the hub's hourly backup GET /v1/usage took over 5 s and the
+// passes fell back to this machine's own readings (live 2026-11-25 20:06, every account stale).
+const (
+	nextHubTimeout = 5 * time.Second
+	moveHubTimeout = 20 * time.Second
+)
 
 // nextEnv is what `wy account next` reads; tests build it on temporary folders.
 type nextEnv struct {
@@ -73,6 +82,40 @@ type nextEnv struct {
 	// spawn starts `wy <args>` in the background; nil means a detached copy of this binary
 	// (none with WY_NO_SPAWN=1).
 	spawn func(args []string) error
+	// hubTimeout bounds the hub reads of one run; 0 means nextHubTimeout.
+	hubTimeout time.Duration
+	// parent is the session this command runs inside (its id), recorded on the leases so
+	// Watchyard can tell it when one of its lanes moves (setup.md 8.6, Who is told); nil means
+	// the nearest Claude Code ancestor (peers' Whoami), "" outside a session.
+	parent func() string
+	// newSID makes a session id for --exec when none is given; nil means a random UUID.
+	newSID func() string
+	// runBg runs a `claude --bg` of --exec to its end and returns what it printed; nil means
+	// a child process whose output also goes to stdout and stderr.
+	runBg func(path string, argv, env []string) (string, error)
+}
+
+// callerSession is the id of the Claude Code session this process runs inside ("" when none).
+func callerSession() string {
+	pe, err := peersEnv()
+	if err != nil {
+		return ""
+	}
+	c, rf := pe.Whoami()
+	if rf != nil {
+		return ""
+	}
+	return c.Entry.SessionID
+}
+
+// randomUUID is a version 4 UUID.
+func randomUUID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	h := hex.EncodeToString(b[:])
+	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
 }
 
 // nextAuthFresh: a cached `claude auth status` younger than this is reused, so a burst of
@@ -82,12 +125,25 @@ const nextAuthFresh = time.Minute
 func nextUsage(w io.Writer) {
 	fmt.Fprint(w, `usage: wy account next [--strategy lanes|smart|expiring|most-room|spread|fill|sticky] [--model <m>]
                        [--n <K>] [--session-id <uuid>]... [--urgent] [--expect short|medium|long|<duration>]
-                       [--expect-minutes <N>] [--expect-tokens <N>]
+                       [--expect-minutes <N>] [--expect-tokens <N>] [--parent <session id>]
                        [--env | --json | --explain] [--no-reserve] [--no-hub]
+                       [--task-kind <k>] [--provider claude|grok|agy] [--account <label>] [--exclude <label,label>]...
        wy account next [flags] --exec [-- <command> [args...]]     (default command: claude)
 --n, --session-id, --urgent and the --expect flags are for the lanes strategy (the default).
 --expect says how big each new session will be (short: under 25 min, medium: up to 2 h, long:
 over 2 h); a long session is kept off accounts whose week or 5-hour window resets first.
+--parent names the session that starts these (default: the session this runs inside, if any);
+it is told when one of them is moved to another account (from a new tmux window, pass
+--parent "$CLAUDE_CODE_SESSION_ID").
+--account places on that account (its label or folder) or on none: when it cannot take the
+session, its reason is printed and the exit is 4. --exclude leaves accounts out of the pick
+(repeatable, or comma-separated), for example so a reviewer does not run on the author's.
+With --provider grok|agy, --account names one of that provider's accounts.
+--task-kind adds the measured facts per provider and model for that kind of task (jobs
+recorded here; quality stays unknown). --provider limits them to one provider; with --exec and
+grok or agy it runs the command after -- as a wy <provider> run job, only when
+next.may_launch is true. A non-Claude provider is launched only by naming it with --provider;
+it is never picked for you. Claude picking is the same with or without these flags.
 Exit 0: every session asked for was placed. Exit 4: fewer were placed (none for one);
 launch only the printed picks. Exit 3: a --session-id is already leased or given twice.
 `)
@@ -133,6 +189,19 @@ func accountNext(e nextEnv, args []string) error {
 	expect := fs.String("expect", "", "lanes: the session's expected size, short, medium or long, or its wall time, e.g. 3h")
 	expectMin := fs.Float64("expect-minutes", 0, "lanes: the session's expected wall time in minutes")
 	expectTok := fs.Float64("expect-tokens", 0, "lanes: the session's expected tokens (input + output + cache)")
+	parentFlag := fs.String("parent", "", "the session that starts these (its id): told when one of them is moved to another account (default: the session this runs inside)")
+	taskKind := fs.String("task-kind", "", "add measured facts per provider/model for this task kind (tasks.kinds)")
+	account := fs.String("account", "", "place on this account (label or folder) or none; with --provider grok|agy --exec: run on this account")
+	var excluded []string
+	fs.Func("exclude", "leave these accounts (labels or folders, comma-separated) out of the pick; repeatable", func(v string) error {
+		for _, x := range strings.Split(v, ",") {
+			if x = strings.TrimSpace(x); x != "" {
+				excluded = append(excluded, x)
+			}
+		}
+		return nil
+	})
+	provFlag := fs.String("provider", "", "with --task-kind: limit the facts to claude, grok or agy; with --exec, launch a grok or agy job (next.may_launch)")
 	var sids []string
 	fs.Func("session-id", "the session id (a UUID) each session will get, repeatable, in pick order", func(v string) error {
 		sids = append(sids, v)
@@ -179,6 +248,9 @@ func accountNext(e nextEnv, args []string) error {
 			return bad(fmt.Sprintf("--session-id %q is not a UUID", sid))
 		}
 	}
+	if *parentFlag != "" && !uuidRe.MatchString(*parentFlag) {
+		return bad(fmt.Sprintf("--parent %q is not a session id (a UUID)", *parentFlag))
+	}
 	x, xerr := parseExpect(*expect, *expectMin, *expectTok)
 	if xerr != nil {
 		return bad(xerr.Error())
@@ -198,8 +270,45 @@ func accountNext(e nextEnv, args []string) error {
 	} else {
 		warns = append(warns, err.Error())
 	}
+	if err := checkNextAdviceFlags(cfg, *taskKind, *provFlag); err != nil {
+		return bad(err.Error())
+	}
+	if (*provFlag == "grok" || *provFlag == "agy") && len(excluded) > 0 {
+		return bad("--exclude is for Claude accounts")
+	}
+	if *doExec && (*provFlag == "grok" || *provFlag == "agy") {
+		if !cfg.Next.MayLaunch {
+			return bad("launching a " + *provFlag + " job needs next.may_launch (wy config set next.may_launch true)")
+		}
+		if len(cmdArgs) == 0 {
+			return bad("--provider " + *provFlag + " --exec needs the prompt after --")
+		}
+		if *taskKind == "" {
+			return bad("--provider " + *provFlag + " --exec needs --task-kind (the job is recorded)")
+		}
+		settings := picker.SettingsFrom(cfg.Next)
+		settings.Proposed = cfg.Slots.Modes
+		run := []string{"--task-kind", *taskKind}
+		// No signed-in account seen (not reported here): launch as before and let the
+		// launcher's own default account apply. Otherwise the picker mode decides.
+		if alts := nextAlternatives(cfg, e.dirs, settings, *taskKind, *provFlag, e.now()); len(alts) > 0 || *account != "" {
+			pick, err := picker.PickProviderAccount(alts, *provFlag, *account, e.now())
+			if err != nil {
+				return bad(err.Error())
+			}
+			fmt.Fprintf(e.stderr, "wy: using %s account %s (%s)\n", *provFlag, pick.Account, pick.Why)
+			run = []string{"--account", pick.Account, "--task-kind", *taskKind}
+		}
+		if *model != "" {
+			run = append(run, "--model", *model)
+		}
+		return nextLaunchers[*provFlag](append(run, cmdArgs...), e.stdout, e.stderr)
+	}
 	settings := picker.SettingsFrom(cfg.Next)
 	settings.Proposed = cfg.Slots.Modes
+	if *provFlag == "grok" || *provFlag == "agy" {
+		return nextProviderOffer(e, cfg, settings, *provFlag, *taskKind, *asJSON, *explain)
+	}
 	strat := *strategy
 	if strat == "" {
 		strat = settings.Strategy
@@ -207,6 +316,17 @@ func accountNext(e nextEnv, args []string) error {
 	lanes := strat == config.NextStrategyLanes
 	if !lanes && (k > 1 || len(sids) > 0 || *urgent || x != (picker.LaneExpect{})) {
 		return bad("--n above 1, --session-id, --urgent and --expect are for the lanes strategy (strategy is " + strat + ")")
+	}
+	// --exec of a new claude session without --session-id: give it one, so its lease names
+	// it from the start (the mover and the parent's notice need it).
+	if lanes && *doExec && !*noReserve && len(sids) == 0 {
+		if probe := withSessionID(cmdArgs, "x"); len(probe) != len(cmdArgs) && !isBg(cmdArgs) {
+			mk := e.newSID
+			if mk == nil {
+				mk = randomUUID
+			}
+			sids = []string{mk()}
+		}
 	}
 	now := e.now()
 
@@ -235,9 +355,21 @@ func accountNext(e nextEnv, args []string) error {
 	}
 	src.Local = ob.Samples
 	in := picker.Input{Now: now, Strategy: strat, Model: *model, Settings: settings, Candidates: picker.Candidates(slots, src),
-		Outbox: ob, N: k, SIDs: sids, Urgent: *urgent, Expect: x.Dur, HubDown: hubErr != ""}
+		Params: laneParams(cfg), Outbox: ob, N: k, SIDs: sids, Urgent: *urgent, Expect: x.Dur, HubDown: hubErr != ""}
 	if x != (picker.LaneExpect{}) {
 		in.Expects = []picker.LaneExpect{x}
+	}
+	claudeAccount := *account
+	if *provFlag == "grok" || *provFlag == "agy" {
+		claudeAccount = ""
+	}
+	if err := nameAccounts(&in, claudeAccount, excluded); err != nil {
+		fmt.Fprintln(e.stderr, "wy account next: "+err.Error()+"; nothing was recorded")
+		return exitWith(exitNoAccount, nil)
+	}
+	if lanes {
+		// setup.md 8.6, Pinned sessions; 8.5, The switch's projection.
+		in.PinReserves, in.Mover = nextSwitch(e, cfg, slots, in.Candidates, ob.Tokens, now)
 	}
 	// The seats' hub modes: kept after each hub read, used when the hub could not be read (a
 	// setting: no age limit; setup.md 8.5, Kind).
@@ -303,6 +435,23 @@ func accountNext(e nextEnv, args []string) error {
 			return nextDuplicate(e, err)
 		}
 		lines = leaseLines(res, *model, now)
+		if len(lines) > 0 {
+			pf := e.parent
+			if pf == nil {
+				pf = callerSession
+			}
+			p := *parentFlag
+			if p == "" {
+				p = pf()
+			}
+			if p != "" {
+				for i := range lines {
+					if lines[i].SessionID != p { // a --bg lane gets its id after the launch (nextBg)
+						lines[i].Parent = p
+					}
+				}
+			}
+		}
 		err = ledger.Append(lines...)
 		if err == nil {
 			err = ledger.Prune(now)
@@ -326,9 +475,40 @@ func accountNext(e nextEnv, args []string) error {
 	}
 	res.Warnings = append(warns, res.Warnings...)
 
+	var advice *picker.Advice
+	if *taskKind != "" {
+		recs, rerr := jobs.Open(e.dirs.State.Path).List()
+		if rerr != nil {
+			res.Warnings = append(res.Warnings, "jobs: "+rerr.Error())
+		}
+		facts := adviceProviderFacts(context.Background(), cfg, e.dirs, *provFlag)
+		if facts.Accounts == nil {
+			facts.Accounts = map[string][]string{}
+		}
+		if facts.Room == nil {
+			facts.Room = map[string]float64{}
+		}
+		claudeAdvice(&facts, res.Ranked)
+		var aerr error
+		if advice, aerr = buildAdvice(cfg, recs, *taskKind, *provFlag, facts.Accounts, facts.Room, now); aerr != nil {
+			return aerr
+		}
+	}
+
+	var alts []picker.Alternative
+	if *asJSON || *explain || (!*envOut && !*doExec) {
+		alts = nextAlternatives(cfg, e.dirs, settings, *taskKind, "", e.now())
+	}
+	claudeNone := len(res.Picks) == 0 || res.Waiting > 0
 	switch {
 	case *asJSON:
-		if err := picker.WriteJSON(e.stdout, picker.NewDoc(res, data, hubErr, len(lines) > 0, skipped)); err != nil {
+		doc := picker.NewDoc(res, data, hubErr, len(lines) > 0, skipped)
+		doc.Advice = advice
+		doc.Alternatives = alts
+		if doc.Alternatives == nil {
+			doc.Alternatives = []picker.Alternative{}
+		}
+		if err := picker.WriteJSON(e.stdout, doc); err != nil {
 			return err
 		}
 	case *explain:
@@ -336,13 +516,20 @@ func accountNext(e nextEnv, args []string) error {
 			return err
 		}
 	case len(res.Picks) == 0:
-		// below
+		// below: the none line goes to stderr; the alternatives and advice to stdout
+		if !*envOut && !*doExec {
+			picker.WriteAlternatives(e.stdout, alts, now, res.NextFree, true, false)
+			picker.WriteAdvice(e.stdout, advice)
+		}
 	case *envOut:
 		fmt.Fprintln(e.stdout, picker.EnvArgs(res.Picks[0].Ranked))
 	case *doExec:
 		p := res.Picks[0]
 		if p.Urgent {
 			fmt.Fprintln(e.stderr, "wy account next: urgent: "+p.Label+" passed its burst cap")
+		}
+		if isBg(cmdArgs) && len(lines) > 0 {
+			return nextBg(e, p, cmdArgs, lines[0].ID)
 		}
 		return nextExec(e, p, withSessionID(cmdArgs, p.SessionID))
 	default:
@@ -353,6 +540,12 @@ func accountNext(e nextEnv, args []string) error {
 			}
 			fmt.Fprintln(e.stdout, line)
 		}
+		picker.WriteAlternatives(e.stdout, alts, now, res.NextFree, claudeNone, false)
+		picker.WriteAdvice(e.stdout, advice)
+	}
+	if *explain {
+		picker.WriteAlternatives(e.stdout, alts, now, res.NextFree, claudeNone, true)
+		picker.WriteAdvice(e.stdout, advice)
 	}
 	for _, p := range res.Picks {
 		if p.Urgent && !*doExec {
@@ -361,11 +554,80 @@ func accountNext(e nextEnv, args []string) error {
 	}
 	if len(res.Picks) == 0 || res.Waiting > 0 {
 		if !*asJSON && !*explain {
+			if in.Only != "" {
+				fmt.Fprintln(e.stderr, "wy account next: "+namedReason(res, in, claudeAccount))
+			}
 			fmt.Fprintln(e.stderr, picker.NoneLine(res))
 		}
 		return exitWith(exitNoAccount, nil)
 	}
 	return nil
+}
+
+// nameAccounts sets --account and --exclude on in, each by a label or folder of this machine.
+// An unknown name is an error: leaving out nothing would place a reviewer on the account it
+// was to avoid.
+func nameAccounts(in *picker.Input, account string, excluded []string) error {
+	find := func(q string) []picker.Candidate {
+		var out []picker.Candidate
+		for _, c := range in.Candidates {
+			if strings.EqualFold(c.Label, q) || c.Folder == q || c.Dir == q || strings.TrimPrefix(filepath.Base(c.Dir), ".") == q || c.Key() == q {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	unknown := func(flag, q string) error {
+		return fmt.Errorf("%s %s: no such account on this machine (give a label from --explain)", flag, q)
+	}
+	for _, q := range excluded {
+		cs := find(q)
+		if len(cs) == 0 {
+			return unknown("--exclude", q)
+		}
+		if in.Exclude == nil {
+			in.Exclude = map[string]bool{}
+		}
+		for _, c := range cs {
+			in.Exclude[c.Key()] = true
+		}
+	}
+	if account == "" {
+		return nil
+	}
+	cs := find(account)
+	if len(cs) == 0 {
+		return unknown("--account", account)
+	}
+	pick := cs[0]
+	for _, c := range cs {
+		if c.LoggedIn {
+			pick = c
+			break
+		}
+	}
+	if in.Exclude[pick.Key()] {
+		return fmt.Errorf("--account %s is also left out by --exclude", account)
+	}
+	in.Only, in.OnlyDir = pick.Key(), pick.Dir
+	return nil
+}
+
+// namedReason is why the account of --account takes no session now.
+func namedReason(res picker.Result, in picker.Input, account string) string {
+	for _, r := range res.Ranked {
+		if r.Dir == in.OnlyDir {
+			why := r.Excluded
+			if why == "" {
+				why = "no room for more sessions now"
+			}
+			if r.Mode == config.NextModeOff {
+				why += " (a claude you start there yourself still runs)"
+			}
+			return account + " cannot take it: " + why
+		}
+	}
+	return account + " cannot take it"
 }
 
 // parseExpect reads --expect (a class or a wall time), --expect-minutes and --expect-tokens.
@@ -421,6 +683,11 @@ func leaseLines(res picker.Result, model string, now time.Time) []leases.Line {
 		if p.Drain {
 			fb := p.FinishBy.UTC()
 			out[len(out)-1].Drain, out[len(out)-1].FinishBy = true, &fb
+		}
+		if p.SwitchDur > 0 {
+			end := now.Add(p.SwitchDur).UTC()
+			l := &out[len(out)-1]
+			l.Expect, l.ExpectMin, l.ExpectEnd = p.SwitchClass, math.Round(p.SwitchDur.Minutes()*10)/10, &end
 		}
 	}
 	return out
@@ -581,9 +848,13 @@ func nextHub(e nextEnv, cfg config.Config, slots []picker.Slot, machine string, 
 		}
 		tr = t
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), nextHubTimeout)
+	limit := e.hubTimeout
+	if limit <= 0 {
+		limit = nextHubTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	hc := picker.HubClient{URL: cfg.Hub.URL, HTTP: &http.Client{Transport: tr, Timeout: nextHubTimeout}}
+	hc := picker.HubClient{URL: cfg.Hub.URL, HTTP: &http.Client{Transport: tr, Timeout: limit}}
 	timeout := func(err error) error {
 		if ctx.Err() != nil {
 			return errors.New("the hub did not answer in time")
@@ -617,7 +888,6 @@ func nextHub(e nextEnv, cfg config.Config, slots []picker.Slot, machine string, 
 // unset for the default view of ~/.claude. A drain pick also gets WY_FINISH_BY and
 // WY_ACCOUNT_RESET (RFC 3339 UTC; owner Q4) and its instruction line on stderr.
 func nextExec(e nextEnv, p picker.Pick, argv []string) error {
-	pick := p.Ranked
 	if len(argv) == 0 {
 		argv = []string{"claude"}
 	}
@@ -629,13 +899,25 @@ func nextExec(e nextEnv, p picker.Pick, argv []string) error {
 	if err != nil {
 		return fmt.Errorf("cannot find %s: %w", argv[0], err)
 	}
+	run := e.exec
+	if run == nil {
+		run = execWithEnv
+	}
+	return run(path, argv, execEnv(e, p))
+}
+
+// execEnv is the environment of the command of --exec, after the pick's lines on stderr.
+func execEnv(e nextEnv, p picker.Pick) []string {
+	pick := p.Ranked
 	environ := e.environ
 	if environ == nil {
 		environ = os.Environ
 	}
 	var env []string
-	for _, kv := range environ() {
-		if !strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=") && !strings.HasPrefix(kv, "WY_FINISH_BY=") && !strings.HasPrefix(kv, "WY_ACCOUNT_RESET=") {
+	// Not the variables of a session this runs inside (its id, inbox token, ...): the lane is
+	// a session of its own.
+	for _, kv := range peerspkg.WithoutSessionEnv(environ(), true) {
+		if !strings.HasPrefix(kv, "WY_FINISH_BY=") && !strings.HasPrefix(kv, "WY_ACCOUNT_RESET=") {
 			env = append(env, kv)
 		}
 	}
@@ -649,9 +931,5 @@ func nextExec(e nextEnv, p picker.Pick, argv []string) error {
 	if h := p.Hint(); h != "" {
 		fmt.Fprintln(e.stderr, "wy account next: "+h)
 	}
-	run := e.exec
-	if run == nil {
-		run = execWithEnv
-	}
-	return run(path, argv, env)
+	return env
 }

@@ -50,9 +50,9 @@ describe('the token stays in the keychain', () => {
     let rejectAll = false;
     const f = fakeFetch((url, init) => {
       if (rejectAll) return response(401, { error: `bad token ${TOKEN}`, code: 'unauthorized' });
-      if (url.endsWith('/v1/overview')) return response(200, overviewFx);
+      if (url.includes('/v1/overview?')) return response(200, overviewFx);
       if (url.includes('/v1/sessions')) return response(200, sessionsFx);
-      if (url.endsWith('/v1/accounts')) return response(200, accountsFx);
+      if (url.includes('/v1/accounts?')) return response(200, accountsFx);
       if (url.includes('/v1/alerts')) return response(200, alertsFx);
       if (url.endsWith('/v1/rules')) return response(200, rulesFx);
       if (init.method === 'DELETE') return response(204);

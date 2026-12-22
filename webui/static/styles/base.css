@@ -1,4 +1,5 @@
-/* Tokens, reset, type. Light is the default; dark follows prefers-color-scheme. */
+/* Tokens, reset, type. Light is the default; theme.js sets data-theme to
+   dark from the device's choice or, on System, from prefers-color-scheme. */
 
 :root {
   --ground: #F3F4F1;
@@ -47,40 +48,38 @@
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ground: #121416;
-    --panel: #1B1E21;
-    --ink: #ECEEEF;
-    --muted: #9AA1A8;
-    --hair: #2C3034;
-    --hair-soft: #25292C;
-    --track: #2A2E32;
-    --group: #202327;
-    --selected: #2E2A20;
-    --btn-border: #40454A;
-    --link: #E8B04B;
+:root[data-theme='dark'] {
+  --ground: #121416;
+  --panel: #1B1E21;
+  --ink: #ECEEEF;
+  --muted: #9AA1A8;
+  --hair: #2C3034;
+  --hair-soft: #25292C;
+  --track: #2A2E32;
+  --group: #202327;
+  --selected: #2E2A20;
+  --btn-border: #40454A;
+  --link: #E8B04B;
 
-    --needs: #F08A57;
-    --needs-ink: #F4A27A;
-    --needs-bg: #3A2216;
-    --working: #5B8DF0;
-    --working-ink: #86A9F5;
-    --failed: #F0877D;
-    --failed-bg: #3A1B19;
-    --ok-ink: #7CC48A;
-    --ok-bg: #1C2E21;
-    --warn-ink: #E8B04B;
-    --warn-bg: #33290F;
-    --ended-ink: #8F969D;
-    --rel-m1: #6C97F0;
-    --rel-m2: #3FB3AB;
-    --rel-m3: #D9A93C;
-    --rel-m4: #9B86F0;
-    --rel-m5: #E07BAA;
-    --rel-m6: #9AA1A8;
-    color-scheme: dark;
-  }
+  --needs: #F08A57;
+  --needs-ink: #F4A27A;
+  --needs-bg: #3A2216;
+  --working: #5B8DF0;
+  --working-ink: #86A9F5;
+  --failed: #F0877D;
+  --failed-bg: #3A1B19;
+  --ok-ink: #7CC48A;
+  --ok-bg: #1C2E21;
+  --warn-ink: #E8B04B;
+  --warn-bg: #33290F;
+  --ended-ink: #8F969D;
+  --rel-m1: #6C97F0;
+  --rel-m2: #3FB3AB;
+  --rel-m3: #D9A93C;
+  --rel-m4: #9B86F0;
+  --rel-m5: #E07BAA;
+  --rel-m6: #9AA1A8;
+  color-scheme: dark;
 }
 
 *, *::before, *::after { box-sizing: border-box; }

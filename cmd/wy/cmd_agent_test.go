@@ -72,6 +72,14 @@ func TestAgentEnableDisable(t *testing.T) {
 	if !strings.Contains(string(cfg), "enabled = true") {
 		t.Errorf("config.toml: %q", cfg)
 	}
+	// The runner reports an active unit, so enabling again restarts the running agent.
+	r.calls = nil
+	if code, out, errs = runWyArgs("agent", "enable"); code != 0 || !strings.Contains(out, "installed and restarted") {
+		t.Fatalf("enable again: %d %q %q", code, out, errs)
+	}
+	if !strings.Contains(strings.Join(r.calls, "\n"), "systemctl --user restart watchyard-agent.service") {
+		t.Errorf("running agent not restarted: %v", r.calls)
+	}
 	if code, out, _ = runWyArgs("agent", "status"); code != 0 || !strings.Contains(out, "service: installed, active") || !strings.Contains(out, "agent: not running") {
 		t.Errorf("status: %d %q", code, out)
 	}

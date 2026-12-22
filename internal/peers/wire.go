@@ -63,6 +63,10 @@ const ResumeRefusedReason = "hub_may_widen"
 type PeersListUp struct {
 	T  string `json:"t"`
 	ID string `json:"id"`
+	// Find asks also for the ended or gone sessions this address names (a session id, a
+	// prefix of at least 8 characters, a handle or an alias), answered in Ended: a send that
+	// matched no live session asks it, to say "ended" (peers.md 3.3).
+	Find string `json:"find,omitempty"`
 }
 
 // WireSession is one session of the hub's directory (peers.md 3.2, without `can`, which the
@@ -78,11 +82,14 @@ type WireSession struct {
 	Account      string   `json:"account"`
 	AccountLabel string   `json:"account_label"`
 	Aliases      []string `json:"aliases,omitempty"`
-	Machine      string   `json:"machine"` // the machine's name
-	MachineID    string   `json:"machine_id"`
-	Project      string   `json:"project"`
-	State        string   `json:"state"`
-	Device       *string  `json:"device"`
+	// MovedFrom are the aliases the session had under accounts it left (it was resumed
+	// under another account, identity.md 5.3), newest first; also in Aliases.
+	MovedFrom []string `json:"moved_from,omitempty"`
+	Machine   string   `json:"machine"` // the machine's name
+	MachineID string   `json:"machine_id"`
+	Project   string   `json:"project"`
+	State     string   `json:"state"`
+	Device    *string  `json:"device"`
 	// Tags are the session's tags at the hub (peers.md 3.4), sorted, omitted when none.
 	Tags []string `json:"tags,omitempty"`
 }
@@ -103,6 +110,9 @@ type PeersReply struct {
 	// Trust is the asking machine's trusted-sender rows at the hub, by sender (peers.md 4.1a,
 	// link.md 6.3); absent when there are none (or from a hub older than it).
 	Trust map[string]TrustState `json:"trust,omitempty"`
+	// Ended are the sessions PeersListUp.Find names that ran in the directory window and are
+	// ended or gone, this machine's own included, at most 5. A hub older than it sends none.
+	Ended []WireSession `json:"ended,omitempty"`
 }
 
 // TrustState is the hub's view of one machine's trusted sender: when the record it holds was

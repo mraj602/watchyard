@@ -72,6 +72,7 @@ Commands:
   backup             Write a consistent copy of the database (--to file)
   refold             Rebuild every session's state and times from the stored records [--dry-run]
   prune              Delete raw records and fine-grained rows older than --older-than 90d / --before DATE
+  retention          Show or set how long the hub keeps raw data ([90d|off]; off by default)
   pull               Pull servers over SSH: add|list|run|trust|enable|disable|remove|key
   export / import    Move the hub: freeze and pack it / unpack it into an empty hub
   unfreeze           Call off a move: the hub accepts records again
@@ -117,6 +118,8 @@ func Run(args []string, stdout, stderr io.Writer) error {
 		return backup(args[1:], stdout, stderr)
 	case "prune":
 		return prune(args[1:], stdout, stderr)
+	case "retention":
+		return retention(args[1:], stdout, stderr)
 	case "refold":
 		return refold(args[1:], stdout, stderr)
 	case "pull":
@@ -160,6 +163,11 @@ func parse(fs *flag.FlagSet, args []string) ([]string, error) {
 			return nil, err
 		}
 		if fs.NArg() == 0 {
+			for _, a := range pos {
+				if len(a) > 2 && strings.HasPrefix(a, "--") {
+					return nil, fmt.Errorf("%q was not read as a flag (after --?): nothing done", a)
+				}
+			}
 			return pos, nil
 		}
 		pos = append(pos, fs.Arg(0))
@@ -428,6 +436,8 @@ func serve(args []string, stdout, stderr io.Writer) error {
 		notify = eng.Notices // the usage notices (push.md 3.9)
 	}
 	go func() { defer close(cdone); calibrate.Loop(mctx, st, clk.Now, notify, logger.Printf) }()
+	rdone := make(chan struct{})
+	go func() { defer close(rdone); buildRollup(mctx, st, logger) }()
 	errc := make(chan error, 1)
 	go func() { errc <- hs.Serve(ln) }()
 	var serveErr error
@@ -457,6 +467,7 @@ func serve(args []string, stdout, stderr io.Writer) error {
 	mcancel()
 	<-mdone
 	<-cdone
+	<-rdone
 	if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 		return serveErr
 	}
@@ -574,6 +585,41 @@ func pushSenders(ctx context.Context, st *store.Store, pub string, hooks serveHo
 	return []model.Sender{wp, nf}, nil
 }
 
+// rollupBatch is how many older token rows one write transaction sums into token_rollup.
+const rollupBatch = 2000
+
+// buildRollup sums the token rows that a migration found into token_rollup (analytics.md 3),
+// in small transactions with room between them, so ingest is never held up. Until it is done
+// the reports read token_row. A hub stopped half way goes on from there.
+func buildRollup(ctx context.Context, st *store.Store, logger *log.Logger) {
+	if done, err := st.RollupDone(ctx); err != nil || done {
+		return
+	}
+	logger.Printf("analytics: summing older token rows in the background")
+	for {
+		start := time.Now()
+		done, err := st.RollupStep(ctx, rollupBatch)
+		if ctx.Err() != nil {
+			return
+		}
+		// Idle four times as long as the step took: at most a fifth of the writer's time.
+		wait := max(4*time.Since(start), 200*time.Millisecond)
+		switch {
+		case err != nil:
+			logger.Printf("analytics: %v", err)
+			wait = time.Minute
+		case done:
+			logger.Printf("analytics: token rollup is complete")
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
 // maintainEvery is how often the hub's own housekeeping runs.
 const maintainEvery = 24 * time.Hour
 
@@ -589,6 +635,7 @@ func maintain(ctx context.Context, st *store.Store, clk clock.Clock, logger *log
 			logger.Printf("maintenance: deleted %d ended pairing codes", n)
 		}
 		cancel()
+		applyRetention(ctx, st, clk.Now(), logger)
 		t := time.NewTimer(maintainEvery)
 		select {
 		case <-ctx.Done():
@@ -860,8 +907,103 @@ func prune(args []string, stdout, stderr io.Writer) error {
 	if *dry {
 		verb = "would remove"
 	}
+	for _, k := range res.RecordKinds {
+		fmt.Fprintf(stdout, "  %-16s %d records, %s\n", k.Kind, k.Count, megabytes(k.Bytes))
+	}
 	fmt.Fprintf(stdout, "before %s: %s %d records (%d hook events), %d limit samples, %d web usage responses, %d token rows, %d limit hits, %d account leases\n",
 		localtime.Format(cut), verb, res.Records, res.HookEvents, res.LimitSamples, res.WebUsage, res.TokenRows, res.LimitHits, res.AccountLeases)
-	fmt.Fprintln(stdout, "kept: seats, machines, slots, sessions and their states, usage windows, history days, devices")
+	fmt.Fprintln(stdout, "kept: seats, machines, slots, sessions and their states, usage windows, history days, devices, analytics sums")
+	fmt.Fprintln(stdout, "the database file does not shrink: freed pages are used again, so it stops growing for a while")
+	for _, b := range migrationCopies(st.Path()) {
+		fmt.Fprintf(stdout, "copy made before a migration, never removed by the hub: %s (%s)\n", b.path, megabytes(b.size))
+	}
 	return nil
+}
+
+func megabytes(n int64) string { return fmt.Sprintf("%.1f MB", float64(n)/1e6) }
+
+type fileSize struct {
+	path string
+	size int64
+}
+
+// migrationCopies lists the hub.db.pre-v*.bak files beside the database (store's copy before
+// a migration).
+func migrationCopies(db string) []fileSize {
+	ents, err := os.ReadDir(filepath.Dir(db))
+	if err != nil {
+		return nil
+	}
+	var out []fileSize
+	for _, e := range ents {
+		name := e.Name()
+		if !strings.HasPrefix(name, filepath.Base(db)+".pre-v") || !strings.HasSuffix(name, ".bak") {
+			continue
+		}
+		if fi, err := e.Info(); err == nil {
+			out = append(out, fileSize{filepath.Join(filepath.Dir(db), name), fi.Size()})
+		}
+	}
+	return out
+}
+
+// minRetention is the shortest age the hub's own pruning takes: the board, the session
+// states and calibration read the last weeks of raw rows.
+const minRetention = 30 * 24 * time.Hour
+
+// retention is `wy hub retention [<age>|off]`: opt-in pruning by the running hub.
+func retention(args []string, stdout, stderr io.Writer) error {
+	fs, db := newFlags("retention", stderr)
+	pos, err := parse(fs, args)
+	if err != nil || len(pos) > 1 {
+		fmt.Fprintln(stderr, "usage: wy hub retention [90d|off] [--db hub.db]")
+		return ErrUsage
+	}
+	if len(pos) == 1 && pos[0] != "off" {
+		d, err := ParseAge(pos[0])
+		if err != nil {
+			return err
+		}
+		if d < minRetention {
+			return errors.New("the hub keeps at least 30d; use `wy hub prune` to delete more by hand")
+		}
+	}
+	ctx := context.Background()
+	st, err := openStore(ctx, *db, nil)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	if len(pos) == 1 {
+		v, _ := json.Marshal(pos[0])
+		if err := st.PutPushSetting(ctx, settingRetention, v); err != nil {
+			return err
+		}
+	}
+	if v := st.AlertSettingString(ctx, settingRetention); v != "" && v != "off" {
+		fmt.Fprintf(stdout, "retention: the hub deletes raw data older than %s, once a day\n", v)
+	} else {
+		fmt.Fprintln(stdout, "retention: off, the hub deletes nothing")
+	}
+	return nil
+}
+
+// settingRetention is the setting `wy hub retention` writes: an age such as "90d", or "off".
+const settingRetention = "hub.retention"
+
+// applyRetention prunes what hub.retention no longer keeps; nothing while it is unset.
+func applyRetention(ctx context.Context, st *store.Store, now time.Time, logger *log.Logger) {
+	v := st.AlertSettingString(ctx, settingRetention)
+	d, err := ParseAge(v)
+	if err != nil || d < minRetention {
+		return
+	}
+	res, err := st.Prune(ctx, now.Add(-d), false)
+	switch {
+	case err != nil && ctx.Err() == nil:
+		logger.Printf("maintenance: retention %s: %v", v, err)
+	case err == nil && res.Records+res.TokenRows+res.LimitSamples+res.WebUsage > 0:
+		logger.Printf("maintenance: retention %s: deleted %d records, %d token rows, %d limit samples, %d web usage responses",
+			v, res.Records, res.TokenRows, res.LimitSamples, res.WebUsage)
+	}
 }

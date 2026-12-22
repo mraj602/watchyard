@@ -135,6 +135,7 @@ one folder.
   next/leases/<YYYY-MM-DD>.jsonl  wy account next: the lease ledger, append-only day files (UTC),
                                mode 0600, kept 8 days (setup.md 8.5); wy hook appends launched/ended
   next/leases.lock             held while wy account next reads the ledger, ranks and appends
+  config.lock                  held while a wy command loads, changes and saves config.toml
   next/calibration.json        wy account next: the calibration factors last read from the hub, per seat,
                                mode 0600, used for 7 days when the hub cannot be read (setup.md 8.5)
   next/hub_leases.json         wy account next: other machines' leases last read from the hub, per seat,
@@ -145,6 +146,17 @@ one folder.
                                wrote, mode 0600, to skip repeats within 15 minutes (setup.md 8.5)
   board/last-view.json         last board view shown, mode 0600 (terminal.md T3)
   term/title-<session>.json    last tab title per session, pruned after 7 days by wy tick (terminal.md T6)
+  move/moves.jsonl             Smart Account Switch: every move, mode 0600 (setup.md 8.6)
+  move/notes/<session>.json    the one-line note the moved session's SessionStart hook prints once
+  move/runs/<pid>.json, move/orders/<pid>.json  wy run wrappers and their relaunch orders
+  move/steps/<session>/<id>    one tool call of a session: start and end (step hooks; ended ones kept a day)
+  move/pass.lock               held while a Smart Account Switch pass plans (one at a time)
+  move/locks/<session>.lock    held while a move of the session waits for its step and runs
+  move/waits/<session>         when a mid-turn move of the session began waiting (across passes)
+  move/pins.json               retired: pins of the old wy move --pin-account, left in place and
+                               not read (pins come from Claude Code's <config dir>/jobs/pins.json)
+  move/logs/<session>.log      output of a moved headless session
+  move.stamp                   wy tick's last Smart Account Switch pass (every 2 minutes)
   keys/                        mode 0700: device.json, owner.sealed (owner machine), owner.pub, hub.pub,
                                certs.json, matrix.json, revocations.json (keys.md 10)
   hub_sign.key                 hub machine only: the hub signing key, mode 0600, exported with the hub (keys.md 3.4)
@@ -236,6 +248,15 @@ mcp_exclude = []
 [peers]                                      # (peers.md 2.4, 8.5)
 enabled = false                              # wy hook writes the session files; wy peers works only when true
 delivery = "honest"                          # honest | accept | courier (peers.md 8.5)
+
+[account]                                    # Smart Account Switch (setup.md 8.6)
+smart_switch = false                         # on: wy tick moves sessions predicted to hit a limit before its reset
+move_launch = ""                             # command a moved session starts with ({dir}, {n}, {label})
+smart_switch_scope = "all"                   # which sessions may move: all | tag:<tag> | sessions:<id>,...
+move_orgs = "any"                            # any | same-first | same: may a session move to another organisation
+move_allow_account_switch = "same-org"       # off | same-org | any: when a moved -p session gets --allow-account-switch
+move_cap_5h = 95                             # and the other move_* numbers of setup.md 8.6 (caps, burn window,
+                                             # spike filter, cooldown, no-return, account rate, notices)
 
 [next]                                       # wy account next (setup.md 8.5)
 strategy = "lanes"                           # lanes | smart | expiring | most-room | spread | fill | sticky

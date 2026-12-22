@@ -404,6 +404,9 @@ test('Electron smoke S1–S11, S14, S15', { timeout: 15 * 60_000 }, async (t) =>
     await run.shell.screenshot({ path: path.join(out, 's14-hub-notice.png') });
     // "+" offers the account next to the blank tab.
     await run.shell.locator('[data-fk="add-tab"]').click();
+    for (const k of ['add-claude', 'add-grok', 'add-agy']) await run.shell.locator(`[data-fk="${k}"]`).waitFor({ timeout: 10_000 });
+    await run.shell.screenshot({ path: path.join(out, 's14-add-menu.png') });
+    await run.shell.locator('[data-fk="add-claude"]').click();
     await run.shell.locator('[data-fk="add-for-claude-7"]').waitFor({ timeout: 10_000 });
     assert.equal(await run.shell.evaluate(() => !!document.querySelector('#new-tab-name')), true, 'the blank "New tab" form stays');
     await run.shell.screenshot({ path: path.join(out, 's14-add-dialog.png') });

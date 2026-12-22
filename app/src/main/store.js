@@ -18,11 +18,11 @@
 
 import { APP_STATE_V, FILE_MODE, TAB_ID_RE } from '../shared/constants.js';
 
-const DEFAULT_SETTINGS = Object.freeze({ keep_running: true, notifications: true, start_hidden: false, close_notice_shown: false });
+const DEFAULT_SETTINGS = Object.freeze({ keep_running: true, notifications: true, start_hidden: false, close_notice_shown: false, theme: 'system', mute_categories: Object.freeze([]) });
 
 /** The state of a first start. */
 export function emptyState() {
-  return { v: APP_STATE_V, tabs: [], settings: { ...DEFAULT_SETTINGS } };
+  return { v: APP_STATE_V, tabs: [], settings: { ...DEFAULT_SETTINGS, mute_categories: [] } };
 }
 
 const isPlainObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);

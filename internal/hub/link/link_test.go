@@ -317,6 +317,32 @@ func TestRateLimitAndFrozen(t *testing.T) {
 	}
 }
 
+// A machine that stops answering pings is dropped long before the idle timeout; one that
+// reads stays.
+func TestHubPingsMachines(t *testing.T) {
+	f := newFix(t, func(c *Config) { c.PingEvery, c.PongWait = 50*time.Millisecond, 300*time.Millisecond })
+	silent, live := f.machine(10), f.machine(11)
+	f.dial(silent) // never reads again, so no pong
+	c := f.dial(live)
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	go func() {
+		for {
+			if _, err := c.Next(ctx); err != nil {
+				return
+			}
+		}
+	}()
+	// Closing waits up to 5 s for the silent peer's close frame, as long as one waitFor.
+	for i := 0; i < 1000 && f.state(silent).LastClose == ""; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	waitFor(t, "last_close", func() bool { return f.state(silent).LastClose == "4408 idle" })
+	if got := f.state(live).LastClose; got != "" {
+		t.Fatalf("the reading machine was closed: %q", got)
+	}
+}
+
 func TestSupersedeIdleAndLimits(t *testing.T) {
 	f := newFix(t, func(c *Config) { c.Idle = 300 * time.Millisecond })
 	m := f.machine(10)
