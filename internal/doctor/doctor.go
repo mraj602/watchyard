@@ -81,6 +81,9 @@ type Options struct {
 	// HubListen is the hub's listen address for hints; "" = the installed hub service's
 	// --listen (service.InstalledListen). Tests set it.
 	HubListen string
+	// Untrusted lists the live sessions' folders that an account the switch may use does not
+	// trust (cmd/wy reads them as the switch does); asked only while the switch is on.
+	Untrusted func() []UntrustedFolder
 }
 
 func (o *Options) now() time.Time {
@@ -132,6 +135,7 @@ func Run(ctx context.Context, o Options) Report {
 	checkSymlinks(&rep, o, slots)
 	checkSetup(&rep, o, cfg, slots)
 	checkTimerUnit(&rep, o, cfg)
+	checkTrust(&rep, o, cfg)
 	checkAgent(&rep, o, cfg)
 	checkOutbox(&rep, o, cfg)
 	checkMachine(ctx, &rep, o, cfg)

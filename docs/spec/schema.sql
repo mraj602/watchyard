@@ -650,7 +650,8 @@ CREATE TABLE token_rollup_state (
   id            INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
   upto_ts       INTEGER NOT NULL,
   upto_key      TEXT    NOT NULL,
-  done          INTEGER NOT NULL CHECK (done IN (0, 1))
+  done          INTEGER NOT NULL CHECK (done IN (0, 1)),
+  pruned_to     INTEGER NOT NULL DEFAULT 0       -- token rows before this may be pruned (0 = never)
 ) STRICT;
 -- A new database has its one token_rollup_state row with done = 1 (migration 28).
 

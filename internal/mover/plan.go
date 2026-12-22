@@ -390,9 +390,11 @@ type Input struct {
 
 // Grant is a new lane leased on an account.
 type Grant struct {
-	Session string // "" when not named yet (claude --bg)
+	Session string // "" when not named (no --session-id, or claude --bg before it is bound)
 	Account string
 	At      time.Time
+	// Expected is how much longer its lease says it runs (0: unknown).
+	Expected time.Duration
 }
 
 // RestartWait is how long a moved session that is not listed counts as still on its way.
@@ -402,11 +404,12 @@ const RestartWait = 3 * time.Minute
 // ledger's unlaunched time).
 const GrantWait = 10 * time.Minute
 
-// unseen is, per account, the burn on its way that neither the meter nor the session list
+// unseen is, per account, the sessions on their way that neither the meter nor the session list
 // shows: sessions moved there within RestartWait that are not listed yet (still restarting), at
 // the burn they moved with, and lanes granted within GrantWait whose session has not started,
-// at LaneRate.
-func (p Params) unseen(in Input) map[string]float64 {
+// at LaneRate. A grant without a session id is taken as started when a session no grant names
+// started on its account since.
+func (p Params) unseen(in Input) map[string][]Session {
 	listed := map[string]bool{}
 	for _, s := range in.Sessions {
 		listed[s.ID] = true
@@ -424,16 +427,29 @@ func (p Params) unseen(in Input) map[string]float64 {
 			last[r.Session] = r
 		}
 	}
-	out := map[string]float64{}
+	out := map[string][]Session{}
 	for id, r := range last {
 		if !listed[id] && !forked[r.To+" "+r.At.String()] && r.RateKnown && r.To != "" && in.Now.Sub(r.At) < RestartWait {
-			out[r.To] += math.Max(0, r.Rate)
+			out[r.To] = append(out[r.To], Session{ID: id, Account: r.To, Rate: math.Max(0, r.Rate)})
 		}
+	}
+	taken := map[string]bool{} // sessions that answer for a grant
+	for _, g := range in.Granted {
+		taken[g.Session] = true
+	}
+	started := func(g Grant) bool {
+		for _, s := range in.Sessions {
+			if s.Account == g.Account && !taken[s.ID] && !s.Started.IsZero() && !s.Started.Before(g.At) {
+				taken[s.ID] = true
+				return true
+			}
+		}
+		return false
 	}
 	for _, g := range in.Granted {
 		if !listed[g.Session] && in.Now.Sub(g.At) < GrantWait {
-			if _, moved := last[g.Session]; !moved || g.Session == "" {
-				out[g.Account] += math.Max(0, in.LaneRate)
+			if _, moved := last[g.Session]; g.Session == "" && !started(g) || g.Session != "" && !moved {
+				out[g.Account] = append(out[g.Account], Session{ID: g.Session, Account: g.Account, Rate: math.Max(0, in.LaneRate), Expected: g.Expected})
 			}
 		}
 	}
@@ -487,8 +503,9 @@ type Projection struct {
 	StaleFor time.Duration `json:",omitempty"`
 	// Left: it stays over its target after this pass's moves because no move can lower it
 	// further ("only pinned burn left ...").
-	Left  string `json:",omitempty"`
-	ratio float64
+	Left    string `json:",omitempty"`
+	ratio   float64
+	pastAim bool // a draining account's week would pass its aim (destination)
 	// nextFit: a destination check's time under its 5-hour cap counting the window after its
 	// reset (DestResetWithin; 0: not counted), for fitFor.
 	nextFit time.Duration
@@ -535,6 +552,9 @@ type Move struct {
 	// Pull: pulled onto an account the owner drains (its text, "draining (owner, until
 	// 23:59)"); its source was not over its caps.
 	Pull string `json:",omitempty"`
+	// Untrusted: the account (by key) it would have gone to, refused only because its folder
+	// is not trusted there (setup.md 8.6, Trust).
+	Untrusted string `json:",omitempty"`
 }
 
 // Skip is a session on a triggered account the pass leaves where it is, and why.
@@ -675,7 +695,9 @@ func GateYoung(in Input) Input {
 		}
 		as[i].Rate, as[i].Meter = math.Max(0, a.Rate-x+y), math.Max(0, a.Meter-x+y)
 		if a.FarRate > 0 {
-			as[i].FarRate = math.Max(0, a.FarRate-x+y)
+			// The mean of the readings and the meter left (half of what is taken out of the
+			// meter comes off it); burn moved here counts in full.
+			as[i].FarRate = math.Max(0, a.FarRate-x/2+y)
 		}
 		var note string
 		if x-y > 0 || y <= 0 {
@@ -1175,6 +1197,7 @@ func (p Params) pullIn(in Input, res *Result, st *moveState, delta map[string]fl
 			delta[d.Key] += s.Rate
 			delta[s.Account] -= m
 			moving[s.ID] = true
+			st.planned(s, d.Key)
 			res.Moves = append(res.Moves, mv)
 		}
 	}
@@ -1260,8 +1283,29 @@ func (p Params) excluded(s Session, st *moveState, now time.Time) string {
 	return ""
 }
 
+// refusedForTrust is the account s would go to if its folder were trusted on every account,
+// when that is one that does not trust it ("" otherwise). It changes nothing that counts.
+func (p Params) refusedForTrust(in Input, s Session, st *moveState, delta map[string]float64, u urgency) string {
+	rest := map[string]string{}
+	for k, why := range s.Barred {
+		if why != Untrusted {
+			rest[k] = why
+		}
+	}
+	if len(rest) == len(s.Barred) {
+		return ""
+	}
+	trusted := s
+	trusted.Barred = rest
+	if to, _ := p.destination(in, trusted, st, delta, u); s.Barred[to] == Untrusted {
+		return to
+	}
+	return ""
+}
+
 // place finds mv's destination and records the move (or, with none, why).
 func (p Params) place(in Input, res *Result, st *moveState, s Session, a Account, mv Move, delta map[string]float64, skip func(Session, string), u urgency) {
+	mv.Untrusted = p.refusedForTrust(in, s, st, delta, u) // first: destination notes its pick in st
 	to, why := p.destination(in, s, st, delta, u)
 	mv.To, mv.Urgent = to, u.near
 	if to != "" && strings.HasPrefix(why, "best available") {
@@ -1278,6 +1322,7 @@ func (p Params) place(in Input, res *Result, st *moveState, s Session, a Account
 			delta[a.Key] -= s.Rate
 		}
 		st.off[a.Key] = true
+		st.planned(s, to)
 	}
 	if to == "" {
 		// No destination: the accounts that only their stale data kept out might have had room.
@@ -1472,10 +1517,21 @@ type moveState struct {
 	bestFit time.Duration
 	// off: the accounts this pass moves sessions off (never a best-available destination).
 	off map[string]bool
+	// in: the sessions this pass moves onto each account, at the burn counted; out: the
+	// sessions it moves (committed7).
+	in  map[string][]Session
+	out map[string]bool
+}
+
+// planned records that this pass moves s onto account to.
+func (st *moveState) planned(s Session, to string) {
+	st.in[to] = append(st.in[to], s)
+	st.out[s.ID] = true
 }
 
 func (p Params) newMoveState(in Input) *moveState {
-	st := &moveState{last: map[string]Record{}, movedIn: map[string]int{}, burnIn: map[string]float64{}, off: map[string]bool{}}
+	st := &moveState{last: map[string]Record{}, movedIn: map[string]int{}, burnIn: map[string]float64{}, off: map[string]bool{},
+		in: map[string][]Session{}, out: map[string]bool{}}
 	for _, r := range in.Recent {
 		if p.AccountWindow > 0 && !r.Alias && in.Now.Sub(r.At) < p.AccountWindow {
 			if !r.RateKnown || p.countsAsMove(r.Rate) {
@@ -1561,7 +1617,7 @@ func (p Params) Project(a Account, ss []Session, extra float64, now time.Time) P
 	}
 	r5 = math.Max(r5, sum)
 	// over is how much of r5 the readings do not bear out past FarBurnAfter (Account.FarRate).
-	over := 0.0
+	over, base := 0.0, r5
 	if a.FarRate > 0 && a.FarRate < r5 {
 		over = r5 - a.FarRate
 	}
@@ -1584,6 +1640,7 @@ func (p Params) Project(a Account, ss []Session, extra float64, now time.Time) P
 	}
 	h7 := math.Min(pr.Reset7.Hours(), p.WeekSpan.Hours())
 	pr.P5, pr.P7 = projection.Levels(pr.Level5, pr.Level7, r5, pr.ratio, pr.Reset5.Hours(), pr.Reset7.Hours(), p.WeekSpan.Hours())
+	gone5, gone7 := 0.0, 0.0
 	if p.MinBurn >= 0 && !p.IdleMoves {
 		// A session expected to end sooner burns only until then: a short lane cannot burn
 		// the rest of the window (live: an idle account, a 25-minute lane at 23 points/h,
@@ -1593,14 +1650,17 @@ func (p Params) Project(a Account, ss []Session, extra float64, now time.Time) P
 				continue
 			}
 			e := max(s.Expected, ExpectFloor).Hours()
+			// Its share of over goes with it: taken off below only while it runs.
+			gone5 += s.Rate * math.Max(0, pr.Reset5.Hours()-math.Max(e, FarBurnAfter.Hours()))
+			gone7 += s.Rate * math.Max(0, h7-math.Max(e, FarBurnAfter.Hours()))
 			pr.P5 -= s.Rate * math.Max(0, pr.Reset5.Hours()-e)
 			pr.P7 -= s.Rate / pr.ratio * math.Max(0, math.Min(pr.Reset7.Hours(), p.WeekSpan.Hours())-e)
 		}
 	}
 	if over > 0 {
 		near := FarBurnAfter.Hours()
-		pr.P5 = math.Max(pr.Level5, pr.P5-over*math.Max(0, pr.Reset5.Hours()-near))
-		pr.P7 = math.Max(pr.Level7, pr.P7-over/pr.ratio*math.Max(0, math.Min(pr.Reset7.Hours(), p.WeekSpan.Hours())-near))
+		pr.P5 = math.Max(pr.Level5, pr.P5-over*math.Max(0, math.Max(0, pr.Reset5.Hours()-near)-gone5/base))
+		pr.P7 = math.Max(pr.Level7, pr.P7-over/pr.ratio*math.Max(0, math.Max(0, h7-near)-gone7/base))
 	}
 	pr.Hard = pr.Level5 >= c5 || pr.Level7 >= c7
 	switch {
@@ -1689,10 +1749,31 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 	// moves planned this pass in delta), the moved session at its burn until its expected end
 	// as the trigger counts it there, Hysteresis under the caps: the next pass's trigger does
 	// not fire on it for this move.
-	coming := p.unseen(in)
+	unseen := p.unseen(in)
+	coming := map[string]float64{}
+	for k, xs := range unseen {
+		for _, x := range xs {
+			coming[k] += x.Rate
+		}
+	}
+	// past reports whether s on draining a would take its week over the drain's aim before the
+	// reset (a near hit's rescue: over its weekly cap), with the lanes committed there.
+	past := func(a Account, pr Projection) bool {
+		if !pr.Draining || !a.W7.Reset.After(now) {
+			return false
+		}
+		stop := pr.Cap7
+		if !u.near {
+			stop = math.Min(stop, projection.DrainAim7With(p.DrainAim7, a.W7.Reset.Sub(now).Hours())-pr.Reserve7)
+		}
+		return p.committed7(a, byAcc[a.Key], slices.Concat(unseen[a.Key], st.in[a.Key]), st.out, s, pr.ratio, now) > stop
+	}
 	room := func(a Account) (Projection, bool) {
 		r := math.Max(0, s.Rate)
 		a.Rate += young[a.Key]
+		if a.FarRate > 0 {
+			a.FarRate += young[a.Key] // the readings cannot show it yet: it counts in full
+		}
 		pr := p.Project(a, byAcc[a.Key], delta[a.Key]+coming[a.Key]+r, now)
 		if p.MinBurn >= 0 && !p.IdleMoves && s.Expected > 0 && r > 0 {
 			e := max(s.Expected, ExpectFloor).Hours()
@@ -1715,6 +1796,9 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 				nx.Cap5 -= n5
 				pr.nextFit = pr.Reset5 + min(p.fitFor(nx), 5*time.Hour)
 			}
+		}
+		if past(a, pr) {
+			ok, pr.pastAim = false, true
 		}
 		return pr, ok
 	}
@@ -1798,7 +1882,7 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 				continue
 			}
 			pr, _ := room(b)
-			if f := p.fitFor(pr); f >= need && f > bestFit {
+			if f := p.fitFor(pr); !pr.pastAim && f >= need && f > bestFit {
 				best, bestFit, label = b.Key, f, b.Label
 			}
 		}
@@ -1880,6 +1964,43 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 		}
 	}
 	return "", why
+}
+
+// CommittedRem is how long a session with no expected time left (none given, or overrun) is
+// counted to run on in a draining account's weekly total.
+const CommittedRem = time.Hour
+
+// committed7 is the weekly level draining account a is committed to reach by its reset with s
+// there too: its level now plus what each session on it burns until its expected end
+// (CommittedRem when unknown), however far that is beyond WeekSpan, at most to the reset.
+// coming are the sessions on their way there (moves of this pass, unseen ones), counted the
+// same; out those this pass moves away, not counted. The account's own rate over its sessions'
+// (other machines) is counted for CommittedRem.
+func (p Params) committed7(a Account, ss, coming []Session, out map[string]bool, s Session, ratio float64, now time.Time) float64 {
+	left := a.W7.Reset.Sub(now)
+	hours := func(x Session) float64 {
+		d := x.Expected
+		if d <= 0 {
+			d = CommittedRem
+		}
+		return min(max(d, ExpectFloor), left).Hours()
+	}
+	listed, points := 0.0, 0.0
+	for _, x := range ss {
+		if x.ID == s.ID || x.Stopped || x.Rate <= 0 {
+			continue
+		}
+		listed += x.Rate
+		if !out[x.ID] {
+			points += x.Rate * hours(x)
+		}
+	}
+	for _, x := range coming {
+		points += math.Max(0, x.Rate) * hours(x)
+	}
+	other := math.Max(0, a.Rate-listed)
+	points += other*min(CommittedRem, left).Hours() + math.Max(0, s.Rate)*hours(s)
+	return a.W7.Level + points/ratio
 }
 
 // comfortable: a destination with head points under its caps is not just fitting.

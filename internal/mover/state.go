@@ -502,7 +502,16 @@ func (s State) Rechecks(since time.Time) []RecheckEntry {
 // StaleAlertDue returns the keys not alerted about within every (<state>/move/stale-alerts.json)
 // and records them as alerted at now: a stale-data alert at most once per account per every.
 func (s State) StaleAlertDue(keys []string, now time.Time, every time.Duration) []string {
-	p := s.path("stale-alerts.json")
+	return s.alertDue("stale-alerts.json", keys, now, every)
+}
+
+// TrustAlertDue is StaleAlertDue for the folders an account does not trust.
+func (s State) TrustAlertDue(keys []string, now time.Time, every time.Duration) []string {
+	return s.alertDue("trust-alerts.json", keys, now, every)
+}
+
+func (s State) alertDue(file string, keys []string, now time.Time, every time.Duration) []string {
+	p := s.path(file)
 	last := map[string]time.Time{}
 	if b, err := os.ReadFile(p); err == nil {
 		_ = json.Unmarshal(b, &last)

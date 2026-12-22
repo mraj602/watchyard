@@ -36,8 +36,24 @@ func TestStartInOwnScope(t *testing.T) {
 			t.Fatalf("%s: output %q", c.name, b)
 		}
 		b, _ := os.ReadFile(calls)
-		if got := strings.Contains(string(b), "--user --scope --collect --quiet --expand-environment=no -- echo"); got != c.scoped {
+		if got := strings.Contains(string(b), "--user --scope --collect --quiet --description=Watchyard: a moved session --expand-environment=no -- echo"); got != c.scoped {
 			t.Fatalf("%s: calls %q", c.name, b)
 		}
+	}
+}
+
+// EndLaunch ends a launch that StartWait stopped waiting for.
+func TestEndLaunch(t *testing.T) {
+	dir := t.TempDir()
+	log, mark := filepath.Join(dir, "log"), filepath.Join(dir, "mark")
+	h := RealHost{}
+	if err := h.StartWait(dir, []string{"sh", "-c", "sleep 1; touch " + mark}, log, 50*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	h.EndLaunch(log)
+	h.EndLaunch(log) // nothing left: no-op
+	time.Sleep(1200 * time.Millisecond)
+	if _, err := os.Stat(mark); err == nil {
+		t.Fatal("the launch went on")
 	}
 }

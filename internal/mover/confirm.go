@@ -115,7 +115,8 @@ func fileSize(path string) int64 {
 	return fi.Size()
 }
 
-func transcriptSize(dir, sid string) int64 {
+// TranscriptSize is the size of session sid's transcript under config folder dir (0: none).
+func TranscriptSize(dir, sid string) int64 {
 	if !sidRe.MatchString(sid) {
 		return 0
 	}
@@ -125,7 +126,7 @@ func transcriptSize(dir, sid string) int64 {
 // confirm watches the session l was started as on t until it is seen going on (setup.md 8.6,
 // Confirmed): nil, or why it did not.
 func confirm(h Host, l Launch, t Target, s started, m *Moved) error {
-	grew := func() bool { return transcriptSize(t.Dir, l.SessionID) > s.size }
+	grew := func() bool { return TranscriptSize(t.Dir, l.SessionID) > s.size }
 	out := func() string { return logSince(s.log, s.off) }
 	switch l.Kind {
 	case KindHeadless:
@@ -138,7 +139,7 @@ func confirm(h Host, l Launch, t Target, s started, m *Moved) error {
 			select {
 			case err := <-exit:
 				if err != nil {
-					return fmt.Errorf("claude ended (%v): %s", err, clean(out()))
+					return launchError{fmt.Sprintf("claude ended (%v)", err), clean(out())}
 				}
 				if g {
 					return nil
@@ -169,17 +170,22 @@ func confirm(h Host, l Launch, t Target, s started, m *Moved) error {
 		if fork != "" {
 			want.SessionID = fork
 		}
-		id := AwaitResumed(h, want, t, s.since)
+		// A loaded machine takes its time: never less than ConfirmWait since the launch.
+		deadline := time.Now().Add(ResumeSeen)
+		if d := s.since.Add(ConfirmWait); d.After(deadline) {
+			deadline = d
+		}
+		id := awaitResumed(h, want, t, s.since, deadline)
 		if id == "" {
 			if fork != "" || !grew() {
-				return errors.New("the resumed session did not appear: " + clean(out()))
+				return launchError{"the resumed session did not appear", clean(out())}
 			}
 			m.Warn = "resumed session not seen on " + t.Label + "; see " + s.log
 			return nil
 		}
 		time.Sleep(ConfirmMin)
 		if h.Resumed(want, t.Dir, s.since) == "" {
-			return errors.New("the resumed session ended at once: " + clean(out()))
+			return launchError{"the resumed session ended at once", clean(out())}
 		}
 		if id != l.SessionID {
 			m.ResumedAs = id
@@ -256,8 +262,8 @@ func Relocate(h Host, l Launch, t Target, back Back, template, note, log string)
 		if why := refusal(logSince(s.log, s.off)); why != "" {
 			err = errors.New(why)
 		} else {
-			msg, _, _ := strings.Cut(err.Error(), " (start it by hand")
-			msg, _, _ = strings.Cut(msg, " (copy it into")
+			msg, _, _ := strings.Cut(err.Error(), byHand)
+			msg, _, _ = strings.Cut(msg, copyByHand)
 			err = errors.New(msg)
 		}
 	}
@@ -267,27 +273,43 @@ func Relocate(h Host, l Launch, t Target, back Back, template, note, log string)
 	if err == nil {
 		return m, nil
 	}
-	why := fmt.Sprintf("resume on %s failed: %s", t.Label, clean(err.Error()))
+	// What stays on this machine (ErrorForHub) goes last: the command line, the output.
+	reason, out := splitPrinted(err)
+	why := fmt.Sprintf("resume on %s failed: %s", t.Label, reason)
 	if l.Kind == KindWrapped {
-		return m, fmt.Errorf("%s; its wy run wrapper starts it again on %s if claude ended", why, back.Label)
+		return m, fmt.Errorf("%s; its wy run wrapper starts it again on %s if claude ended%s", why, back.Label, out)
 	}
 	if fork := copyOf(logSince(s.log, s.off)); fork != "" && (l.Kind == KindBackground || l.Kind == KindTerminal) {
 		stopCopies(h, t.Dir, fork, l.PID)
 	}
 	bl.SavedJob = hasSavedJob(back.Dir, bl.SessionID)
-	if rerr := restore(h, bl, t, back, template, log); rerr != nil {
+	if rerr := restore(h, bl, t, back, s, template, log); rerr != nil {
 		cmd := Command(template, back.Target, ResumeArgs(bl, back.Note))
-		return m, fmt.Errorf("%s; it could not be started again on %s (%s): cd %s && %s", why, back.Label, clean(rerr.Error()), Shell([]string{l.CWD}), Shell(cmd))
+		rwhy, rout := splitPrinted(rerr)
+		return m, fmt.Errorf("%s; it could not be started again on %s: %s"+byHand+"cd %s && %s)%s%s", why, back.Label, rwhy, Shell([]string{l.CWD}), Shell(cmd), out, rout)
 	}
 	if s.tty != "" && back.Message != "" {
 		_ = h.WriteTTY(s.tty, back.Message)
 	}
-	return m, fmt.Errorf("%s; started again on %s", why, back.Label)
+	return m, fmt.Errorf("%s"+startedAgain+"%s%s", why, back.Label, out)
+}
+
+// startedAgain is in the error of a failed move whose session runs on its own account again.
+const startedAgain = "; started again on "
+
+// splitPrinted is err's reason, and the output it carries as the end of an error ("" none).
+func splitPrinted(err error) (why, out string) {
+	why, out, ok := strings.Cut(err.Error(), printed)
+	if ok {
+		out = printed + clean(strings.TrimSuffix(out, ")")) + ")"
+	}
+	return clean(why), out
 }
 
 // restore starts l (stopped by a move to t that failed) on its own account again, after
-// making sure nothing of it runs on t.
-func restore(h Host, l Launch, t Target, back Back, template, log string) error {
+// making sure nothing of it runs on t. on is the launch there.
+func restore(h Host, l Launch, t Target, back Back, on started, template, log string) error {
+	h.EndLaunch(log) // a slow one would start the session a second time
 	if l.Kind == KindBackground || l.Kind == KindTerminal {
 		stopCopies(h, t.Dir, l.SessionID, l.PID)
 	} else {
@@ -303,8 +325,15 @@ func restore(h Host, l Launch, t Target, back Back, template, log string) error 
 	if cs := h.Copies(t.Dir, l.SessionID, l.PID); len(cs) > 0 {
 		return fmt.Errorf("it still runs there (pid %d)", cs[0])
 	}
+	if !on.since.IsZero() && TranscriptSize(t.Dir, l.SessionID) > on.size {
+		// It got somewhere there before it ended: its own account's transcript lacks that.
+		// Not copied: it goes on from what it had.
+		from := l
+		from.Slot = t.Dir
+		_ = h.Carry(from, back.Dir)
+	}
 	argv := Command(template, back.Target, ResumeArgs(l, back.Note))
-	s := started{since: time.Now(), log: log, off: fileSize(log), size: transcriptSize(back.Dir, l.SessionID)}
+	s := started{since: time.Now(), log: log, off: fileSize(log), size: TranscriptSize(back.Dir, l.SessionID)}
 	switch l.Kind {
 	case KindTmux:
 		if !l.MidTurn {

@@ -107,6 +107,12 @@ func (t *typer) fold(sessionID string, in state.Input) error {
 	if ok {
 		s = sessionFrom(f)
 	}
+	if in.List != nil && s.State == state.NeedsPermission {
+		// Session.Mode is not persisted; only this case reads it.
+		if s.Mode, err = t.tx.PermissionModeAt(sessionID, at); err != nil {
+			return err
+		}
+	}
 	s.Apply(in)
 	if s.State == "" {
 		return nil // nothing to persist yet (an unlisted session with no state)

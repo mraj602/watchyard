@@ -138,6 +138,11 @@ func TestAccountNextProviderExecNeedsMayLaunch(t *testing.T) {
 	if r = f.run("--no-reserve", "--task-kind", "bounded-fix", "--provider", "grok", "--exec"); r.code != 2 {
 		t.Errorf("no prompt: code %d", r.code)
 	}
+	// --exclude names Claude accounts: refused, not dropped, before anything is launched.
+	r = f.run("--no-reserve", "--task-kind", "bounded-fix", "--provider", "grok", "--exclude", "claude", "--exec", "--", "fix the bug")
+	if r.code != 2 || called != 1 || !strings.Contains(r.errOut, "--exclude") {
+		t.Errorf("--exclude with a provider: code %d called %d err %q", r.code, called, r.errOut)
+	}
 }
 
 func TestAccountNextClaudePickUnchangedByTaskKind(t *testing.T) {

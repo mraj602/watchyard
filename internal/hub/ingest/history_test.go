@@ -16,7 +16,7 @@ const (
 	sidC = "cccccccc-0000-4000-8000-000000000003" // live through hooks
 )
 
-func tokenRows(t *testing.T, machine string, at time.Time, rows []record.TokenRow, facts ...string) *record.Record {
+func tokenRows(t testing.TB, machine string, at time.Time, rows []record.TokenRow, facts ...string) *record.Record {
 	t.Helper()
 	p := record.TokenRowsPayload{Rows: rows}
 	for _, id := range facts {

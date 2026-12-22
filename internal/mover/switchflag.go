@@ -32,7 +32,8 @@ func SwitchAllowed(mode, from, to string) bool {
 	case SwitchAny:
 		return true
 	}
-	return from != "" && Org(from) == Org(to)
+	// An account whose organisation is not known is not of the same one.
+	return Org(from) != "" && Org(from) == Org(to)
 }
 
 // SwitchBarred is why mode keeps a print-mode session off an account.

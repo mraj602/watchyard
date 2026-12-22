@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -61,8 +62,7 @@ func (h RealHost) Start(dir string, argv []string, log string) (<-chan error, er
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	done := watchLaunch(cmd, log)
 	return done, nil
 }
 
@@ -84,21 +84,68 @@ func (h RealHost) StartWait(dir string, argv []string, log string, wait time.Dur
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	done := watchLaunch(cmd, log)
 	select {
 	case err := <-done:
 		if err == nil {
 			return nil
 		}
-		return errors.New(err.Error() + logTail(log, off))
+		return launchError{err.Error(), logTail(log, off)}
 	case <-time.After(wait):
 		return nil
 	}
 }
 
-// logTail is the end (at most 300 bytes) of what was written to log after offset off, as
-// ": text" ("" when nothing).
+// launching are the pids of the commands Start and StartWait started that still run, by log.
+// Each leads its own process group (Setsid).
+var launching = struct {
+	sync.Mutex
+	pids map[string]int
+}{pids: map[string]int{}}
+
+// watchLaunch keeps a started command in launching until it ends; the channel gets its end.
+func watchLaunch(cmd *exec.Cmd, log string) <-chan error {
+	pid := cmd.Process.Pid
+	launching.Lock()
+	launching.pids[log] = pid
+	launching.Unlock()
+	done := make(chan error, 1)
+	go func() {
+		err := cmd.Wait()
+		launching.Lock()
+		if launching.pids[log] == pid {
+			delete(launching.pids, log)
+		}
+		launching.Unlock()
+		done <- err
+	}()
+	return done
+}
+
+func (h RealHost) EndLaunch(log string) {
+	running := func() int {
+		launching.Lock()
+		defer launching.Unlock()
+		return launching.pids[log]
+	}
+	pid := running()
+	if pid <= 1 {
+		return
+	}
+	_ = syscall.Kill(-pid, syscall.SIGTERM)
+	for i := 0; i < 40 && running() == pid; i++ {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if running() == pid {
+		_ = syscall.Kill(-pid, syscall.SIGKILL)
+		for i := 0; i < 40 && running() == pid; i++ {
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+}
+
+// logTail is the end (at most 300 bytes) of what was written to log after offset off
+// ("" when nothing).
 func logTail(log string, off int64) string {
 	b, err := os.ReadFile(log)
 	if err != nil || int64(len(b)) <= off {
@@ -108,7 +155,7 @@ func logTail(log string, off int64) string {
 	if len(b) > 300 {
 		b = b[len(b)-300:]
 	}
-	return ": " + strings.TrimSpace(string(b))
+	return strings.TrimSpace(string(b))
 }
 
 func (h RealHost) Resumed(l Launch, to string, since time.Time) string {

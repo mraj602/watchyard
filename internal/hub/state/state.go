@@ -51,7 +51,9 @@ type Session struct {
 	// Peers says the current turn is coordination between sessions (states.md 3.1):
 	// PeersMessage when a peer message started it, PeersWait when it ended waiting on another
 	// session's reply, "" otherwise. It never changes State; the alert rules read it.
-	Peers   string
+	Peers string
+	// Mode is the newest permission_mode a hook event carried ("" when none did).
+	Mode    string
 	History []Transition
 
 	LastEventAt  time.Time // newest hook event
@@ -101,6 +103,9 @@ func (s *Session) Apply(in Input) {
 		s.applyTranscript(in.TS)
 	}
 }
+
+// BypassMode is the permission_mode in which Claude Code asks for (almost) nothing.
+const BypassMode = "bypassPermissions"
 
 // History is the detail (and end reason) of a session known only from its transcript.
 const History = "history"
@@ -162,6 +167,9 @@ func (s *Session) applyHook(ts time.Time, h *Hook) {
 	}
 	if h.Name == "SessionEnd" && s.closed() {
 		return
+	}
+	if h.PermissionMode != "" {
+		s.Mode = h.PermissionMode
 	}
 	r := hookRule(cur, h)
 	s.applyPeers(h)
@@ -236,7 +244,7 @@ func hookRule(cur State, h *Hook) rule {
 	case "PermissionRequest":
 		// In bypass mode the request is no proof of a prompt: a headless session shows none
 		// and goes on. A real prompt is followed by the permission_prompt Notification.
-		if h.PermissionMode == "bypassPermissions" {
+		if h.PermissionMode == BypassMode {
 			return rule{}
 		}
 		return needsPermission(cur, "permission_request")
@@ -336,9 +344,10 @@ func (s *Session) applyList(ts time.Time, l *ListObs) {
 			cur = Done
 		}
 		switch {
-		// Claude Code reports "waiting" while a permission dialog is open, so "busy" says
-		// the prompt was answered.
-		case l.Status == "busy" && (cur == Done || cur == NeedsPermission):
+		// "busy" says a prompt was answered only where a prompt is the exception: that every
+		// Claude Code version lists an open dialog as "waiting" is not proven, so in any other
+		// mode a real prompt could be hidden (states.md 3).
+		case l.Status == "busy" && (cur == Done || (cur == NeedsPermission && s.Mode == BypassMode)):
 			s.set(ts, Working, "repaired", "session_list")
 		case l.Status == "idle" && cur == Working:
 			s.set(s.doneAt(ts, l.LastActive), Done, "repaired", "session_list")

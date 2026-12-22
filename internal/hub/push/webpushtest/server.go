@@ -192,7 +192,8 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-time.After(reply.Delay):
 		case <-r.Context().Done():
-			return
+			// Not return: that answers 200, which a client that just timed out can still read.
+			panic(http.ErrAbortHandler)
 		}
 	}
 	if reply.RetryAfter != "" {

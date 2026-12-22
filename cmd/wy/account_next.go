@@ -273,6 +273,9 @@ func accountNext(e nextEnv, args []string) error {
 	if err := checkNextAdviceFlags(cfg, *taskKind, *provFlag); err != nil {
 		return bad(err.Error())
 	}
+	if (*provFlag == "grok" || *provFlag == "agy") && len(excluded) > 0 {
+		return bad("--exclude is for Claude accounts")
+	}
 	if *doExec && (*provFlag == "grok" || *provFlag == "agy") {
 		if !cfg.Next.MayLaunch {
 			return bad("launching a " + *provFlag + " job needs next.may_launch (wy config set next.may_launch true)")
@@ -303,9 +306,6 @@ func accountNext(e nextEnv, args []string) error {
 	}
 	settings := picker.SettingsFrom(cfg.Next)
 	settings.Proposed = cfg.Slots.Modes
-	if (*provFlag == "grok" || *provFlag == "agy") && len(excluded) > 0 {
-		return bad("--exclude is for Claude accounts")
-	}
 	if *provFlag == "grok" || *provFlag == "agy" {
 		return nextProviderOffer(e, cfg, settings, *provFlag, *taskKind, *asJSON, *explain)
 	}
