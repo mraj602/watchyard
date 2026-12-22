@@ -124,6 +124,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Changed
 
+- **Smart Account Switch needs the session's folder to be trusted on the account it moves to**
+  (`claude -p` sessions excepted). Watchyard no longer carries that trust over, so an account
+  where you never opened the folder is not used, and a session with no other account stays
+  where it is. Open `claude` once in the folder on that account and accept. The switch sends a
+  notice naming the folder and account, `wy move --plan` shows it, and `wy doctor` lists the
+  folders (setup.md 8.6, Trust).
 - Go modules updated: coder/websocket 1.8.16, golang.org/x/sys 0.51.0, golang.org/x/term
   0.48.0, modernc.org/sqlite 1.64.0.
 - Desktop app: Electron 45.4.1, electron-builder 26.18.0, playwright-core 1.65.1, cross-spawn

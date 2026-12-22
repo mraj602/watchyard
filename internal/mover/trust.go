@@ -22,6 +22,11 @@ func Trusted(dir, cwd string) bool {
 // Untrusted is why a destination whose folder is not trusted cannot take a session.
 const Untrusted = "the folder is not trusted there (run claude in it on that account and accept the trust question once)"
 
+// TrustAdvice is what the owner does so that an account can take the sessions of folder.
+func TrustAdvice(folder, account string) string {
+	return "open claude once in " + folder + " on " + account + " and accept the trust question"
+}
+
 // trusted reports whether the .claude.json at path trusts dir, a folder above it, or the main
 // repository dir is a worktree of.
 func trusted(path, dir string) bool {

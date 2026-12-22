@@ -2412,7 +2412,13 @@ destination only when its `.claude.json` trusts the session's cwd, a folder abov
 linked git worktree, the main repository's folder (`projects["<dir>"].hasTrustDialogAccepted`; only that key is read; for `~/.claude` either
 `.claude.json` counts). It is checked before the session is stopped, `--plan` and `wy move`
 say why an account cannot take it, `--force` does not override it, and Watchyard never writes
-Claude Code's files. The command is `account.move_launch` with `{dir}`,
+Claude Code's files. So the owner can fix it: when a session needs a move and the account the
+pass would have chosen is one it was refused only for trust (whether another takes it or none),
+the pass logs it and sends one notice per folder and account in 24 hours (a `switch_notice` with
+trigger `switch_digest`, or direct push as for the other notices; the private direct push is a
+generic line): the session, the folder, the account, and "open claude once in <folder> on
+<account> and accept the trust question". `--plan` prints the same advice under the move. The
+command is `account.move_launch` with `{dir}`,
 `{n}` (the N of `~/.claude-N`) and `{label}` filled and the arguments appended (e.g.
 `~/bin/claude-launch {n}`; a leading `~/` or `$HOME/` is expanded), else `env
 CLAUDE_CONFIG_DIR=<dir> claude`; started processes get this environment without
@@ -2684,7 +2690,11 @@ the exit status; exit 1 when any of them is wrong. Needs the timer installed (`w
 findable from the timer's PATH (switch on), the `account.move_launch` program an executable file
 on that PATH or absolute (switch on), and, for a folder whose settings carry `wy hook` by hand
 (not through the plugin), the step hooks `wy hook --step` on `PreToolUse` and `PostToolUse`
-(switch on; "Between steps", 8.6) as a `mover-hooks` warning.
+(switch on; "Between steps", 8.6) as a `mover-hooks` warning. With the switch on it also
+warns (`trust`, one line per account) when an account the switch may use does not trust the
+folders of live sessions it could otherwise move there (read as a pass reads them, without the
+hub): folders side by side are named by the folder above them, which covers them once trusted
+(never the home folder), and at most four are named.
 
 **`wy burn [--minutes N] [--json] [--no-hub]`: who is burning.** Per account: its 5-hour and
 weekly levels (as the picker reads them), its 5-hour burn in points per hour and in token units

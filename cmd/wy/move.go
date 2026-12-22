@@ -354,6 +354,7 @@ func writeJSONOut(w io.Writer, v any) error {
 
 // moveWorld is one read of the machine for the mover.
 type moveWorld struct {
+	home       string
 	launches   []mover.Launch
 	builtAt    time.Time // wall clock when its state began to be read
 	noHub      bool      // read with --no-hub (a re-check reads the same way)
@@ -397,7 +398,7 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 	built := time.Now()
 	cfg := e.config()
 	now := e.now()
-	w := &moveWorld{builtAt: built, noHub: noHub, targets: map[string]mover.Target{}, keyOfDir: map[string]string{}, labelOfDir: map[string]string{},
+	w := &moveWorld{home: e.home, builtAt: built, noHub: noHub, targets: map[string]mover.Target{}, keyOfDir: map[string]string{}, labelOfDir: map[string]string{},
 		proj: map[string]mover.Projection{}, failedTo: map[string]map[string]bool{}, byID: map[string]mover.Session{}, outScope: map[string]bool{},
 		scope: parseScope(cfg.Account.SmartSwitchScope)}
 	inject, err := loadMoveTest(e.getenv, w.scope)
@@ -1136,6 +1137,9 @@ func (w *moveWorld) printPlan(out io.Writer, r mover.Result, cfg config.Config) 
 		for _, x := range w.barredNotes(m.Session) {
 			fmt.Fprintln(out, "  not "+x)
 		}
+		if m.Untrusted != "" {
+			fmt.Fprintf(out, "  to let %s take it: %s\n", w.accLabel(m.Untrusted), mover.TrustAdvice(tildePath(w.home, l.CWD), w.accLabel(m.Untrusted)))
+		}
 	}
 	for _, x := range w.warnings {
 		fmt.Fprintln(out, "warning: "+x)
@@ -1228,6 +1232,7 @@ func (w *moveWorld) autoPass(e moveEnv, cfg config.Config, st mover.State, relea
 	}
 	w.pinAlerts(e.stdout, st, r, e.now())
 	w.staleAlert(e, cfg, st, r)
+	w.trustAlert(e, cfg, st, r)
 	w.recordPass(st, r, e.now())
 	w.sw.At, w.sw.Streak, w.sw.Since = e.now(), r.Streak, r.StreakSince
 	if err := st.SaveSwitch(w.sw); err != nil {

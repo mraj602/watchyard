@@ -128,6 +128,7 @@ func runDoctor(args []string, stdout, stderr io.Writer) error {
 	}
 	rep := doctor.Run(context.Background(), doctor.Options{
 		Home: pe.Home, Dirs: d, Getenv: os.Getenv, Environ: os.Environ(), Rebaseline: *rebase,
+		Untrusted: untrustedFolders(moveEnv{nextEnv: nextEnv{home: pe.Home, dirs: d, getenv: os.Getenv, now: time.Now, stdout: io.Discard, stderr: io.Discard}}),
 	})
 	if *asJSON {
 		enc := json.NewEncoder(stdout)

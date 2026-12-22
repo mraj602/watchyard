@@ -536,6 +536,9 @@ type Move struct {
 	// Pull: pulled onto an account the owner drains (its text, "draining (owner, until
 	// 23:59)"); its source was not over its caps.
 	Pull string `json:",omitempty"`
+	// Untrusted: the account (by key) it would have gone to, refused only because its folder
+	// is not trusted there (setup.md 8.6, Trust).
+	Untrusted string `json:",omitempty"`
 }
 
 // Skip is a session on a triggered account the pass leaves where it is, and why.
@@ -1261,8 +1264,29 @@ func (p Params) excluded(s Session, st *moveState, now time.Time) string {
 	return ""
 }
 
+// refusedForTrust is the account s would go to if its folder were trusted on every account,
+// when that is one that does not trust it ("" otherwise). It changes nothing that counts.
+func (p Params) refusedForTrust(in Input, s Session, st *moveState, delta map[string]float64, u urgency) string {
+	rest := map[string]string{}
+	for k, why := range s.Barred {
+		if why != Untrusted {
+			rest[k] = why
+		}
+	}
+	if len(rest) == len(s.Barred) {
+		return ""
+	}
+	trusted := s
+	trusted.Barred = rest
+	if to, _ := p.destination(in, trusted, st, delta, u); s.Barred[to] == Untrusted {
+		return to
+	}
+	return ""
+}
+
 // place finds mv's destination and records the move (or, with none, why).
 func (p Params) place(in Input, res *Result, st *moveState, s Session, a Account, mv Move, delta map[string]float64, skip func(Session, string), u urgency) {
+	mv.Untrusted = p.refusedForTrust(in, s, st, delta, u) // first: destination notes its pick in st
 	to, why := p.destination(in, s, st, delta, u)
 	mv.To, mv.Urgent = to, u.near
 	if to != "" && strings.HasPrefix(why, "best available") {
