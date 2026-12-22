@@ -33,8 +33,10 @@ date, `days` not 1-366, `from` after `to`, or a range over 366 days. Nothing els
 parameters are ignored.
 
 One report runs at a time. The others wait for their turn without holding a database connection, so
-auth, ingest and the board's own reads and settings changes never queue behind a report. A report
-that has not finished 45 s after it arrived (waiting included) answers `503 unavailable`.
+auth, ingest and the board's own reads and settings changes never queue behind a report. The wait
+has its own limit: a report still waiting after 120 s answers `503 unavailable`. Once it holds the
+slot, its queries are cancelled after 45 s. daily and heatmap share one `token_row` scan, and
+models, projects and sessions share the other; a shared scan is reused for 60 s.
 
 Every reply starts with `report`, `from`, `to`, `tz` and `seat` (the filter, null for all), so a
 client can show the range the hub chose.

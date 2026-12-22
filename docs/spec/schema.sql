@@ -38,6 +38,8 @@
 --       Owner drain; push.md 3.9).
 --   v26 seat.provider/open_url/models_json/reading_json/reading_at; job_outcome
 --       (docs/providers.md; record.md 4.14, 4.15).
+--   v27 index token_row_analytics (ts, seat_id, model, session_id, project and the counters):
+--       the analytics scans of token_row (analytics.md).
 --
 -- Conventions
 --   * Times are INTEGER milliseconds since the Unix epoch, UTC (`*_at`, `ts`).
@@ -62,7 +64,7 @@ CREATE TABLE schema_version (
 ) STRICT;
 
 INSERT INTO schema_version (version, applied_at, wy_version)
-VALUES (26, CAST(unixepoch('subsec') * 1000 AS INTEGER), 'spec');
+VALUES (27, CAST(unixepoch('subsec') * 1000 AS INTEGER), 'spec');
 
 -- Hub-wide settings that are not secrets (retention days, last-message policy, …).
 CREATE TABLE setting (
@@ -441,6 +443,8 @@ CREATE INDEX token_row_ts ON token_row(ts);
 CREATE INDEX token_row_session ON token_row(session_id);
 CREATE INDEX token_row_session_ts ON token_row(session_id, ts);                  -- LastTokenRowAt (v15)
 CREATE INDEX token_row_seat_ts ON token_row(seat_id, ts);
+-- Analytics scans (v27): a ts range plus every column TokenBuckets and TokenSessions read.
+CREATE INDEX token_row_analytics ON token_row(ts, seat_id, model, session_id, project, input, output, cache_5m, cache_1h, cache_read);
 
 -- "You've hit your limit" replies found in transcripts.
 CREATE TABLE limit_hit (
