@@ -353,14 +353,7 @@ func (c *conn) pinger() {
 			return
 		case <-t.C:
 		}
-		before := c.busy.Load()
-		ctx, cancel := context.WithTimeout(c.ctx, wait)
-		err := c.ws.Ping(ctx)
-		cancel()
-		if err == nil || c.ctx.Err() != nil {
-			continue
-		}
-		if before%2 == 1 || c.busy.Load() != before {
+		if !link.Silent(c.ctx, c.ws.Ping, wait, &c.busy) {
 			continue
 		}
 		c.close(link.CloseIdle, "idle")
