@@ -55,58 +55,19 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Added
 
-- **Hub schema change: v23 → v25** (migrations `0024_switch_move.sql`, the same file as the
-  board's Switches log, and `0025_seat_off_drain.sql`). Back up the hub database before
-  deploying. A hub already at v24 (`switch_move`) applies only 0025. 0024 adds the
-  `switch_move` table (unused until the Switches log ships); 0025 adds two columns to `seat`, `pick_off` (0/1, the Off mode) and
-  `drain_until` (ms, the hub-shared owner drain), and the base rules `rule_drain_started`,
-  `rule_drain_ended` and `rule_drain_pulled` (on). Nothing existing is rewritten; an older `wy`
-  ignores the new fields.
-- **Off mode** (setup.md 8.5 Kind, 8.6 Off). Next to Aggressive and Protected, an account can
-  be **Off**: stricter than protected, `wy account next` never picks it (not with `--urgent`,
-  not when it is the only one with room), the switch never moves a session into it, the
-  sessions already there stay (not moved off, even over its caps), a drain on it is ignored,
-  and its usage is still shown. `--explain`, `--plan` and the board say "off (owner)". Set on
-  the board and in the phone app (hub-wide, `mode: "off"`), or on one machine with
-  `wy account mode <label> aggressive|protected|off|none`.
-- **Hub-shared drain** (setup.md 8.5 Owner drain). The owner drain is now also a seat setting
-  on the hub (`drain_until`, the same on every machine): `wy account drain` writes it when a hub
-  is connected (`PUT /v1/accounts/{seat}/drain`, machine token; `--local` for this machine
-  only), the board and the phone set it with the Drain choice (until a time, default the end of
-  today). This machine's key still overrides the hub's on this machine. The hub ends a drain at
-  its time or when the week reaches 97%.
-- **Drain notices** (push.md 3.9). `drain_started`, `drain_ended` (by time or by aim) and
-  `drain_pulled` (the switch pulled sessions into a draining account; batched like
-  `session_moved`, and no longer mixed into it) are pushes of their own.
-- **Notification categories** (push.md 5.4, phone.md P6.1, pwa.md). Sessions, Limits, Account
-  switch, Drain, Usage notices and Machines: each push carries its `category` and Android
-  `channel`; a device turns whole categories off (`prefs.mute_categories`, off = not sent at
-  all) in the Android app's Notifications screen or the web app's Settings. The Android app has
-  a channel per category (new: `wy_switch`, `wy_drain`; switch notices used to share
-  `wy_usage`), and a **Sound…** button opens the channel's system settings for its sound. The
-  desktop app is unchanged (one on/off switch).
-- **Owner drain** (setup.md 8.5 Owner drain, 8.6 Owner drain). `wy account drain <label>
-  [--until <time>|off]` drains an account now, until `until` (default 23:59 today), not only in
-  the day before its weekly reset: new lanes go to it first up to its drain aims (97 weekly, 96
-  five-hour), the switch moves nothing off it before a 5-hour near hit and pulls the biggest
-  movable burners in (the biggest that fits first, at least `move_pull_min_burn` 3
-  points/h, counted at least at the lane rate, `move_pull_margin` 10 under its caps, none
-  within `move_pull_quiet_min` 15 min of a move off it) while its 5-hour projection has room.
-  The digest's weekly room marks it "(draining)". `--explain`, `--plan` and the board
-  show "draining (owner, until 23:59)". It ends at `until` or at the weekly drain aim. Stored
-  as `next.accounts.<label>.drain_until` on this machine.
-- **Re-check after the step wait** (setup.md 8.6, Re-check). A mid-turn move is re-chosen on
-  the state read again just before it is carried out: dropped when its source no longer needs
-  it, sent to a better destination that fits now (aggressive before protected). The move
-  record (`recheck`), `--list` and `--plan` (the last hour, from `move/rechecks.jsonl`) say so.
-  Live: 441d209b went to protected claude-7 on a plan 66 s old, when claude-4 had room.
-- **Near-hit moves** (setup.md 8.6, Near hit). When a source will reach 100% within 60 min
-  (or is hard now), the account rate limit no longer holds its moves back, the highest burner
-  goes first, and when no destination fits until its reset the aggressive account that stays
-  under its caps the longest takes it, if that is at least as long as the source has left
-  ("best available: claude-6 fits for 2h15m"). Live 2026-11-25: claude-4 at 78% moved only a
-  2.7 points/h session while 25.9 and 16.9 points/h stayed. A soft trigger whose burn is
-  mostly a session in its cooldown waits for it instead of moving small burners.
+- **Switches log on the board** (setup.md 8.6, Switch log; record.md 4.13). The board has a
+  Switches page with every move of a session to another account on every machine, newest first:
+  time, machine, session (a link to its page) and how it ran, account left and entered,
+  automatic or by hand, reason, the projections behind it (5-hour and weekly level against the
+  cap, burn), another organisation, the move's number in the session's path, and resumed or the
+  error. A strip sums the chosen dates (moves, sessions moved, moved 2 or more times, failed,
+  moves out of and into each account). Filters: machine, account, session, automatic or by hand,
+  failed only, dates; paged, and fine on a phone. A moved session's page shows its path
+  (`claude-3 → claude-2 → claude-6` with times). Machines send each move, failed ones too, as a
+  new `switch_move` record; hub schema v24 (migration 0024) adds `switch_move`;
+  `GET /v1/switches` serves it. A machine that does not send the record keeps working and shows
+  nothing there. On its first tick after the update a machine also sends its last 14 days of moves
+  (older lines show without projections), once. `wy move --list` takes `--since 7d` (default 1 day) and marks failed moves.
 - **The picker uses the switch's projection** (setup.md 8.6, The picker and the switch). While
   the switch is on, `wy account next` places no new lane where the switch's projection (one
   shared function, `internal/projection`) of the account's measured burn plus the new lane would
@@ -225,106 +186,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
-- **Pin reserve scaled to the time left; drain aim ramps to the reset** (setup.md 8.5 Drain
-  aim, 8.6 Pinned sessions). A flat pin reserve kept claude-3 at 88% of its week (2 pins, 10%
-  kept free) until its reset, wasting the room, and ended the owner's drain at once. Each window
-  now keeps only twice what the pins can burn before it resets (at most the full reserve, at
-  least 1 point), and a draining account aims its week at 96%, rising to 99% over the last 6
-  hours before the reset (5-hour: 96, rising to 98 in the window's last 2 hours), less the
-  scaled reserve, with the lane fit and landing guard unchanged. The switch's caps, the hub's
-  and the board's drain end follow. `--explain`, `--plan` and `--json` show the scaled reserve
-  and the aim.
-- **No switch margin under a drain's aim** (setup.md 8.5 Drain aim). The picker still refused
-  lanes on a draining account once the switch's projection came within 5 points of the aim
-  (claude-3 at 89%: "projection 91%, over its cap 95% less the switch margin"), so a drain
-  never got near its aim. For a draining account the picker's check and the switch's moves use
-  the aim as the cap with no margin; other accounts keep it, and pulls keep `PullMargin`.
-- **Pulls go to the drain that expires first** (setup.md 8.6, Owner drain). With two owner
-  drains, a 10.7 points/h session went to claude-4 (draining until Sunday) while claude-3, at
-  89% with its week resetting in 4 hours, pulled nothing: the pull margin of 10 points applied
-  to the weekly cap too (89 over 96 − 10). The weekly margin is now the same burn's weekly share
-  (10 ÷ the ratio), and the account whose room is lost first pulls first.
-- **Board drain field** (pwa.md 3.0a). The Until field was a time-only input that the radio
-  buttons' style shrank to an 18 px box, and Change sent the next time the clock showed it, so a
-  drain the CLI set for Sunday 07:20 became Thursday 07:20. It is now a date-and-time field,
-  prefilled with the current end in local time, sized to read, and Start / Change send exactly
-  what it shows.
-- **Hub: analytics no longer stall everything else** (analytics.md 2). The board asks for four
-  reports at once; after the hourly backup each took about a minute and together they held the
-  whole read pool, so auth, `/v1/sessions`, ingest and a settings PATCH waited (503s, a 47 s
-  PATCH). One report runs at a time now, waiting ones hold no connection, and a report gives up
-  after 45 s.
-- **Stale-data alerts only when they matter** (setup.md 8.6, Stale data). The switch told the
-  owner "moves nothing off or onto … (is the hub reachable?)" whenever an account's reading was
-  old, every hour for idle accounts. It now alerts only when stale data held back a move (a
-  source over its cap, a session with no other destination, a drain's pull), at most once per
-  account per 6 hours, and names the hub only when that pass's hub read failed. An account on
-  which nothing ran since its reading is no longer stale (its level can only have held or
-  fallen). A switch pass waits 20 s for the hub (was 5 s): the hub's hourly backup slowed
-  `GET /v1/usage` past 5 s, and those passes saw every account stale.
-- **Desktop notifications of switch and drain notices** name the machine (not its id) and show
-  the hub's message (the moves, the digest's summary) under the title.
-- **A moved session is not a new one** (setup.md 8.6, Young sessions). Its age is its first
-  lease in the ledger, not its last move's, and its burn counts on its new account at once:
-  live 54c4e1e8, moved onto claude-6 at 10:35, stayed "under 15 min old" while claude-6 was
-  over its cap. The picker no longer charges a moved session as a fresh lane.
-- `TestMovePinReserve` failed when the random temp folder name held "101".
-- **Lane burn measured from move leases** (live pre8: `wy account next` refused every account,
-  "at 56-59 points/h with this lane the switch's projection is 131-262%", lanes burning ~9-14).
-  A lane is now a picker lease's session over its whole life across moves; move and handoff
-  leases are not lanes; ended lanes count from 20 minutes. The switch-projection check takes a
-  new lane at its model's measured burn (that model's p75, at least 10 lanes), within [0.5×,
-  3×] its class's burn (`--explain`: "Lane burn (switch check)", with when it was clamped), and
-  a lane without `--expect` as a medium lane (48 minutes).
-- **Fresh lanes count** (live pre9: ai-lane-E moved onto claude-2 at 10:00:58 while its fresh
-  lanes' burn was left out; they burned 60-90 points/h by 10:10 and the trigger fired at 10:11).
-  The destination check counts lanes under 15 minutes at the picker's new-lane burn, and the
-  picker's switch check counts lanes leased on the account in the last 15 minutes (this call's
-  earlier picks included) at the new-lane burn less what the meter measured of them.
-- **The switch knows a lane's length.** The lease line keeps `expect`, `expect_min` and
-  `expect_end` (a medium lane's without `--expect`; a move lease keeps its session's); the
-  switch projects a lane's burn to that end while it runs inside it (at least 30 minutes), to
-  the horizons once it overruns. Older lines as before.
-- **Moves the trigger undoes** (live, pre7: 3b2611ed moved claude-2 → claude-6 at 06:12 and
-  claude-6 → claude-4 at 06:35). The destination check now projects with the trigger's own
-  formula and horizon on that account after the move (to its resets, moves already planned this
-  pass included), minus the hysteresis; the 90-minute destination horizon
-  (`account.move_dest_horizon_min`) is retired and ignored. Sessions moved onto an account in the
-  last 15 minutes count there at the burn they moved with.
-- **Placements the switch undoes** (live, pre7: 2de58a08 placed on claude-3 at 07:36, moved off
-  at 07:53). One rule for a session's burn in the picker's acceptance, the switch's trigger and
-  its destination check: inside its lease's expected duration, max(expected remaining, 30 min);
-  without `--expect` or overrun, to the horizons. The picker also leaves the destination's
-  5-point margin under the caps (a placement is a destination). Simulator per run-day: undone
-  moves 3.92 → 1.81, undone placements 1.02 → 0.79, moves −17%, stopped minutes −3%.
-- **Moves on stale data** (live, pre6 05:37, the hub migrating: `wy move --plan` said "claude-4
-  5h 100%: 5h cap reached now: moving its burners" from a reading 3 h 37 min old; the account was
-  at ~68%). An account whose reading is older than `account.move_stale_min` (new, default 10) is
-  neither a source nor a destination; `--plan` says "data stale (age), no moves"; one owner alert
-  when it lasts over 30 minutes. With the switch on, the picker neither blocks an aggressive
-  account nor draws a lane to one on stale data: it ranks it after the accounts with fresh data
-  and `--explain` says so.
-- **A pass acting on minutes-old state** (live 05:40:42: a pass of the pre5 binary, started
-  before the pre6 install, moved 78f476e8 at 0.0 points/h onto aggressive caps for claude-5,
-  set protected at 05:36; its log line has no `rate_known`, which pre6 writes). The current
-  switch keeps claude-5's protected caps and never moves a session under the burn floor (test of
-  that exact state); a pass whose state took over 2 minutes to read now moves nothing.
-- **A moved session's tokens counted to its new account from before the move** (live
-  2026-11-25 04:06, 04:16 and 04:25: claude-4's 5-hour level read 100% for one pass at a time
-  while its reading was 52-60%, and three sessions were moved off it). The token meter now counts
-  each row to the account of the session's lease begun by the row's time, not to its last lease.
-- **Hit times before the pass** ("5h projected 110% ... 100% at 04:24" in a pass at 04:25).
-  The hit time is now + (100 − level)/R5 from the current level and burn and is left out of the
-  reason, the note, the human's message and `--plan` when it is not in the future; a pin alert
-  on an account already at 100% says so instead of a hit time.
-- **`wy move --plan` and moves by hand.** `--plan` is read-only and takes no lock (a shared,
-  non-blocking probe of an existing session lock file; it creates nothing), and taking a session's
-  lock retries for a second so a probe never makes a move refuse. A mid-turn `wy move --now` by
-  hand waits at most `move_pass_wait_s` (90 s) for its step, not the 3-minute step wait (live:
-  3.5 minutes per move), and says first that it waits. There was no lock contention: `--plan`
-  never took `pass.lock`; the time was that step wait plus 10-16 s to read the state on a loaded
-  worker.
-
+- **Pace follows the recent burn.** The board's pace line projected the whole window's average
+  rate, so a late burst was missed (weekly 89% with 35 minutes left, burning 9 points an hour,
+  showed "~89% at reset" instead of ~94%). The projection and the time it fills now use the slope
+  of the last hour's readings when there are at least 3 over 20 minutes, else the window's
+  average, and the line says which ("at the last hour's pace", "at this week's average pace").
+  `pace` gains `basis` and `rate_per_hour`.
 - **The switch moved a session pinned in Claude Code** (live: 2abbe6d1 was pinned in Claude
   Code at 03:14 and moved at 03:20). Pins now come from Claude Code only: a session listed in its
   config folder's `jobs/pins.json` (short ids, prefix match; read only, mtime-cached; missing or
@@ -350,10 +217,7 @@ All notable changes to Watchyard are recorded here. The format follows
   counts only moves at or over the burn floor, is 5 (`move_account_moves`), and a new
   `move_account_burn` (40 points/h of moved burn per 15 minutes) limits burn; an aggressive
   account with room takes a move over these limits before any protected account does. Moves
-  log the session's burn (`rate` in moves.jsonl). Simulator (100 runs × 2 days per pattern, all
-  patterns, per run-day), new limits against the old 3 moves of any burn: moves 40.5 vs 38.9,
-  limit hits 9.6 vs 8.4, all stopped minutes 1189 vs 1174, protected 5h max 85.1 vs 85.3: the
-  looser limits cost about one more limit hit per run-day there.
+  log the session's burn (`rate` in moves.jsonl).
 - **A pass blind for minutes behind its step waits** (live: three mid-turn moves waited in turn,
   no pass for 6 minutes while claude-4 went from P5 76 to 155). The waits run side by side, at
   most `account.move_pass_wait_s` (default 90) in a pass; a session still inside its step waits
