@@ -333,6 +333,10 @@ func TestHubPingsMachines(t *testing.T) {
 			}
 		}
 	}()
+	// Closing waits up to 5 s for the silent peer's close frame, as long as one waitFor.
+	for i := 0; i < 1000 && f.state(silent).LastClose == ""; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
 	waitFor(t, "last_close", func() bool { return f.state(silent).LastClose == "4408 idle" })
 	if got := f.state(live).LastClose; got != "" {
 		t.Fatalf("the reading machine was closed: %q", got)

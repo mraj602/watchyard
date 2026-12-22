@@ -1430,6 +1430,12 @@ func movedSlots(stateDir string) func(string) []string {
 	return func(sid string) []string { return st.PastSlots(sid, time.Now().Add(-moveMemory)) }
 }
 
+// resumedIDs is peers.Env.PastIDs from the move log.
+func resumedIDs(state string) func(string) []string {
+	st := mover.NewState(state)
+	return func(sid string) []string { return st.PastIDs(sid, time.Now().Add(-moveMemory)) }
+}
+
 // chainLabels is the labels of the session's earlier moves, oldest first (none when it never
 // moved), for its note.
 func (w *moveWorld) chainLabels(st mover.State, sid string, now time.Time) []string {

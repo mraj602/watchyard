@@ -64,7 +64,7 @@ move waits until the session is between steps (setup.md 8.6).
 | --- | --- | --- |
 | SessionStart | (all) | New session, seat, slot. |
 | UserPromptSubmit | — | Back to `working`; cancels pending alerts. |
-| PermissionRequest | (all) | `needs_permission`. |
+| PermissionRequest | (all) | `needs_permission` (not in bypass mode, section 3). |
 | Notification | (all) | Permission prompts, idle prompts, elicitation dialogs. |
 | PreToolUse | `AskUserQuestion\|ExitPlanMode` only | `asked`. One process only when these tools run, so it does not break that default. |
 | Stop | — | `done` or `asked`. Also triggers `wy scan` for the session. |
@@ -97,7 +97,8 @@ The current state of a session with no state yet is treated as `done`.
 | PreToolUse (`AskUserQuestion`, `ExitPlanMode`) | asked:tool | asked:tool | = | asked:tool | asked:tool | · asked:tool |
 | PreToolUse (other tool, opt-in) | = | working | working | working | working | · working |
 | PostToolUse, PostToolUseFailure (opt-in) | = | working | working | working | working | · working |
-| PermissionRequest | needs_permission | = | needs_permission | needs_permission | needs_permission | · needs_permission |
+| PermissionRequest (`permission_mode` not `bypassPermissions`) | needs_permission | = | needs_permission | needs_permission | needs_permission | · needs_permission |
+| PermissionRequest (`bypassPermissions`) | = | = | = | = | = | · = (then `done`) |
 | Notification `permission_prompt` | needs_permission | = | needs_permission | needs_permission | needs_permission | · needs_permission |
 | Notification `elicitation_dialog` | asked:elicitation | asked:elicitation | = | asked:elicitation | asked:elicitation | · asked:elicitation |
 | Notification `idle_prompt` | done:repaired | = | = | = | = | = |
@@ -113,7 +114,7 @@ The current state of a session with no state yet is treated as `done`.
 | UserPromptExpansion, TaskCreated, TaskCompleted, Setup, ConfigChange, InstructionsLoaded | = | = | = | = | = | = |
 | SessionEnd (`reason` = R) | ended:R | ended:R | ended:R | ended:R | ended:R | = |
 | Any other event name | = | = | = | = | = | = |
-| `session_list` lists it as `busy` | = | = | = | working:repaired | = | · working |
+| `session_list` lists it as `busy` | = | working:repaired | = | working:repaired | = | · working |
 | `session_list` lists it as `idle` | done:repaired | = | = | = | = | · done |
 | `session_list` lists it as `waiting` | = | = | = | = | = | · = |
 | `session_list` (complete) does not list it | see section 5 | | | | | = |
@@ -139,6 +140,13 @@ Notes on the table:
   SessionEnd, or (if opted in) tool event. A user who answers "yes" keeps the session in
   `needs_permission` until the turn ends, unless tool events are on. That is the trade-off
   of that default. The board shows "since" so a long-stale permission is visible.
+- **Bypass mode.** A `PermissionRequest` in `bypassPermissions` mode does not mean a person
+  is asked: a headless session shows no prompt and goes on working. When a prompt is shown,
+  Claude Code sends the `permission_prompt` Notification a few seconds later, and that one
+  sets `needs_permission`.
+- **`busy` repair of `needs_permission`.** Claude Code lists a session as `waiting` while a
+  permission dialog is open, so a list newer than the last event that says `busy` means the
+  prompt was answered.
 - **PermissionDenied** (seen in the 2.1.296 event list, not captured) means the prompt was
   answered "no", and Claude continues the turn, so `needs_permission` → `working`.
 - **Interrupts.** **Uncertain:** pressing Esc to interrupt a turn is not known to fire Stop.
@@ -316,6 +324,29 @@ for a history session it is its first row, or null. It runs in one write transac
 is safe while the hub runs (ingest waits for it), and running it twice changes nothing.
 `--dry-run` reports the counts and writes nothing. It repairs hubs that typed history
 before these rules (all imported sessions `done`, `started_at` = the scan time, no project).
+
+### 5.2 Background sessions Claude Code retired for idleness (`wy status`)
+
+Claude Code's daemon ends idle, unpinned background sessions without a SessionEnd (peers.md
+3.5), so their last state here stays `done` (or `asked`). The local `wy status` reads, per slot
+and best-effort, the daemon files of peers.md 3.5 (`internal/ccjobs`; never written, nothing
+fails when they are missing) and, for a session that is a background job of its slot:
+
+- **Retired:** when `daemon.log` has a `bg retire <short>` line for its job **newer than the
+  session's last event** (else its `since`) and the fold has not already made it `ended` or
+  `gone`, the STATE column reads `ended:idle-retired`, `--json` carries `retired_idle_at`, and
+  one line under the table explains it: "ended:idle-retired: Claude Code ended this
+  background session for being idle. `claude respawn <session>` starts it again; pin it
+  (`claude agents`, select it, Ctrl+T) to keep it running." A retirement older than the last
+  event (the session was respawned or resumed since) is ignored. The fold's state is not
+  changed (the row stays where its state sorts it, and is shown without `--all`).
+- **Pinned:** when its job's short id is in `pins.json`, the STATE column gains ` (pinned)`
+  (for example `done (pinned)`) and `--json` carries `"pinned": true`.
+- `--json` carries `"background": true` for every background session.
+
+Only the local view does this. The hub, the board and the phone do not see these files and
+still show such a session's folded state; carrying the marks there (a record field and a
+board badge) is not done yet.
 
 ## 6. Mapping to other views
 

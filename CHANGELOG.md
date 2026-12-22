@@ -79,6 +79,7 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
+- `wy tick` removes temporary files older than a day that a killed write left in the state folder.
 - **Peers: no rows for Grok and Antigravity accounts.** Settings → Peers listed them in the
   account matrix although they cannot be peers.
 - `GET /v1/usage`, which the launcher's account picker reads, finds recent limit samples by
@@ -98,6 +99,20 @@ All notable changes to Watchyard are recorded here. The format follows
   installed unit is stopped (#20).
 - `wy agent enable` restarts an agent that is already running, so a link that stopped after three
   4401 closes connects with the newly registered keys (#25).
+- `wy peers status` kept showing `queued` for a message another machine had delivered (inside
+  a session the final status was left out, at a terminal both lines showed): it now shows one
+  line per message with its outcome.
+- A `bypassPermissions` session that is working no longer shows `needs_permission`: the bare
+  `PermissionRequest` event is ignored in that mode (a real prompt still sets the state through
+  its notification), and a session list that says `busy` clears a stale `needs_permission`.
+- Headless sessions started with `-n`/`--name` could show in `wy peers` under their folder's
+  name until the hub got a session list: the hook now sends the name from Claude Code's
+  session registry, so the hub names them from their first event.
+- `wy peers send` to a session that is no longer under that address says what happened: a
+  session id from before a move resumed it under a new one reaches it (on its own machine), an
+  ended session is `target_gone` ("has ended"), and when the hub cannot be asked (also: the
+  agent is not running) it says so instead of "no session matches". The hub answers the new
+  optional `peers_list` field `find`; an older hub ignores it.
 - **Smart Account Switch: no move onto an account just before its 5-hour reset that its next
   window cannot hold** (setup.md 8.6, Destination near its reset). A destination resetting
   within 30 minutes was judged only to its reset, so any burn fit (live: claude-7, resetting at
@@ -410,6 +425,25 @@ All notable changes to Watchyard are recorded here. The format follows
   typical estimate errors) this cuts lanes running past a weekly reset in the long-lanes pattern
   from 4.2 to 0.9 per week (the old round robin: 1.5).
 - Leases record `drain` and `finish_by` in the ledger and in `account_lease` records.
+- `wy status` marks background sessions that Claude Code ended for being idle
+  (`ended:idle-retired`, with a line on how to respawn and pin them) and pinned ones
+  (`done (pinned)`); `--json` gains `background`, `pinned` and `retired_idle_at`. It reads
+  Claude Code's job files read-only and best-effort; the hub and the board do not show this yet.
+- `wy peers tag add` notes when the session is an unpinned Claude Code background session:
+  Claude Code ends those after about 1 to 8 idle hours and the tag goes with them, so ask the
+  user to pin it (`claude agents`, Ctrl+T).
+- The SessionStart context also tells a session, when this machine has more than one logged-in
+  account, to let `wy account next --session-id <uuid> --exec -- claude <args>` choose the
+  account of any session it starts, whether or not peers are on.
+
+### Changed
+
+- The SessionStart paragraph is rewritten: a one-line header (`wy status`), the peers sentence
+  (now with the pinning rule for tag holders) and the account-picker sentence, each under its
+  own condition; nothing is printed when neither applies.
+- A tag send with no holder (`no_holder`, still exit 3) and `wy peers list --tag` with none add
+  that a holder may have been ended by Claude Code for idleness, and how to pin and respawn it.
+  The peers skill states the same rule.
 
 ## [1.3.1] - 2026-11-23
 
@@ -541,6 +575,11 @@ All notable changes to Watchyard are recorded here. The format follows
   `baseline`) had neither Seen nor the ⋯ menu on the board, in the desktop app and on the
   phone, so they could never be dismissed. The read API now carries their skipped alert as the
   session's `alert`, and Seen on them works; Snooze stays for alerts that can still push.
+### Fixed
+
+- A folder logged in again with `/login` inside a running session now reports its new login on
+  the next hook event, so the hub gives the new account its folder label at once instead of
+  showing it unlabelled until the next session starts.
 
 ## [1.0.0] - 2026-10-24
 

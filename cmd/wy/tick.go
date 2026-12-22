@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mraj602/watchyard/internal/atomicfile"
 	"github.com/mraj602/watchyard/internal/client"
 	"github.com/mraj602/watchyard/internal/config"
 	"github.com/mraj602/watchyard/internal/detach"
@@ -119,6 +120,7 @@ func runTick(args []string, stdout, stderr io.Writer) error {
 	peerspkg.PruneSessionFiles(d.State.Path, time.Now())
 	if detach.Debounce(filepath.Join(d.State.Path, "steps.stamp"), time.Hour, time.Now()) {
 		mover.NewState(d.State.Path).PruneSteps(time.Now())
+		atomicfile.RemoveStale(d.State.Path, 24*time.Hour, time.Now())
 	}
 	return quietErr(*quiet, first)
 }

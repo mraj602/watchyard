@@ -210,6 +210,7 @@ question line, cut to 120 characters.
 | `remote_url` | string | Remote Control session URL, if `wy` found one in the transcript tail. The hub keeps it only when it starts with `https://claude.ai/` (the board renders it as a link) and drops anything else. |
 | `peer_prompt` | boolean | UserPromptSubmit only, present only when `true`: a peer message started this turn. The prompt starts with `<cross-session-message`, or it came within 10 s of a delivery into the session ([peers.md](peers.md) 2.4). Only the prefix is compared; nothing of the prompt is kept. Set whether or not peers are enabled (Claude Code's own `/peers` uses the same wrapper). |
 | `peer_wait` | boolean | Stop only, present only when `true` and `[peers] enabled`: the session waits on another session's reply ([peers.md](peers.md) 6.4). |
+| `session_name` | string | The name Claude Code's session registry (`<config>/sessions/<pid>.json`) holds for the session, at most 200 characters, on `SessionStart`, `UserPromptSubmit` and `Stop` when the payload has no `session_name` (a headless session). The hub takes it as the session's name, so its peers handle is made from it from the first event (peers.md 3.2). |
 | `hook_ms` | integer | How long `wy hook` took until the outbox write returned. For the 20 ms budget. |
 
 Example (Stop, last messages allowed):
@@ -479,8 +480,9 @@ The hub turns `dailyModelTokens` into `history_day` rows for that slot's seat (a
 
 ### 4.7 `slot_info`
 
-Written by `wy` on `wy connect`, on SessionStart when the login it reads differs from the
-last one it sent for that slot, and once a day per slot.
+Written by `wy` on `wy connect`, on SessionStart when the login, label or colour it reads
+differs from the last one it sent for that slot, on any other hook event when the login
+differs (a `/login` inside a session that goes on), and once a day per slot.
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |

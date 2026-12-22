@@ -92,8 +92,22 @@ func scanPeerSession(sc interface{ Scan(...any) error }) (PeerSession, error) {
 
 // PeerSessions lists the live sessions active since sinceMS, oldest machine first.
 func (s *Store) PeerSessions(ctx context.Context, sinceMS int64) ([]PeerSession, error) {
+	return s.peerSessions(ctx, sinceMS, true)
+}
+
+// EndedPeerSessions lists the sessions active since sinceMS that are ended or gone (or on a
+// removed machine), newest first (peers.md 3.3).
+func (s *Store) EndedPeerSessions(ctx context.Context, sinceMS int64) ([]PeerSession, error) {
+	return s.peerSessions(ctx, sinceMS, false)
+}
+
+func (s *Store) peerSessions(ctx context.Context, sinceMS int64, live bool) ([]PeerSession, error) {
+	order := `s.machine_id, s.started_at, s.id`
+	if !live {
+		order = `s.last_event_at DESC, s.id`
+	}
 	rows, err := s.r.QueryContext(ctx, peerSessionSelect+` WHERE coalesce(s.last_event_at, 0) >= ? AND s.machine_id IS NOT NULL
-		ORDER BY s.machine_id, s.started_at, s.id`, sinceMS)
+		ORDER BY `+order, sinceMS)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +118,7 @@ func (s *Store) PeerSessions(ctx context.Context, sinceMS int64) ([]PeerSession,
 		if err != nil {
 			return nil, err
 		}
-		if p.Live {
+		if p.Live == live {
 			out = append(out, p)
 		}
 	}

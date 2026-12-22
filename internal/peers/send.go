@@ -81,6 +81,11 @@ func MovedVia(target Session, to string) string {
 			return h
 		}
 	}
+	for _, id := range target.PastIDs {
+		if to == id || (len(to) >= 8 && strings.HasPrefix(id, to)) {
+			return to
+		}
+	}
 	return ""
 }
 
@@ -148,11 +153,7 @@ func (e Env) SendWith(c Caller, to, text string, o SendOpts) (SendResult, *Refus
 	}
 	target, _, rf := Resolve(all, to)
 	if rf != nil {
-		if rf.Code == CodeUnknownTarget && remoteErr != nil {
-			return SendResult{}, Refuse(CodeHubUnreachable,
-				"no session on this machine matches %q, and the hub cannot be asked for other machines' sessions now (%v)", to, remoteErr)
-		}
-		return SendResult{}, rf
+		return SendResult{}, e.unmatched(to, rf, remoteErr)
 	}
 	if target.Entry.SessionID == sender.Entry.SessionID {
 		return SendResult{}, Refuse(CodeUnknownTarget, "that is this session")
@@ -400,6 +401,8 @@ func Describe(r *Refusal) string {
 		return "not delivered: " + r.Detail + ". Pick one handle and send again."
 	case CodeHeld:
 		return "held: " + r.Detail + "."
+	case CodeNoHolder:
+		return "not delivered: " + r.Detail + ". " + NoHolderHint
 	}
 	return "not delivered: " + strings.TrimPrefix(r.Detail, r.Code+": ")
 }

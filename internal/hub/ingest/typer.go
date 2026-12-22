@@ -389,6 +389,9 @@ func (t *typer) hookEvent(c *ctx) error {
 	if u, ok := derivedStr(c.r, "remote_url"); ok {
 		info.RemoteURL = u
 	}
+	if n, ok := derivedStr(c.r, "session_name"); ok && info.Name == "" {
+		info.Name = n
+	}
 	if m := str(p.Model); m != "" {
 		info.Model = m
 	} else {
