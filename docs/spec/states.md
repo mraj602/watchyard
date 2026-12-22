@@ -114,7 +114,7 @@ The current state of a session with no state yet is treated as `done`.
 | UserPromptExpansion, TaskCreated, TaskCompleted, Setup, ConfigChange, InstructionsLoaded | = | = | = | = | = | = |
 | SessionEnd (`reason` = R) | ended:R | ended:R | ended:R | ended:R | ended:R | = |
 | Any other event name | = | = | = | = | = | = |
-| `session_list` lists it as `busy` | = | working:repaired | = | working:repaired | = | · working |
+| `session_list` lists it as `busy` | = | working:repaired in bypass mode, else = | = | working:repaired | = | · working |
 | `session_list` lists it as `idle` | done:repaired | = | = | = | = | · done |
 | `session_list` lists it as `waiting` | = | = | = | = | = | · = |
 | `session_list` (complete) does not list it | see section 5 | | | | | = |
@@ -144,9 +144,12 @@ Notes on the table:
   is asked: a headless session shows no prompt and goes on working. When a prompt is shown,
   Claude Code sends the `permission_prompt` Notification a few seconds later, and that one
   sets `needs_permission`.
-- **`busy` repair of `needs_permission`.** Claude Code lists a session as `waiting` while a
-  permission dialog is open, so a list newer than the last event that says `busy` means the
-  prompt was answered.
+- **`busy` repair of `needs_permission`.** Only in `bypassPermissions` mode (the newest
+  `permission_mode` a hook event of the session carried), where a prompt is the exception: a list
+  taken after the last event that says `busy` means the session goes on. In every other mode
+  `busy` changes nothing: Claude Code is believed to list a session as `waiting` while a
+  permission dialog is open, but that is not captured for every version (record.md 4.5), and a
+  hidden prompt is worse than a stale one.
 - **PermissionDenied** (seen in the 2.1.296 event list, not captured) means the prompt was
   answered "no", and Claude continues the turn, so `needs_permission` → `working`.
 - **Interrupts.** **Uncertain:** pressing Esc to interrupt a turn is not known to fire Stop.

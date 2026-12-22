@@ -85,6 +85,19 @@ func (tx *Tx) HookRecordsOf(sessionID string) ([]RecordRef, error) {
 	return scanRefs(rows)
 }
 
+// PermissionModeAt is the permission_mode of the session's newest stored hook event at or
+// before at (ms) that carries one, "" when none does.
+func (tx *Tx) PermissionModeAt(sessionID string, at int64) (string, error) {
+	var mode string
+	err := tx.queryRow(`SELECT json_extract(r.body, '$.payload.permission_mode') FROM hook_event h JOIN record r ON r.id = h.record_id
+		WHERE h.session_id = ? AND h.ts <= ? AND coalesce(json_extract(r.body, '$.payload.permission_mode'), '') <> ''
+		ORDER BY h.ts DESC, h.record_id DESC LIMIT 1`, sessionID, at).Scan(&mode)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return mode, err
+}
+
 // SessionListRecords returns the session_list records of one slot (machine + folder as
 // sent) with ts >= from.
 func (tx *Tx) SessionListRecords(machine, slot string, from int64) ([]RecordRef, error) {

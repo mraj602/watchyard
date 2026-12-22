@@ -164,7 +164,8 @@ All notable changes to Watchyard are recorded here. The format follows
   line per message with its outcome.
 - A `bypassPermissions` session that is working no longer shows `needs_permission`: the bare
   `PermissionRequest` event is ignored in that mode (a real prompt still sets the state through
-  its notification), and a session list that says `busy` clears a stale `needs_permission`.
+  its notification), and in that mode a session list that says `busy`
+  clears a stale `needs_permission`.
 - Headless sessions started with `-n`/`--name` could show in `wy peers` under their folder's
   name until the hub got a session list: the hook now sends the name from Claude Code's
   session registry, so the hub names them from their first event.
