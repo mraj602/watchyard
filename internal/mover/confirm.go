@@ -138,7 +138,7 @@ func confirm(h Host, l Launch, t Target, s started, m *Moved) error {
 			select {
 			case err := <-exit:
 				if err != nil {
-					return fmt.Errorf("claude ended (%v): %s", err, clean(out()))
+					return launchError{fmt.Sprintf("claude ended (%v)", err), clean(out())}
 				}
 				if g {
 					return nil
@@ -172,14 +172,14 @@ func confirm(h Host, l Launch, t Target, s started, m *Moved) error {
 		id := AwaitResumed(h, want, t, s.since)
 		if id == "" {
 			if fork != "" || !grew() {
-				return errors.New("the resumed session did not appear: " + clean(out()))
+				return launchError{"the resumed session did not appear", clean(out())}
 			}
 			m.Warn = "resumed session not seen on " + t.Label + "; see " + s.log
 			return nil
 		}
 		time.Sleep(ConfirmMin)
 		if h.Resumed(want, t.Dir, s.since) == "" {
-			return errors.New("the resumed session ended at once: " + clean(out()))
+			return launchError{"the resumed session ended at once", clean(out())}
 		}
 		if id != l.SessionID {
 			m.ResumedAs = id
@@ -256,8 +256,8 @@ func Relocate(h Host, l Launch, t Target, back Back, template, note, log string)
 		if why := refusal(logSince(s.log, s.off)); why != "" {
 			err = errors.New(why)
 		} else {
-			msg, _, _ := strings.Cut(err.Error(), " (start it by hand")
-			msg, _, _ = strings.Cut(msg, " (copy it into")
+			msg, _, _ := strings.Cut(err.Error(), byHand)
+			msg, _, _ = strings.Cut(msg, copyByHand)
 			err = errors.New(msg)
 		}
 	}
@@ -267,9 +267,11 @@ func Relocate(h Host, l Launch, t Target, back Back, template, note, log string)
 	if err == nil {
 		return m, nil
 	}
-	why := fmt.Sprintf("resume on %s failed: %s", t.Label, clean(err.Error()))
+	// What stays on this machine (ErrorForHub) goes last: the command line, the output.
+	reason, out := splitPrinted(err)
+	why := fmt.Sprintf("resume on %s failed: %s", t.Label, reason)
 	if l.Kind == KindWrapped {
-		return m, fmt.Errorf("%s; its wy run wrapper starts it again on %s if claude ended", why, back.Label)
+		return m, fmt.Errorf("%s; its wy run wrapper starts it again on %s if claude ended%s", why, back.Label, out)
 	}
 	if fork := copyOf(logSince(s.log, s.off)); fork != "" && (l.Kind == KindBackground || l.Kind == KindTerminal) {
 		stopCopies(h, t.Dir, fork, l.PID)
@@ -277,12 +279,22 @@ func Relocate(h Host, l Launch, t Target, back Back, template, note, log string)
 	bl.SavedJob = hasSavedJob(back.Dir, bl.SessionID)
 	if rerr := restore(h, bl, t, back, template, log); rerr != nil {
 		cmd := Command(template, back.Target, ResumeArgs(bl, back.Note))
-		return m, fmt.Errorf("%s; it could not be started again on %s (%s): cd %s && %s", why, back.Label, clean(rerr.Error()), Shell([]string{l.CWD}), Shell(cmd))
+		rwhy, rout := splitPrinted(rerr)
+		return m, fmt.Errorf("%s; it could not be started again on %s: %s"+byHand+"cd %s && %s)%s%s", why, back.Label, rwhy, Shell([]string{l.CWD}), Shell(cmd), out, rout)
 	}
 	if s.tty != "" && back.Message != "" {
 		_ = h.WriteTTY(s.tty, back.Message)
 	}
-	return m, fmt.Errorf("%s; started again on %s", why, back.Label)
+	return m, fmt.Errorf("%s; started again on %s%s", why, back.Label, out)
+}
+
+// splitPrinted is err's reason, and the output it carries as the end of an error ("" none).
+func splitPrinted(err error) (why, out string) {
+	why, out, ok := strings.Cut(err.Error(), printed)
+	if ok {
+		out = printed + clean(strings.TrimSuffix(out, ")")) + ")"
+	}
+	return clean(why), out
 }
 
 // restore starts l (stopped by a move to t that failed) on its own account again, after

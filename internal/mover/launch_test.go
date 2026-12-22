@@ -3,6 +3,7 @@ package mover
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -538,5 +539,29 @@ func TestErrorForHub(t *testing.T) {
 	}
 	if got := ErrorForHub("transcript: no space left" + copyByHand + "/h/.claude-2/projects by hand, then: x)"); got != "transcript: no space left" {
 		t.Errorf("for the hub: %q", got)
+	}
+}
+
+// Nor does the hub get it, or what claude printed, when neither account could start the session.
+func TestRelocateErrorForHub(t *testing.T) {
+	defer func(a, b time.Duration) { ConfirmWait, ConfirmMin = a, b }(ConfirmWait, ConfirmMin)
+	ConfirmWait, ConfirmMin = 50*time.Millisecond, 0
+	exit1 := errors.New("exit status 1")
+	for _, c := range []struct {
+		ends []bool
+		want string
+	}{
+		{[]bool{true, true}, "resume on claude-2 failed: claude ended (exit status 1); it could not be started again on claude-1: claude ended (exit status 1)"},
+		{[]bool{true, false}, "resume on claude-2 failed: claude ended (exit status 1); started again on claude-1"},
+	} {
+		h := &scriptHost{out: []string{"the token is hunter2\n", "hunter2 again\n"}, ends: c.ends, exit: []error{exit1, exit1}}
+		l := Launch{PID: 42, SessionID: "s1", Slot: t.TempDir(), CWD: "/w", Kind: KindHeadless, Argv: []string{"--append-system-prompt", "hunter2"}}
+		_, err := Relocate(h, l, Target{Label: "claude-2", Dir: t.TempDir()}, Back{Target: Target{Label: "claude-1", Dir: l.Slot}}, "", "n", filepath.Join(t.TempDir(), "log"))
+		if err == nil || !strings.Contains(err.Error(), "the token is hunter2") {
+			t.Fatalf("the local error: %v", err)
+		}
+		if got := ErrorForHub(err.Error()); got != c.want {
+			t.Errorf("for the hub: %q\nwant %q", got, c.want)
+		}
 	}
 }

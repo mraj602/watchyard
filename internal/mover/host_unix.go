@@ -91,14 +91,14 @@ func (h RealHost) StartWait(dir string, argv []string, log string, wait time.Dur
 		if err == nil {
 			return nil
 		}
-		return errors.New(err.Error() + logTail(log, off))
+		return launchError{err.Error(), logTail(log, off)}
 	case <-time.After(wait):
 		return nil
 	}
 }
 
-// logTail is the end (at most 300 bytes) of what was written to log after offset off, as
-// ": text" ("" when nothing).
+// logTail is the end (at most 300 bytes) of what was written to log after offset off
+// ("" when nothing).
 func logTail(log string, off int64) string {
 	b, err := os.ReadFile(log)
 	if err != nil || int64(len(b)) <= off {
@@ -108,7 +108,7 @@ func logTail(log string, off int64) string {
 	if len(b) > 300 {
 		b = b[len(b)-300:]
 	}
-	return ": " + strings.TrimSpace(string(b))
+	return strings.TrimSpace(string(b))
 }
 
 func (h RealHost) Resumed(l Launch, to string, since time.Time) string {

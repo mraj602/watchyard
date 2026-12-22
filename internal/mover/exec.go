@@ -121,11 +121,25 @@ var ErrNotMovable = errors.New("not movable from here")
 // the owner at this machine.
 const byHand, copyByHand = " (start it by hand: ", " (copy it into "
 
+// printed starts the end of what a failed launch printed, in its error.
+const printed = " (it printed: "
+
+// launchError is a launch that failed (why) and the end of what it printed (out), which can be
+// the session's own text or hold a secret.
+type launchError struct{ why, out string }
+
+func (e launchError) Error() string {
+	if e.out == "" {
+		return e.why
+	}
+	return e.why + printed + e.out + ")"
+}
+
 // ErrorForHub is a failed move's error without what must stay on this machine (record.md
 // 4.13): the command line to run by hand, whose arguments can be prompts, MCP configs with
-// tokens and the note.
+// tokens and the note, and what the launch printed. Errors keep both at their end.
 func ErrorForHub(s string) string {
-	for _, m := range []string{byHand, copyByHand} {
+	for _, m := range []string{byHand, copyByHand, printed} {
 		s, _, _ = strings.Cut(s, m)
 	}
 	return s

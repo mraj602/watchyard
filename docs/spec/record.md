@@ -655,7 +655,7 @@ untyped. A move of a session that another machine runs is stored with `typed = 0
 | `cap5`, `cap7` | number | no | The caps those projections were held to (less the pin reserve). |
 | `burn5` | number | no | The account's 5-hour points per hour. |
 | `cross_org` | boolean | no | True when the destination is another organisation. |
-| `error` | string | no | At most 1000 bytes: why the move failed, without the command line to run by hand (`wy move --list` on the machine shows it: its arguments can hold prompts and tokens). Absent when the session was resumed on the new account. |
+| `error` | string | no | At most 1000 bytes: why the move failed, without the command line to run by hand and without what the launch printed (`wy move --list` on the machine shows both: they can hold prompts and tokens). Absent when the session was resumed on the new account. |
 
 ### 4.14 `provider_usage`
 

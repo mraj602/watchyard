@@ -34,7 +34,7 @@ func TestStartWaitOutcome(t *testing.T) {
 		wait                 time.Duration
 	}{
 		{"launch ok", "echo job started", "", 5 * time.Second},
-		{"launch fails", "echo no such session >&2; exit 3", "exit status 3: no such session", 5 * time.Second},
+		{"launch fails", "echo no such session >&2; exit 3", "exit status 3 (it printed: no such session)", 5 * time.Second},
 		{"still running", "sleep 2", "", 50 * time.Millisecond},
 	} {
 		log := filepath.Join(dir, strings.ReplaceAll(c.name, " ", "-")+".log")
