@@ -16,6 +16,8 @@ type rollupMark struct {
 	ts   int64
 	key  string
 	done bool
+	// prunedTo is the time before which Prune has removed token rows (0 = never).
+	prunedTo int64
 }
 
 func (m rollupMark) counted(ts int64, key string) bool {
@@ -23,16 +25,29 @@ func (m rollupMark) counted(ts int64, key string) bool {
 }
 
 func scanMark(row *sql.Row) (m rollupMark, err error) {
-	err = row.Scan(&m.ts, &m.key, &m.done)
+	err = row.Scan(&m.ts, &m.key, &m.done, &m.prunedTo)
 	return m, err
 }
 
-const rollupMarkSQL = `SELECT upto_ts, upto_key, done FROM token_rollup_state WHERE id = 1`
+const rollupMarkSQL = `SELECT upto_ts, upto_key, done, pruned_to FROM token_rollup_state WHERE id = 1`
 
 // RollupDone says whether token_rollup covers every token row.
 func (s *Store) RollupDone(ctx context.Context) (bool, error) {
 	m, err := scanMark(s.r.QueryRowContext(ctx, rollupMarkSQL))
 	return m.done, err
+}
+
+// rollupState is the mark as this transaction sees it, read once. It serves MergeTokenRow
+// only: RollupStep and Prune change the table in transactions that merge no rows.
+func (tx *Tx) rollupState() (rollupMark, error) {
+	if tx.mark != nil {
+		return *tx.mark, nil
+	}
+	m, err := scanMark(tx.rowPrepared(rollupMarkSQL))
+	if err == nil {
+		tx.mark = &m
+	}
+	return m, err
 }
 
 // rollupRow is what one token_row adds to token_rollup.
@@ -45,7 +60,7 @@ type rollupRow struct {
 // rollupRowOf reads a token row by key; ok is false when there is none.
 func (tx *Tx) rollupRowOf(key string) (r rollupRow, ok bool, err error) {
 	c := &r.c
-	err = tx.queryRow(`SELECT ts, session_id, coalesce(seat_id, ''), coalesce(model, ''), coalesce(project, ''),
+	err = tx.rowPrepared(`SELECT ts, session_id, coalesce(seat_id, ''), coalesce(model, ''), coalesce(project, ''),
 		input, output, cache_5m, cache_1h, cache_read FROM token_row WHERE key = ?`, key).
 		Scan(&r.ts, &r.session, &r.seat, &r.model, &r.project, &c.Input, &c.Output, &c.Cache5m, &c.Cache1h, &c.CacheRead)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -62,7 +77,7 @@ const rollupUpsert = ` ON CONFLICT (bucket, session_id, seat_id, model, project)
 	replies = replies + excluded.replies, first_ts = min(first_ts, excluded.first_ts), last_ts = max(last_ts, excluded.last_ts)`
 
 func (tx *Tx) rollupAdd(r rollupRow) error {
-	_, err := tx.exec(`INSERT INTO token_rollup (bucket, session_id, seat_id, model, project, input, output, cache_5m, cache_1h,
+	_, err := tx.execPrepared(`INSERT INTO token_rollup (bucket, session_id, seat_id, model, project, input, output, cache_5m, cache_1h,
 		cache_read, replies, first_ts, last_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`+rollupUpsert,
 		r.bucket, r.session, r.seat, r.model, r.project, r.c.Input, r.c.Output, r.c.Cache5m, r.c.Cache1h, r.c.CacheRead,
 		r.c.Replies, r.ts, r.ts)
@@ -75,7 +90,7 @@ func (tx *Tx) rollupAdd(r rollupRow) error {
 func (tx *Tx) rowWasPruned(session string, ts int64) (bool, error) {
 	bucket := ts / BucketMS * BucketMS
 	var pruned bool
-	err := tx.queryRow(`SELECT EXISTS (SELECT 1 FROM token_rollup WHERE bucket = ? AND session_id = ?)
+	err := tx.rowPrepared(`SELECT EXISTS (SELECT 1 FROM token_rollup WHERE bucket = ? AND session_id = ?)
 		AND NOT EXISTS (SELECT 1 FROM token_row WHERE ts >= ? AND ts < ? AND +session_id = ?)
 		AND (SELECT done FROM token_rollup_state WHERE id = 1)`, bucket, session, bucket, bucket+BucketMS, session).Scan(&pruned)
 	return pruned, err

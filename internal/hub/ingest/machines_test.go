@@ -18,7 +18,7 @@ import (
 var t0 = time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
 
 type fixture struct {
-	t   *testing.T
+	t   testing.TB
 	ctx context.Context
 	st  *store.Store
 	ing *ingest.Ingester
@@ -26,7 +26,7 @@ type fixture struct {
 	mu  sync.Mutex
 }
 
-func newFixture(t *testing.T) *fixture {
+func newFixture(t testing.TB) *fixture {
 	t.Helper()
 	f := &fixture{t: t, ctx: context.Background(), now: t0}
 	st, err := store.Open(f.ctx, filepath.Join(t.TempDir(), "hub.db"), store.Options{Now: f.clock, NoBackupBeforeMigrate: true})
@@ -54,7 +54,7 @@ func (f *fixture) device(name, machine string) store.Device {
 	return c.Device
 }
 
-func body(t *testing.T, recs ...*record.Record) []byte {
+func body(t testing.TB, recs ...*record.Record) []byte {
 	t.Helper()
 	var raws []json.RawMessage
 	for _, r := range recs {

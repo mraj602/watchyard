@@ -26,7 +26,8 @@ CREATE TABLE token_rollup_state (
   id            INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
   upto_ts       INTEGER NOT NULL,
   upto_key      TEXT    NOT NULL,
-  done          INTEGER NOT NULL CHECK (done IN (0, 1))
+  done          INTEGER NOT NULL CHECK (done IN (0, 1)),
+  pruned_to     INTEGER NOT NULL DEFAULT 0       -- token rows before this may be pruned (0 = never)
 ) STRICT;
 INSERT INTO token_rollup_state (id, upto_ts, upto_key, done)
   SELECT 1, -9223372036854775807, '', NOT EXISTS (SELECT 1 FROM token_row);

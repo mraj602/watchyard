@@ -152,6 +152,10 @@ func (s *Store) pruneTokenRows(ctx context.Context, cut int64, res *PruneResult)
 			case !errors.Is(err, sql.ErrNoRows):
 				return err
 			}
+			// From here on MergeTokenRow checks a row this old against the sums.
+			if _, err := tx.exec(`UPDATE token_rollup_state SET pruned_to = max(pruned_to, ?) WHERE id = 1`, cut); err != nil {
+				return err
+			}
 			r, err := tx.exec(`DELETE FROM token_row WHERE ts < ?`, end)
 			if err == nil {
 				n, err = r.RowsAffected()

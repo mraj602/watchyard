@@ -18,6 +18,7 @@ All notable changes to Watchyard are recorded here. The format follows
   terminal.
 - A slow link between hub and machine is no longer dropped after one missed reply.
 - A git worktree of a trusted repository counts as trusted when choosing where to move.
+- The hub takes in token counts with less work, which shows on a small, slow machine.
 - **A drain no longer runs its week past the aim** (setup.md 8.5 and 8.6). The switch counts the
   lanes committed to a draining account up to its weekly reset, not only 5 hours ahead, before it
   pulls or moves a session there; an over pick stops at the drain's aim, not at the hard limit.
