@@ -131,8 +131,11 @@ export function tabState(info, usage, seats, infos = []) {
       && !(o.expect?.account && o.expect.account !== o.seat.account));
     mismatch = { expected, actual: seatName(actual), shared };
   }
+  const kind = info.kind === 'grok' || info.kind === 'agy' ? info.kind : 'claude';
   return {
     id: info.id,
+    kind,
+    note: kind === 'claude' ? null : str(usage?.note, 200),
     name: str(info.name, 24) ?? '',
     expected,
     mismatch,

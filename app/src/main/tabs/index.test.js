@@ -11,7 +11,7 @@ const A = 't_000000000000000a';
 const B = 't_000000000000000b';
 const C = '9c1e5f0a'; // a tab id from earlier versions (8 hex)
 
-function rig({ tabs = [], userData = '/ud', platform = 'linux', fsOverride, seats = [] } = {}) {
+function rig({ tabs = [], userData = '/ud', platform = 'linux', fsOverride, seats = [], providerAccounts } = {}) {
   const f = fakeElectron({ platform, paths: { userData } });
   const clock = fakeClock();
   const store = memStore(tabs);
@@ -23,8 +23,8 @@ function rig({ tabs = [], userData = '/ud', platform = 'linux', fsOverride, seat
   const fs = fsOverride ?? { rm: async (p, o) => void rm.push([p, o]) };
   let n = 0;
   const api = create({
-    electron: f.electron, security, window, store, bus, ipc, log: silentLog, claudeOrigin: 'https://claude.ai', fs, userData, seats: () => seats,
-    timers: { setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout }, platform, chromeVersion: '130.0.6723.0',
+    electron: f.electron, security, window, store, bus, ipc, log: silentLog, claudeOrigin: 'https://claude.ai', fs, userData, seats: () => seats, providerAccounts,
+    timers: { setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout }, platform, chromeVersion: '130.0.6723.0', electronVersion: '33.1.0',
     random: () => Buffer.from(String(++n).padStart(16, '0'), 'hex').subarray(0, 8),
   });
   const events = [];
@@ -74,7 +74,7 @@ test('list(): TabInfo with live facts', async () => {
   await r.api.start();
   assert.deepEqual(r.api.list(), [{
     id: A, name: A, reading: 'on', warning_accepted: 1, send_to_hub: true, stopped: null, seat: { account: 'a', org: 'o' }, expect: null,
-    last_url: 'https://claude.ai/new', signed_in: false, loaded: false,
+    last_url: 'https://claude.ai/new', signed_in: false, loaded: false, kind: 'claude', account_key: null,
   }]);
   const wc = r.api.view(A).webContents;
   wc._setURL('https://claude.ai/chat/1');
@@ -385,4 +385,92 @@ test('handlers are registered once for exactly the tab:* channels', async () => 
   await r.api.start();
   await r.api.start();
   assert.deepEqual([...r.ipc.handlers.keys()].sort(), ['tab:add', 'tab:adopt', 'tab:external', 'tab:home', 'tab:logout', 'tab:reload', 'tab:remove', 'tab:reorder', 'tab:update']);
+});
+
+test('provider tabs add the Sec-CH-UA client hints Electron omits; Claude tabs are unchanged', async () => {
+  const r = rig({ tabs: [tabRecord(A)], providerAccounts: async () => [{ provider: 'grok', key: 'grok-1', label: 'grok-1' }] });
+  await r.api.start();
+  const { id } = await r.ipc.call('tab:add', { kind: 'grok' });
+  const grok = r.f.electron.session._all.get(`persist:tab-${id}`);
+  const hdr = await grok.sendHeaders({ 'User-Agent': grok.userAgent, Accept: '*/*' });
+  assert.equal(hdr['Sec-CH-UA'], '"Not?A_Brand";v="99", "Chromium";v="130"');
+  assert.equal(hdr['Sec-CH-UA-Mobile'], '?0');
+  assert.equal(hdr['Sec-CH-UA-Platform'], '"Linux"');
+  assert.equal(hdr.Accept, '*/*');
+  const claude = r.f.electron.session._all.get(`persist:tab-${A}`);
+  assert.deepEqual(await claude.sendHeaders({ Accept: '*/*' }), { Accept: '*/*' });
+});
+
+test('provider tabs keep the Electron token in the UA (Turnstile rejects plain Chrome); Google sign-in gets plain Chrome; Claude tabs never carry the token', async () => {
+  const r = rig({ tabs: [tabRecord(A)], providerAccounts: async () => [{ provider: 'grok', key: 'grok-1', label: 'grok-1' }] });
+  await r.api.start();
+  const { id } = await r.ipc.call('tab:add', { kind: 'grok' });
+  const grok = r.f.electron.session._all.get(`persist:tab-${id}`);
+  assert.match(grok.userAgent, / Electron\/\d/);
+  assert.match(grok.userAgent, /Chrome\/130\.0\.0\.0 Safari\/537\.36 Electron\//);
+  assert.equal(r.api.view(id).webContents.userAgent, grok.userAgent);
+  const google = await grok.sendHeaders({ 'User-Agent': grok.userAgent }, 'https://accounts.google.com/o/oauth2/auth');
+  assert.doesNotMatch(google['User-Agent'], /Electron/);
+  assert.match(google['User-Agent'], /Chrome\/130\.0\.0\.0 Safari\/537\.36$/);
+  const other = await grok.sendHeaders({ 'User-Agent': grok.userAgent }, 'https://grok.com/');
+  assert.equal(other['User-Agent'], grok.userAgent);
+  assert.doesNotMatch(r.f.electron.session._all.get(`persist:tab-${A}`).userAgent, /Electron/);
+});
+
+test('addTab kind grok: a provider tab on its own partition, named by the account label, loading grok.com', async () => {
+  const r = rig({ providerAccounts: async () => [{ provider: 'grok', key: 'grok-1', label: 'grok-1' }, { provider: 'grok', key: 'grok-2', label: 'grok-2' }, { provider: 'agy', key: 'agy-1', label: 'agy-1' }] });
+  await r.api.start();
+  const { id } = await r.ipc.call('tab:add', { kind: 'grok' });
+  const [t] = r.api.list();
+  assert.equal(t.name, 'grok-1');
+  assert.equal(t.kind, 'grok');
+  assert.equal(t.account_key, 'grok-1');
+  assert.ok(r.f.electron.session._all.has(`persist:tab-${id}`));
+  await r.clock.advance(1);
+  assert.equal(r.loads().at(-1)[1], 'https://grok.com/');
+  // the next grok tab takes the next free name, not the same account twice
+  const second = await r.ipc.call('tab:add', { kind: 'grok' });
+  assert.equal(r.api.list().find((x) => x.id === second.id).account_key, 'grok-2');
+  // every account has a tab: "+ Grok" selects one instead of adding a duplicate
+  const third = await r.ipc.call('tab:add', { kind: 'grok' });
+  assert.ok([id, second.id].includes(third.id));
+  assert.equal(r.api.list().filter((x) => x.kind === 'grok').length, 2);
+});
+
+test('addTab kind agy: a native panel tab, no view, reading on, warning accepted; a second add reuses it', async () => {
+  const r = rig({ providerAccounts: async () => [{ provider: 'agy', key: 'agy-1', label: 'agy-1' }] });
+  await r.api.start();
+  const { id } = await r.ipc.call('tab:add', { kind: 'agy' });
+  const t = r.api.list()[0];
+  assert.equal(t.kind, 'agy');
+  assert.equal(t.name, 'agy-1');
+  assert.equal(t.reading, 'on');
+  assert.equal(r.api.view(id), undefined, 'no web view for agy');
+  assert.equal((await r.ipc.call('tab:add', { kind: 'agy' })).id, id);
+  assert.equal(r.api.list().length, 1);
+});
+
+test('addTab: an unnamed claude tab is refused, not called "undefined"', async () => {
+  const r = rig();
+  await r.api.start();
+  await assert.rejects(r.ipc.call('tab:add', {}), /needs a name/);
+});
+
+test('addTab kind grok: a slow provider lookup falls back to grok-1 with the default account', async () => {
+  const r = rig({ providerAccounts: () => new Promise(() => {}) });
+  await r.api.start();
+  const p = r.ipc.call('tab:add', { kind: 'grok' });
+  await r.clock.advance(3001);
+  const { id } = await p;
+  const t = r.api.list().find((x) => x.id === id);
+  assert.equal(t.name, 'grok-1');
+  assert.equal(t.account_key, 'default');
+});
+
+test('addTab kind grok: a second add with no known account selects the default tab, no grok-2', async () => {
+  const r = rig({ providerAccounts: async () => [] });
+  await r.api.start();
+  const { id } = await r.ipc.call('tab:add', { kind: 'grok' });
+  assert.equal((await r.ipc.call('tab:add', { kind: 'grok' })).id, id);
+  assert.equal(r.api.list().length, 1);
 });

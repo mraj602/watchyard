@@ -40,6 +40,10 @@ type Window struct {
 	Group *string `json:"group"`
 	// Estimate marks numbers Watchyard summed itself (Grok's runs), not the provider's own.
 	Estimate bool `json:"estimate"`
+	// Remaining and Total are the counts of a limit shown as "n of m" (grok.com windows);
+	// absent otherwise.
+	Remaining *int64 `json:"remaining,omitempty"`
+	Total     *int64 `json:"total,omitempty"`
 }
 
 // Window states (api.yaml Window.state).
@@ -185,7 +189,8 @@ func (s *Server) seatWindows(ctx context.Context, seatID, prov string, reading j
 
 // providerWindows renders a stored provider.Reading. A window whose resets_at has passed is
 // in state reset and reads 0 % used, as a Claude window does; one without resets_at stays
-// current. Its label is its span ("5h", "7d", "weekly"), or its key.
+// current. Its label is its own display text when it has one (grok.com windows), else its
+// span ("5h", "7d", "weekly"), or its key.
 func providerWindows(raw json.RawMessage, now time.Time) ([]Window, *string) {
 	out := []Window{}
 	if len(raw) == 0 {
@@ -205,11 +210,15 @@ func providerWindows(raw json.RawMessage, now time.Time) ([]Window, *string) {
 		source = "cli"
 	}
 	for _, pw := range r.Windows {
-		label := pw.Span
+		label := pw.Label
+		if label == "" {
+			label = pw.Span
+		}
 		if label == "" {
 			label = pw.Key
 		}
-		w := Window{Key: pw.Key, Label: &label, Source: source, State: StateCurrent, Estimate: pw.Estimate}
+		w := Window{Key: pw.Key, Label: &label, Source: source, State: StateCurrent, Estimate: pw.Estimate,
+			Remaining: pw.Remaining, Total: pw.Total}
 		if !r.At.IsZero() {
 			w.UpdatedAt = store.Time(r.At.UnixMilli())
 		}

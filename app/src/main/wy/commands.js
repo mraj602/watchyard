@@ -10,6 +10,7 @@ import { SHARE_FOLDER_PATTERN, SHARE_SPEC_PATTERN } from '../../shared/ipc.js';
 export const TOKEN_NAME_RE = /^[A-Za-z0-9._-]{1,40}$/;
 export const SHARE_FOLDER_RE = new RegExp(SHARE_FOLDER_PATTERN);
 export const SHARE_SPEC_RE = new RegExp(SHARE_SPEC_PATTERN);
+export const PROVIDER_ACCOUNT_RE = /^[A-Za-z0-9._-]{1,40}$/;
 export const SERVICE_ACTIONS = Object.freeze(['status', 'start', 'stop']);
 
 const need = (re, value, what) => {
@@ -38,6 +39,13 @@ const TABLE = {
     return { argv: ['desktop', 'hub', p.action, '--json'], stdin: false, timeout: WY_TIMEOUT_MS };
   },
   accounts: () => ({ argv: ['account', 'list', '--json'], stdin: false, timeout: WY_TIMEOUT_MS }),
+  providers: () => ({ argv: ['providers', '--json'], stdin: false, timeout: WY_TIMEOUT_MS }),
+  // The grok.com limits the desktop app read in a Grok tab; the JSON travels on stdin only.
+  webreading: (p) => {
+    const account = need(PROVIDER_ACCOUNT_RE, p.account, 'provider account');
+    if (account.startsWith('-')) throw new Error('wy: bad provider account');
+    return { argv: ['providers', 'web-reading', '--provider', 'grok', '--account', account, '--stdin', '--json'], stdin: true, timeout: WY_TIMEOUT_MS };
+  },
   share: (p) => {
     const folder = need(SHARE_FOLDER_RE, p.folder, 'folder');
     // A leading dash would read as a flag; the C11 pattern allows it, the builder does not.

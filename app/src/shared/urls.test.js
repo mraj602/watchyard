@@ -122,3 +122,42 @@ test('hostForLog keeps the host only', () => {
   assert.equal(urls.hostForLog('data:text/html,secret'), 'data:');
   assert.equal(urls.hostForLog('nope'), '(not a URL)');
 });
+
+test('grok tabs: grok.com and x.ai over https only; usage is read on grok.com pages only', () => {
+  assert.ok(urls.isGrokUrl('https://grok.com/'));
+  assert.ok(urls.isGrokUrl('https://accounts.x.ai/sign-in'));
+  assert.equal(urls.isGrokUrl('http://grok.com/'), false);
+  assert.equal(urls.isGrokUrl('https://grok.com.evil.test/'), false);
+  assert.equal(urls.isGrokUrl('https://user:pw@grok.com/'), false);
+  assert.equal(urls.isGrokUrl('https://claude.ai/'), false);
+  assert.ok(urls.isGrokReadable('https://grok.com/chat'));
+  assert.equal(urls.isGrokReadable('https://accounts.x.ai/sign-in'), false);
+});
+
+test('grok tabs: links load in the tab, open outside, or are dropped; frames stay narrow', () => {
+  assert.equal(urls.providerLinkAction('https://grok.com/chat'), 'tab');
+  assert.equal(urls.providerLinkAction('javascript:alert(1)'), 'deny');
+  assert.equal(urls.providerFrameAllowed('about:blank'), true);
+  assert.equal(urls.providerFrameAllowed('https://evil.test/'), false);
+  assert.equal(urls.providerFrameAllowed('http://grok.com/'), false);
+  for (const u of ['https://accounts.google.com/o/oauth2/v2/auth?x=1', 'https://x.com/i/oauth2/authorize', 'https://api.x.com/2/oauth2/token']) {
+    assert.equal(urls.providerLinkAction(u), 'tab', u);
+    assert.equal(urls.providerFrameAllowed(u), true, u);
+    assert.ok(urls.isGrokSignInHop(u), u);
+    assert.equal(urls.isGrokUrl(u), false, `${u} is not a grok page (permissions)`);
+    assert.equal(urls.isGrokReadable(u), false, `${u} is not readable`);
+  }
+  // grok's sign-in ends with set-cookie hops that must stay in the tab (and its partition)
+  for (const u of ['https://auth.x.ai/set-cookie?q=1', 'https://auth.grokusercontent.com/set-cookie?q=1', 'https://grok.com/', 'https://appleid.apple.com/auth/authorize', 'https://twitter.com/i/oauth2/authorize']) {
+    assert.equal(urls.providerLinkAction(u), 'tab', u);
+    assert.equal(urls.providerFrameAllowed(u), true, u);
+  }
+  for (const u of ['https://auth.grokusercontent.com/x', 'https://appleid.apple.com/']) assert.equal(urls.isGrokUrl(u), false, `${u} gets no permissions`);
+  for (const u of ['https://grokusercontent.com.evil.test/', 'https://evilgrokusercontent.com/', 'https://apple.com/', 'https://example.com/']) {
+    assert.notEqual(urls.providerLinkAction(u), 'tab', u);
+  }
+  assert.equal(urls.providerLinkAction('https://example.com/'), 'external');
+  for (const u of ['http://accounts.google.com/', 'https://google.com/', 'https://x.com.evil.test/', 'https://evil-x.com/', 'https://u:p@x.com/', 'https://mail.google.com/']) {
+    assert.notEqual(urls.providerLinkAction(u), 'tab', u);
+  }
+});

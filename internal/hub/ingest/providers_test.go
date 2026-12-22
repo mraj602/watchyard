@@ -125,6 +125,32 @@ func TestProviderUsageMakesSeat(t *testing.T) {
 	}
 }
 
+// The web windows of a grok account (label, remaining, total) are stored whole on the seat.
+func TestProviderUsageKeepsWebWindows(t *testing.T) {
+	f := newFixture(t)
+	m := "m_" + record.NewID(t0)
+	d := f.device("laptop", m)
+	used, rem, tot := 12.0, int64(8), int64(10)
+	reset := t0.Add(80 * time.Minute)
+	seat := record.ProviderSeat("grok", "u-web")
+	p := record.ProviderUsagePayload{Provider: "grok", Account: "default", Reading: &provider.Reading{Known: true, Source: provider.SourceWeb, At: t0,
+		Windows: []provider.Window{{Key: "grok.web.grok4.2h", Label: "grok.com limits · Grok 4 (2h)", Span: "2h", UsedPct: &used, ResetsAt: &reset, Remaining: &rem, Total: &tot}}}}
+	f.ingest(d, usageRec(t, m, t0, seat, p))
+	id, _ := seatProvider(f, "grok:u-web")
+	var raw string
+	if err := f.st.R().QueryRow(`SELECT reading_json FROM seat WHERE id = ?`, id).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var got provider.Reading
+	if err := json.Unmarshal([]byte(raw), &got); err != nil || got.Source != "web" || len(got.Windows) != 1 {
+		t.Fatalf("%s %v", raw, err)
+	}
+	w := got.Windows[0]
+	if w.Label != "grok.com limits · Grok 4 (2h)" || *w.Remaining != 8 || *w.Total != 10 || *w.UsedPct != 12 {
+		t.Fatalf("window %+v", w)
+	}
+}
+
 func outcomeRec(t *testing.T, m string, at time.Time, o jobs.Outcome) *record.Record {
 	t.Helper()
 	b, _ := json.Marshal(o)

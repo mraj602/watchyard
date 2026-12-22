@@ -12,6 +12,7 @@ reports measured facts per provider; it never routes work to a non-Claude provid
 |---|---|
 | `wy providers` | each provider: installed or not (and its version), its accounts, plan usage, models and links |
 | `wy providers --json` | the same as a JSON array, one report per provider, in the order claude, grok, agy |
+| `wy providers web-reading --provider grok --account <key> --stdin` | store the grok.com rate limits the desktop app read in a Grok tab (see "Where the numbers come from") |
 | `wy account list --providers --json` | `{"folders": [...], "providers": [...]}`: the folder array of `account list --json` plus the provider reports |
 | `wy account list` | as before; the lines after the Claude folders now come from every installed provider other than Claude (grok as before, agy added) |
 
@@ -64,7 +65,25 @@ in `"errors"`. Window keys are `<provider>.<group>.<span>`: Claude `five_hour` /
 - **grok**: plan usage from `grok usage --json` when Grok's background service answers (kept
   as `raw`); otherwise the windows are estimates added up from the sessions Watchyard ran
   (`source: local-sessions`, `estimate: true`). Signed-in state comes from the
-  `auth_method` in `~/.grok/models_cache.json`. The text of `wy account list` is unchanged.
+  `auth_method` in `~/.grok/models_cache.json`. The text of `wy account list` is unchanged
+  unless grok.com limits were read (next item).
+- **grok.com limits** (`grok.web.*`): the desktop app reads grok.com's own rate limits inside
+  a Grok tab and hands them over with `wy providers web-reading --provider grok --account
+  <key> --stdin` (`<key>` is a configured grok account or `default`; no other provider). They
+  are grok.com's limits, not Grok Build's plan quota. Stdin is JSON of at most 16 KiB:
+  `{"at": RFC 3339, "windows": [{"key": "grok.web.<name>" (`^grok\.web\.[a-z0-9._-]{1,60}$`),
+  "label": text (80), "span": "2h", "used_pct": number or null (clamped to 0-100),
+  "resets_at": RFC 3339 or null, "remaining": integer or null, "total": integer or null}],
+  "note": text (200)}`, at most 16 windows; nothing else is kept. It is written atomically,
+  mode 0600, to `<state>/providers/web-grok-<key>.json` (an `at` more than 5 minutes ahead of
+  the clock becomes now). For 30 minutes after `at` the windows lead the account's reading
+  (before the local estimates), with `label` ("grok.com limits · Grok 4 (2h)") and optional
+  `remaining`/`total`; when one has a `used_pct` the reading is `known` with source `web`
+  (source stays `cli-usage` when grok printed its plan usage). `wy providers` and `wy account
+  list` then show "grok.com limits · Grok 4 (2h): 12% used, resets in 1h20m" instead of the
+  unavailable line. An older reading is ignored and, when the reading has no note, adds
+  "grok.com limits last read <age> ago"; a missing or corrupt file is ignored. A hub that
+  predates the `label`, `remaining` and `total` window fields drops them and stores the rest.
 - **agy**: `agy -p /usage`, `/model` and `/credits` with `--output-format json`, `agy models` and
   `agy remote-control status`. Each call has a 30-second timeout and its answer is reused for
   5 minutes (`usage_poll`), kept in `<state>/providers/` (mode 0600). The email comes from
@@ -251,7 +270,8 @@ without changing any existing field:
   (https only, else null), `models` (the provider's model list, `[]` for Claude) and
   `reading_note` (why a reading has no numbers, else null). A non-Claude seat's `windows` are
   its newest reading.
-- `Window`: `group` (agy quota group, null for Claude) and `estimate` (numbers Watchyard summed
+- `Window`: `label` (a grok.com window's own text, else the span or key), `remaining` and
+  `total` (grok.com counts, absent otherwise), `group` (agy quota group, null for Claude) and `estimate` (numbers Watchyard summed
   itself, such as Grok's own runs). A non-Claude window's `source` is the reading's source.
 - `GET /v1/usage`: each seat has `provider`; `?provider=grok` keeps one provider's seats.
 - `GET /v1/fit`: the `wy job measure` shape over every machine's outcomes; `?task_kind=`,

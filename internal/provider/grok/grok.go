@@ -39,7 +39,9 @@ type Provider struct {
 	// default is implied.
 	Accts []provider.AccountCfg
 	Env   []string
-	Now   func() time.Time
+	// WebDir is <state>/providers: where `wy providers web-reading` keeps grok.com's limits.
+	WebDir string
+	Now    func() time.Time
 	// Locate replaces grokcli.Locate (tests).
 	Locate func(home string) (string, error)
 
@@ -221,6 +223,7 @@ func (p *Provider) Usage(ctx context.Context, a provider.Account) (provider.Read
 	}
 	sess, _ := p.Sessions(ctx, a)
 	r.Windows = EstimateWindows(sess, r.At)
+	p.mergeWeb(&r, a.Key)
 	return r, nil
 }
 
@@ -286,12 +289,22 @@ func Line(s provider.Session) string {
 		s.Turns, s.Calls, s.TotalTokens, s.InputTokens, s.OutputTokens, s.CachedTokens, c, s.Model)
 }
 
-// AccountLine implements the account-list summary: grok's plan text, else UnavailableLine.
+// AccountLine implements the account-list summary: grok's plan text and grok.com's limits
+// (the labelled web windows) when there are any, else UnavailableLine.
 func (p *Provider) AccountLine(r provider.Reading) string {
+	var parts []string
 	if r.Source == provider.SourceCLIUsage && r.Raw != "" {
-		return "plan " + r.Raw
+		parts = append(parts, "plan "+r.Raw)
 	}
-	return UnavailableLine
+	for _, w := range r.Windows {
+		if strings.HasPrefix(w.Key, "grok.web.") {
+			parts = append(parts, provider.WindowLine(w, r.At))
+		}
+	}
+	if len(parts) == 0 {
+		return UnavailableLine
+	}
+	return strings.Join(parts, "; ")
 }
 
 // SessionLine implements the account-list session text.

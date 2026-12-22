@@ -158,6 +158,8 @@ func Summary(r *Reading) string {
 	var parts []string
 	for _, w := range r.Windows {
 		switch {
+		case w.Label != "":
+			parts = append(parts, WindowLine(w, r.At))
 		case w.UsedPct != nil:
 			s := fmt.Sprintf("%s %.0f%%", w.Key, *w.UsedPct)
 			if w.ResetsAt != nil {
@@ -178,4 +180,57 @@ func Summary(r *Reading) string {
 		return "no usage reading"
 	}
 	return strings.Join(parts, ", ")
+}
+
+// WindowLine words one labelled window: "grok.com limits · Grok 4 (2h): 12% used, resets in
+// 1h20m". now is the reading time ("resets in" is relative to it).
+func WindowLine(w Window, now time.Time) string {
+	name := w.Label
+	if name == "" {
+		name = w.Key
+	}
+	var bits []string
+	if w.UsedPct != nil {
+		bits = append(bits, fmt.Sprintf("%.0f%% used", *w.UsedPct))
+	}
+	if w.Remaining != nil {
+		if w.Total != nil {
+			bits = append(bits, fmt.Sprintf("%d of %d left", *w.Remaining, *w.Total))
+		} else if w.UsedPct == nil {
+			bits = append(bits, fmt.Sprintf("%d left", *w.Remaining))
+		}
+	}
+	if w.ResetsAt != nil {
+		if d := w.ResetsAt.Sub(now); d > 0 {
+			bits = append(bits, "resets in "+FormatSpan(d))
+		} else {
+			bits = append(bits, "reset")
+		}
+	}
+	if len(bits) == 0 {
+		bits = append(bits, "no reading")
+	}
+	return name + ": " + strings.Join(bits, ", ")
+}
+
+// FormatSpan is a short duration: "45s", "12m", "1h20m", "2d3h".
+func FormatSpan(d time.Duration) string {
+	d = d.Round(time.Second)
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d/time.Second))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d/time.Minute))
+	case d < 24*time.Hour:
+		h, m := int(d/time.Hour), int(d%time.Hour/time.Minute)
+		if m == 0 {
+			return fmt.Sprintf("%dh", h)
+		}
+		return fmt.Sprintf("%dh%dm", h, m)
+	}
+	days, h := int(d/(24*time.Hour)), int(d%(24*time.Hour)/time.Hour)
+	if h == 0 {
+		return fmt.Sprintf("%dd", days)
+	}
+	return fmt.Sprintf("%dd%dh", days, h)
 }

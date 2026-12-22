@@ -110,6 +110,8 @@ button { cursor: pointer; }
 /* ---- content */
 .content { flex: 1 1 auto; min-height: 0; position: relative; overflow: auto; }
 .view-slot { position: absolute; inset: 0; }
+.agy-panel { padding: 20px 24px; }
+.agy-panel h1, .agy-panel h2 { margin-top: 0; }
 .page { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 100%; }
 .page-nav {
   position: sticky; top: 0; align-self: start; display: flex; flex-direction: column; gap: 2px; padding: 20px 14px;

@@ -59,9 +59,10 @@ test('channels without arguments get none; optional-object channels get {} when 
   ipc.register('usage:refresh', (a) => a);
   assert.deepEqual(await e.ipcMain._invoke('usage:refresh', shell), {});
   assert.deepEqual(await e.ipcMain._invoke('usage:refresh', shell, { id: TAB_ID }), { id: TAB_ID });
-  // tab:add requires a name, so a bare call is refused.
+  // tab:add takes an optional name and kind, so a bare call reaches the handler; a bad kind does not.
   ipc.register('tab:add', () => 'x');
-  await assert.rejects(e.ipcMain._invoke('tab:add', shell), /must be an object/);
+  assert.equal(await e.ipcMain._invoke('tab:add', shell), 'x');
+  await assert.rejects(e.ipcMain._invoke('tab:add', shell, { kind: 'nope' }), /kind/);
 });
 
 test('bad arguments are refused before the handler runs', async () => {

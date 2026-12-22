@@ -68,6 +68,7 @@ both enforce it.
   | --- | --- | --- |
   | Shell (`app://shell/`) | nothing (any navigation is prevented) | denied |
   | Account tab | `https://claude.ai`, `https://*.claude.ai`, sign-in hops (`anthropic.com`, `claude.com`, `challenges.cloudflare.com` and their subdomains), `https:` only | Allowed hosts load in the same tab. `https:` and `mailto:` go to `shell.openExternal`. Anything else is dropped. |
+  | Provider tab (Grok) | `https://grok.com`, `https://x.ai` and their subdomains (the x.ai sign-in), plus the sign-in hops `accounts.google.com`, `appleid.apple.com`, `x.com`, `twitter.com`, `api.x.com` and `grokusercontent.com` (its `auth.` host sets the session cookie in a top-level redirect after sign-in) ("Sign in with Google" / "Apple" / "X"), `https:` only | Allowed hosts load in the same tab. The sign-in hops get no permissions and no usage reading (grok.com / x.ai only). Other `https:` and `mailto:` links go to `shell.openExternal`. Anything else is dropped. |
   | Hub view | The hub origin only (scheme + host + port from `wy desktop info`) | `https://claude.ai/code/session_…` opens in the account tab of the session's account (see C7), else in a new tab for that account; with no known seat, the first signed-in tab, else the system browser. Other `https:` links go to the system browser. |
 
 - Subframes (`will-frame-navigate` with `isMainFrame` false, and `will-redirect` of a subframe):
@@ -171,7 +172,7 @@ not used). Before calling a handler it checks the following.
 | `state:get` | — | `ShellState` | A |
 | `view:select` | `{view: "hub" \| "settings" \| <tab id>}` | — | A |
 | `hub:route` | `{route: string}` (must start `#/`, ≤ 200 chars) | — | C |
-| `tab:add` | `{name: string ≤ 24, seat?: seat id}` | `{id}` | B |
+| `tab:add` | `{name?: string ≤ 24, seat?: seat id, kind?: "grok" \| "agy"}` | `{id}` | B |
 | `tab:update` | `{id, name?}` | — | B |
 | `tab:remove` | `{id}` (clears that partition's storage) | — | B |
 | `tab:reorder` | `{ids: [id…]}` (account tab ids in the new display order; ids not listed keep their order after the listed ones, unknown ids are dropped) | — | B |
@@ -365,6 +366,63 @@ final unless the maintainers change it:
 "Not now" sets `reading: "off"`, and the tab works normally. The dialog is never shown for an
 account in a hidden or background start until the window is shown.
 
+### C5b. Provider tabs (Grok, Antigravity)
+
+The **+** button opens a menu: **Claude account** (the flow above, unchanged), **Grok** and
+**Antigravity**. `tab:add` with `kind` makes a provider tab; without it the tab is a Claude
+account tab. A tab record gains `kind` (`"grok"` or `"agy"`; absent means Claude) and
+`account_key` (the provider account key from `wy providers --json`, such as `grok-1`, or
+`default`). The tab is named by the account's label (`grok-1`, `agy-1`): the first provider
+account with no tab, else `<kind>-N`. **One tab per provider account:** when every known account
+(or, with no account list, the `default` one) of Grok already has a tab, **+ Grok** selects that
+tab instead of adding a duplicate; Antigravity likewise has one panel. `wy providers` probes the
+CLIs and can be slow, so the lookup waits at most 3 s; on timeout the tab is named `<kind>-N`
+with account key `default`.
+
+**Client hints.** A provider tab's session sends the Chrome user agent of C1 (major version equal
+to Chromium's, real platform) **with Electron's ` Electron/<version>` token kept**: Cloudflare
+Turnstile on grok.com answers "Verification failed" to a plain Chrome string from a browser that has no
+`window.chrome`, and passes the same session once the token is present (measured: bare Electron
+and the token form pass, the plain string fails). Requests to `accounts.google.com` alone carry the
+plain Chrome string in the `User-Agent` header, because Google refuses Electron. Claude tabs keep the
+plain Chrome string. On every https request the tab also sends, the low-entropy
+client hints Electron itself omits: `Sec-CH-UA` (the same brand list `navigator.userAgentData`
+reports: a greased brand and `Chromium`, at the same major), `Sec-CH-UA-Mobile: ?0` and
+`Sec-CH-UA-Platform` for the real OS. User agent, headers and `userAgentData` therefore agree;
+a bot check (Cloudflare Turnstile on grok.com) fails a page whose headers contradict its
+scripts. Claude tabs are unchanged. `challenges.cloudflare.com` frames are allowed in a provider tab.
+
+- **Grok tab.** A normal tab view in its own `persist:tab-<id>` partition, loading
+  `https://grok.com/`, under the *provider* security kind (C2): grok.com and x.ai only, a
+  narrower permission list (clipboard, fullscreen), no `notifications` or `media`. The
+  Claude-tab policy is not widened. The warning dialog applies, with Grok-specific text, but it
+  never opens by itself on selecting a Grok tab: it covers the page (the tab's view is hidden
+  while a dialog is open), and the person must see grok.com to sign in and pass its Cloudflare
+  check. It opens from **Review** and the **Read usage** switch. A selected tab's view is
+  always visible with non-zero bounds, after a restart as well.
+- **Reading Grok.** On the same scheduler as claude.ai, a Grok tab on a grok.com page is
+  readable when reading is on, the warning is accepted and `stopped === null`. The reader
+  (`usage/reader.js` `GROK_SCRIPT`, isolated world 1001) POSTs `/rest/rate-limits` with
+  `{"requestKind":"DEFAULT","modelName":<model>}` from the page's own session for `grok-4` and
+  `grok-3`, and picks only the numbers `windowSizeSeconds`, `remainingQueries`,
+  `totalQueries`, `waitTimeSeconds`, `remainingTokens`, `totalTokens`. **This endpoint is
+  unofficial and not documented by xAI**; if it changes, the read fails and backs off. A 401
+  or 403 means "not signed in yet": the reader keeps waiting and trying again at its normal
+  pace and never stops with "signed out (401)" (unlike claude.ai). Cookies, tokens, headers
+  and prompts are never read, logged or stored. The windows are labelled "grok.com limits
+  (<model>)" with the note that they are the web app's limits, not Grok Build's quota.
+- **To wy.** Unless send-to-hub is off, the reading goes to `wy providers web-reading
+  --provider grok --account <key> --stdin --json` (C11): `{at, windows[{key, label, span,
+  used_pct, resets_at, remaining, total}], note}`, at most 16 KiB. wy keeps it 30 minutes
+  (providers.md) and shows it in `wy providers`, `wy account list` and, through
+  `provider_usage`, on the hub board.
+- **Antigravity tab.** Antigravity has no web page that shows plan quota, so the tab has no
+  web view: it is a native panel (record with no view) that shows the windows `wy providers
+  --json` reports for its account, refreshed on the scheduler, and an **Open Antigravity**
+  link (`tab:external`, opened with `openExternalSafe` at `https://antigravity.google.com`).
+  Reading is on by default and no warning is asked, because the panel reads only wy's own
+  data. Nothing is read from the web.
+
 ## C6. Hub connection
 
 - At start, run `wy desktop info --json`. With no `wy` (C11 resolution fails), or with `wy`
@@ -494,7 +552,7 @@ account in a hidden or background start until the window is shown.
 ## C8. Shell layout
 
 - Top bar: **Hub** (badge = needs-you count), one tab per account (colour dot and label from the
-  seat when known, else the tab name), **+**, **Settings**. Ctrl/Cmd+0 opens Hub, 1…9 the tabs,
+  seat when known, else the tab name), **+**, **Settings**. **+** opens the kind menu (Claude account, Grok, Antigravity; C5b). Ctrl/Cmd+0 opens Hub, 1…9 the tabs,
   and Ctrl/Cmd+, opens Settings.
 - Under an account tab sits a 40 px strip: 5h and 7d bars, per-model weeks, reset times, the
   reading state (on, off, retrying, stopped + Resume) and "last read 14:05". Numbers come from
@@ -605,6 +663,8 @@ Watchyard menu: Hub, Account 1…9, Refresh usage, Run at login, Keep running, Q
   | service | `desktop hub <status\|start\|stop> --json` | — |
   | local accounts | `account list --json` | — |
   | share | `account share <folder ^~?[A-Za-z0-9._/-]{1,200}$> --share <^[a-z,=:+-]{1,200}$> --yes --json` | — |
+  | providers | `providers --json` | — |
+  | web reading | `providers web-reading --provider grok --account <^[A-Za-z0-9._-]{1,40}$> --stdin --json` | reading JSON (C5b) |
 
 ## C12. Module interfaces
 

@@ -121,6 +121,7 @@ test('tabs merge TabInfo, the newest usage of each tab and the hub seat look', (
     id: A, name: 'work', expected: null, mismatch: null, label: 'work', colour: '#112233', seat: 'seat_01M4SH4F8KV20NK22FQCTR0RRK', reading: 'on', needs_warning: false, send_to_hub: true,
     read_state: 'idle', stopped: null, retry_at: null, last_read: '2026-10-13T14:10:00Z',
     windows: [{ key: 'five_hour', label: null, used_pct: 13, resets_at: 'y' }], windows_source: 'hub', signed_in: true,
+    kind: 'claude', note: null,
   });
   assert.equal(b.label, null);
   assert.equal(b.seat, null, 'no seat known yet');

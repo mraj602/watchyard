@@ -133,6 +133,11 @@ type Window struct {
 	// SpendUSD and Tokens are the estimated spend of an Estimate window.
 	SpendUSD *float64 `json:"spend_usd,omitempty"`
 	Tokens   int64    `json:"tokens,omitempty"`
+	// Label is display text for a window whose Key is not enough ("grok.com limits · Grok 4
+	// (2h)"); Remaining and Total are the counts of a limit shown as "n of m" (grok.com).
+	Label     string `json:"label,omitempty"`
+	Remaining *int64 `json:"remaining,omitempty"`
+	Total     *int64 `json:"total,omitempty"`
 }
 
 // Model is one selectable model; facts only.

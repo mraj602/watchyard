@@ -5,8 +5,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/mraj602/watchyard/internal/agycli"
 	"github.com/mraj602/watchyard/internal/config"
@@ -21,10 +23,16 @@ import (
 var agyLocate = agycli.Locate
 
 const providersUsage = `usage: wy providers [--json]
+       wy providers web-reading --provider grok --account <key> --stdin [--json]
 
 Lists the agent CLIs Watchyard knows on this machine (claude, grok, agy): whether each is
 installed and enabled, its accounts, plan usage, models and browser links. Local only; no
 hub is needed. Settings live in config [providers.<id>] (docs/providers.md).
+
+web-reading stores the grok.com rate limits the desktop app read inside a Grok tab (JSON on
+stdin, at most 16 KiB: at, windows[key, label, span, used_pct, resets_at, remaining, total],
+note) for a configured grok account or "default"; wy providers and wy account list then show
+them for 30 minutes. Only those fields are kept.
 `
 
 // providerConfig reads config, falling back to the defaults.
@@ -57,7 +65,7 @@ func registerProviders(e *setupEnv, cfg config.Config, folders func(context.Cont
 
 	gr := cfg.Provider("grok")
 	enabled[provider.Grok] = gr.Enabled
-	gp := &grokprov.Provider{Home: home, Bin: gr.Bin, State: grokHost().State, OpenBase: gr.OpenURL,
+	gp := &grokprov.Provider{WebDir: filepath.Join(e.dirs.State.Path, "providers"), Home: home, Bin: gr.Bin, State: grokHost().State, OpenBase: gr.OpenURL,
 		Default: gr.DefaultModel, Accts: providerAcctCfgs(cfg, "grok"), Locate: func(h string) (string, error) { return grokLocate(h) }}
 	provider.Register(gp)
 
@@ -84,7 +92,67 @@ func gatherProviders(ctx context.Context, enabled map[provider.ID]bool, o provid
 	return out
 }
 
+// webReadingStdin and webReadingNow are test seams of `wy providers web-reading`.
+var (
+	webReadingStdin io.Reader = os.Stdin
+	webReadingNow             = time.Now
+)
+
+// runWebReading is `wy providers web-reading`: validate the grok.com limits on stdin and keep
+// them for the account (grok's Usage merges them, docs/providers.md).
+func runWebReading(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("providers web-reading", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { fmt.Fprint(stderr, providersUsage) }
+	prov := fs.String("provider", "", "provider (only grok)")
+	acct := fs.String("account", "", "account key of that provider, or default")
+	useStdin := fs.Bool("stdin", false, "read the reading as JSON on stdin")
+	asJSON := fs.Bool("json", false, "machine output on stdout")
+	if err := fs.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return nil
+		}
+		return errUsage
+	}
+	if fs.NArg() > 0 || !*useStdin || *acct == "" {
+		fmt.Fprint(stderr, providersUsage)
+		return errUsage
+	}
+	if *prov != string(provider.Grok) {
+		return fmt.Errorf("web-reading: provider %q is not supported (only grok)", *prov)
+	}
+	if !grokprov.ValidWebAccount(*acct) {
+		return fmt.Errorf("web-reading: bad account key %q", *acct)
+	}
+	e, err := newSetupEnv(stdout, stderr)
+	if err != nil {
+		return err
+	}
+	ac, ok := provider.FindAccount(providerAcctCfgs(providerConfig(e), "grok"), *acct)
+	if !ok {
+		return fmt.Errorf("web-reading: no grok account %q (see wy account list)", *acct)
+	}
+	rd, err := grokprov.ParseWebReading(webReadingStdin)
+	if err != nil {
+		return fmt.Errorf("web-reading: %w", err)
+	}
+	if now := webReadingNow(); rd.At.After(now.Add(5 * time.Minute)) {
+		rd.At = now.UTC() // a clock running ahead must not keep a reading fresh
+	}
+	if err := grokprov.WriteWebReading(filepath.Join(e.dirs.State.Path, "providers"), ac.Key, rd); err != nil {
+		return fmt.Errorf("web-reading: %w", err)
+	}
+	if *asJSON {
+		return writeJSON(stdout, map[string]bool{"ok": true})
+	}
+	fmt.Fprintf(stdout, "stored %d grok.com limit window(s) for grok account %s\n", len(rd.Windows), ac.Key)
+	return nil
+}
+
 func runProviders(args []string, stdout, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "web-reading" {
+		return runWebReading(args[1:], stdout, stderr)
+	}
 	fs := flag.NewFlagSet("providers", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, providersUsage) }

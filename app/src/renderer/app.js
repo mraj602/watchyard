@@ -15,6 +15,7 @@ import {
   effectiveView, windowRows, readingStatus, lastReadTitle, hubBanner, hubUsable, hubSummary, hubChip, ownerPill, fitTabs, progressText,
   SHARE_SWITCHES, foldersOf, isPrimary, switchState, shareSpec, loginCommand, COLOUR_RE, PAIR_CODE_RE,
   INSECURE_TEXT, insecureAddress, fingerprintGroups, fingerprintCommand,
+  warnsOnSelect,
 } from './view.js';
 import { updateText } from '../shared/version.js';
 
@@ -239,7 +240,7 @@ export function start({ wy, root }) {
       h('div', { class: 'brand' }, logo(), h('span', { class: 'brand-name', text: 'Watchyard' })),
       list,
       more,
-      h('button', { class: 'icon-btn', fk: 'add-tab', 'aria-label': 'Add account tab', title: 'Add account tab', onclick: () => openAddTab() }, h('span', { text: '+', 'aria-hidden': 'true' })),
+      h('button', { class: 'icon-btn', fk: 'add-tab', 'aria-label': 'Add tab', title: 'Add tab', onclick: () => openAddMenu() }, h('span', { text: '+', 'aria-hidden': 'true' })),
       h('span', { class: 'spacer' }),
       tt,
       chip,
@@ -385,7 +386,7 @@ export function start({ wy, root }) {
       wrong ? h('span', { class: 'strip-notice', role: 'status', fk: 'strip-mismatch', title: wrong, text: wrong }) : null,
       wrong ? h('button', { class: 'btn btn-primary', fk: 'strip-adopt', text: adoptLabel(t), disabled: busy(`adopt:${t.id}`), onclick: () => adoptClick(t) }) : null,
       wrong ? h('button', { class: 'linkish', fk: 'strip-signout', text: signOutLabel(t), onclick: () => act(`logout:${t.id}`, () => wy.logoutTab({ id: t.id })) }) : null,
-      wrong ? null : h('span', { class: 'strip-wins' }, wins, t.windows_source === 'local' && rows.length ? h('span', { class: 'tag', text: 'local', title: 'Numbers read in this tab; the hub has none for this account yet' }) : null),
+      wrong ? null : h('span', { class: 'strip-wins' }, wins, rows.length ? sourceTag(t) : null),
       wrong && !st.action ? null : h('span', { class: `status ${st.kind === 'stopped' ? 'stopped' : st.kind === 'retrying' ? 'retrying' : ''}`.trim(), role: 'status', 'aria-live': 'polite', title: lastReadTitle(t), text: st.text }),
       st.action === 'resume' ? h('button', { class: 'btn btn-primary', fk: 'strip-resume', text: 'Resume', disabled: busy(`resume:${t.id}`), onclick: () => act(`resume:${t.id}`, () => wy.resumeReading({ id: t.id })) }) : null,
       st.action === 'review' ? h('button', { class: 'btn btn-primary', fk: 'strip-review', text: st.actionLabel, onclick: () => openWarning(t, true) }) : null,
@@ -395,9 +396,9 @@ export function start({ wy, root }) {
           onclick: () => toggleReading(t, !on),
         }, h('span', { class: 'track', 'aria-hidden': 'true' }), h('span', { class: 'lbl', text: 'Read usage' })),
         iconBtn('refresh', '↻', 'Refresh', () => act(`refresh:${t.id}`, () => wy.refreshUsage({ id: t.id })), { disabled: !on || busy(`refresh:${t.id}`) }),
-        iconBtn('reload', '⟳', 'Reload tab', () => act(`reload:${t.id}`, () => wy.reloadTab({ id: t.id }))),
-        iconBtn('home', '⌂', 'Home', () => act(`home:${t.id}`, () => wy.homeTab({ id: t.id }))),
-        iconBtn('external', '↗', 'Open in browser', () => act(`ext:${t.id}`, () => wy.openTabExternal({ id: t.id }))),
+        t.kind === 'agy' ? null : iconBtn('reload', '⟳', 'Reload tab', () => act(`reload:${t.id}`, () => wy.reloadTab({ id: t.id }))),
+        t.kind === 'agy' ? null : iconBtn('home', '⌂', 'Home', () => act(`home:${t.id}`, () => wy.homeTab({ id: t.id }))),
+        iconBtn('external', '↗', t.kind === 'agy' ? 'Open Antigravity' : 'Open in browser', () => act(`ext:${t.id}`, () => wy.openTabExternal({ id: t.id }))),
       ));
   }
 
@@ -445,9 +446,34 @@ export function start({ wy, root }) {
   function buildContent(v) {
     if (v === 'settings') return settingsPage();
     if (v === 'hub') return hubPanel();
+    const pt = tabById(v);
+    if (pt && pt.kind === 'agy') return agyPanel(pt);
     // An account tab: the native view covers this area. The slot is only a placeholder for
     // the plain-browser dev page and for the moment before the view is attached.
     return h('div', { class: 'view-slot', role: 'tabpanel', 'aria-labelledby': `tab-${v}`, 'data-slot': 'tab' });
+  }
+
+  /** The tag after a strip's numbers: where they came from. Grok's are grok.com's own limits, not Grok Build's quota. */
+  function sourceTag(t) {
+    if (t.kind === 'grok') return h('span', { class: 'tag', fk: 'strip-source', text: 'grok.com limits', title: t.note || 'The web app\u2019s own rate limits; they need not match Grok Build\u2019s quota' });
+    if (t.kind === 'agy') return h('span', { class: 'tag', fk: 'strip-source', text: 'wy', title: 'The quota wy reads for this Antigravity account' });
+    return t.windows_source === 'local' ? h('span', { class: 'tag', text: 'local', title: 'Numbers read in this tab; the hub has none for this account yet' }) : null;
+  }
+
+  /** Antigravity has no web page that shows plan quota: a native panel with the quota wy reads, refreshed on the scheduler. */
+  function agyPanel(t) {
+    const rows = windowRows(t);
+    return h('div', { class: 'panel agy-panel', role: 'tabpanel', 'aria-labelledby': `tab-${t.id}`, fk: 'agy-panel' },
+      h('h2', { text: `Antigravity \u00b7 ${tabTitle(t)}` }),
+      rows.length
+        ? h('ul', { class: 'agy-wins' }, rows.map((r) => h('li', { class: 'win' },
+          h('span', { class: 'win-label', text: r.label }),
+          h('span', { class: 'meter', role: 'img', 'aria-label': `${r.label} ${pct(r.used)} used` },
+            h('span', { class: `meter-fill${r.used !== null && r.used >= 90 ? ' hot' : ''}`, style: { width: `${barWidth(r.used)}%` } })),
+          h('span', { class: 'win-num', text: r.reset ? `${pct(r.used)} \u00b7 ${r.reset}` : pct(r.used) }))))
+        : h('p', { class: 'hint', fk: 'agy-none', text: t.note || 'No Antigravity quota numbers yet.' }),
+      h('p', { class: 'fine', text: 'Read by wy from the Antigravity CLI (wy providers); there is no web page that shows plan quota.' }),
+      h('p', {}, h('button', { class: 'btn btn-primary btn-lg', fk: 'agy-open', text: 'Open Antigravity', onclick: () => act(`ext:${t.id}`, () => wy.openTabExternal({ id: t.id })) })));
   }
 
   function hubPanel() {
@@ -1095,8 +1121,13 @@ export function start({ wy, root }) {
     openDialog({
       title: 'Read usage for this account?',
       body: h('div', { class: 'dlg', style: { padding: '0' } },
-        text('Every 5 minutes, Watchyard runs a small script inside this tab that reads the same numbers claude.ai shows under Settings → Usage. It reads numbers only: no chats, no cookies. They go to your own hub.'),
-        text('This uses claude.ai’s own undocumented usage endpoint, not an official API, and nothing is requested until you allow it. It may stop working, and automated access may not be allowed by Anthropic’s consumer terms, so it could get this account flagged. Watchyard is unofficial and not affiliated with Anthropic. Whether to turn this on is your choice.'),
+        ...(t.kind === 'grok' ? [
+          text('Every 5 minutes, Watchyard runs a small script inside this tab that asks grok.com for the same rate limits its web app uses. It reads numbers only: no chats, no cookies. They are shown as “grok.com limits” and go to your own hub.'),
+          text('This uses grok.com’s own undocumented endpoint, not an official API, and nothing is requested until you allow it. It may stop working, these limits need not match Grok Build’s quota, and automated access may not be allowed by xAI’s consumer terms. Watchyard is unofficial and not affiliated with xAI. Whether to turn this on is your choice.'),
+        ] : [
+          text('Every 5 minutes, Watchyard runs a small script inside this tab that reads the same numbers claude.ai shows under Settings → Usage. It reads numbers only: no chats, no cookies. They go to your own hub.'),
+          text('This uses claude.ai’s own undocumented usage endpoint, not an official API, and nothing is requested until you allow it. It may stop working, and automated access may not be allowed by Anthropic’s consumer terms, so it could get this account flagged. Watchyard is unofficial and not affiliated with Anthropic. Whether to turn this on is your choice.'),
+        ]),
         h('p', { class: 'fine', text: 'You can turn reading off for this account at any time in its usage bar or in Settings.' })),
       actions: (d) => [
         h('button', {
@@ -1125,7 +1156,38 @@ export function start({ wy, root }) {
   function maybeWarn() {
     if (ui.dialog || document.visibilityState === 'hidden') return;
     const t = tabById(view());
-    if (t && t.needs_warning && !ui.dismissed.has(t.id)) openWarning(t, false);
+    // Only a Claude tab: the dialog hides the page, and a Grok tab must show grok.com so the person can sign in
+    // (its warning opens from Review / the Read usage switch).
+    if (t && warnsOnSelect(t) && !ui.dismissed.has(t.id)) openWarning(t, false);
+  }
+
+  /** "+": which kind of tab. Claude keeps its own dialog (name or hub account); Grok and Antigravity add at once. */
+  function openAddMenu() {
+    let msg;
+    const addKind = async (d, kind) => {
+      try {
+        const r = await wy.addTab({ kind });
+        d.close('selected');
+        ui.overlayFor = null;
+        if (r && r.id) await select(r.id);
+      } catch (err) {
+        msg.textContent = errText(err);
+      }
+    };
+    const opt = (key, title, sub, fn) => h('button', { class: 'btn btn-lg offer', fk: `add-${key}`, onclick: fn },
+      h('span', { class: 'offer-title', text: title }), h('span', { class: 'fine', text: sub }));
+    openDialog({
+      title: 'Add tab',
+      body: h('div', { class: 'dlg', style: { padding: '0' } },
+        h('div', { class: 'offers', role: 'group', 'aria-label': 'Kind of tab' },
+          opt('claude', 'Claude account', 'A claude.ai tab; its usage goes to the hub.', () => ui.dialog.close('claude')),
+          opt('grok', 'Grok', 'grok.com in a tab; its limits are read from the tab (grok.com limits).', () => addKind(ui.dialog, 'grok')),
+          opt('agy', 'Antigravity', 'A panel with the quota wy reads, and a link to open Antigravity.', () => addKind(ui.dialog, 'agy'))),
+        (msg = h('div', { class: 'err', role: 'alert' }))),
+      actions: (d) => [h('button', { class: 'btn btn-lg', text: 'Cancel', onclick: () => d.close('cancel') })],
+      initialFocus: '.offer',
+      onClose: (reason) => { if (reason === 'claude') openAddTab(); },
+    });
   }
 
   function openAddTab() {
