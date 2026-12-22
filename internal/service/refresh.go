@@ -18,6 +18,8 @@ type RefreshResult struct {
 	Installed bool // a unit file was found
 	Rewritten bool // its content changed for this binary and was written again
 	Restarted bool
+	// Stopped: the service is installed but was not running, and was left stopped.
+	Stopped bool
 }
 
 // Refresh is `wy update`'s hub service step (machines.md 7.3 step 7): when the service is
@@ -59,11 +61,18 @@ func (s *Service) Refresh(ctx context.Context, name string) (RefreshResult, erro
 				}
 			}
 		}
-		// try-restart: a stopped service stays stopped.
+		// try-restart: a stopped service stays stopped, so ask first what there is to
+		// restart.
+		state, _ := s.run("systemctl", "--user", "is-active", spec.Name+".service")
+		switch strings.TrimSpace(string(state)) {
+		case "active", "activating", "reloading":
+			res.Restarted = true
+		default:
+			res.Stopped = true
+		}
 		if out, err := s.run("systemctl", "--user", "try-restart", spec.Name+".service"); err != nil {
 			return res, fmt.Errorf("systemctl --user try-restart %s.service: %v: %s", spec.Name, err, strings.TrimSpace(string(out)))
 		}
-		res.Restarted = true
 	case "darwin":
 		label := fmt.Sprintf("gui/%d/%s", e.UID, LaunchdLabel(spec.Name))
 		if args, ok := launchdProgramArgs(string(cur)); ok {
@@ -81,6 +90,10 @@ func (s *Service) Refresh(ctx context.Context, name string) (RefreshResult, erro
 				res.Restarted = true
 				return res, nil
 			}
+		}
+		if _, err := s.run("launchctl", "print", label); err != nil {
+			res.Stopped = true // booted out (stopped): not loaded, nothing to kickstart
+			return res, nil
 		}
 		if out, err := s.run("launchctl", "kickstart", "-k", label); err != nil {
 			return res, fmt.Errorf("launchctl kickstart -k %s: %v: %s", label, err, strings.TrimSpace(string(out)))

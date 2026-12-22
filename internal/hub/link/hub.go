@@ -47,6 +47,9 @@ const (
 	PollWait        = 25 * time.Second
 	MaxUp           = 64
 	SweepEvery      = time.Minute
+	// How often the hub pings a machine's WebSocket and how long it waits for the pong.
+	MachinePingEvery = time.Minute
+	MachinePongWait  = time.Minute
 )
 
 // TTLs of link.md 5.4 (alerts use push.md 6.4's table, given by the sender).
@@ -106,6 +109,9 @@ type Config struct {
 	Idle     time.Duration
 	// LoginTimeout overrides LoginTimeout (tests).
 	LoginTimeout time.Duration
+	// PingEvery and PongWait override MachinePingEvery and MachinePongWait (tests).
+	PingEvery time.Duration
+	PongWait  time.Duration
 }
 
 // Hub is the hub's link.

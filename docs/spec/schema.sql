@@ -40,6 +40,8 @@
 --       (docs/providers.md; record.md 4.14, 4.15).
 --   v27 index token_row_analytics (ts, seat_id, model, session_id, project and the counters):
 --       the analytics scans of token_row (analytics.md).
+--   v28 token_rollup and token_rollup_state: token_row summed per 15-minute bucket, session,
+--       seat, model and project (analytics.md 3).
 --
 -- Conventions
 --   * Times are INTEGER milliseconds since the Unix epoch, UTC (`*_at`, `ts`).
@@ -64,7 +66,7 @@ CREATE TABLE schema_version (
 ) STRICT;
 
 INSERT INTO schema_version (version, applied_at, wy_version)
-VALUES (27, CAST(unixepoch('subsec') * 1000 AS INTEGER), 'spec');
+VALUES (28, CAST(unixepoch('subsec') * 1000 AS INTEGER), 'spec');
 
 -- Hub-wide settings that are not secrets (retention days, last-message policy, …).
 CREATE TABLE setting (
@@ -607,7 +609,7 @@ CREATE TABLE usage_window (
   PRIMARY KEY (seat_id, window_key, resets_at)
 ) STRICT;
 
--- Rebuilt on demand from token_row (and history_day for older days).
+-- Not used: a day depends on the viewer's time zone (analytics.md 3); see token_rollup.
 CREATE TABLE rollup_daily (
   day           TEXT    NOT NULL,                    -- local day of the hub's configured time zone
   seat_id       TEXT    NOT NULL DEFAULT '',         -- '' = Unattributed
@@ -623,6 +625,34 @@ CREATE TABLE rollup_daily (
   built_at      INTEGER NOT NULL,
   PRIMARY KEY (day, seat_id, model, project)
 ) STRICT;
+
+CREATE TABLE token_rollup (
+  bucket        INTEGER NOT NULL,                    -- ts of the 15-minute bucket's start
+  session_id    TEXT    NOT NULL,
+  seat_id       TEXT    NOT NULL DEFAULT '',         -- '' = Unattributed
+  model         TEXT    NOT NULL DEFAULT '',
+  project       TEXT    NOT NULL DEFAULT '',
+  input         INTEGER NOT NULL,
+  output        INTEGER NOT NULL,
+  cache_5m      INTEGER NOT NULL,
+  cache_1h      INTEGER NOT NULL,
+  cache_read    INTEGER NOT NULL,
+  replies       INTEGER NOT NULL,
+  first_ts      INTEGER NOT NULL,
+  last_ts       INTEGER NOT NULL,
+  PRIMARY KEY (bucket, session_id, seat_id, model, project)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX token_rollup_session ON token_rollup(session_id);
+
+-- How far the rows that were there before this version are summed: a token_row at or before
+-- (upto_ts, upto_key) is in token_rollup, and every row is once done = 1.
+CREATE TABLE token_rollup_state (
+  id            INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+  upto_ts       INTEGER NOT NULL,
+  upto_key      TEXT    NOT NULL,
+  done          INTEGER NOT NULL CHECK (done IN (0, 1))
+) STRICT;
+-- A new database has its one token_rollup_state row with done = 1 (migration 28).
 
 ---------------------------------------------------------------------------- alerts
 

@@ -109,7 +109,16 @@ func (tx *Tx) MergeTokenRow(r TokenRowIn) error {
 	if r.Sidechain {
 		side = 1
 	}
-	_, err := tx.exec(`INSERT INTO token_row (key, session_id, seat_id, ts, project, model, input, output, cache_5m, cache_1h, cache_read, thinking, sidechain, record_id)
+	old, had, err := tx.rollupRowOf(r.Key)
+	if err != nil {
+		return err
+	}
+	if !had {
+		if pruned, err := tx.rowWasPruned(r.SessionID, r.TS); err != nil || pruned {
+			return err
+		}
+	}
+	if _, err := tx.exec(`INSERT INTO token_row (key, session_id, seat_id, ts, project, model, input, output, cache_5m, cache_1h, cache_read, thinking, sidechain, record_id)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(key) DO UPDATE SET
 		  record_id = CASE WHEN excluded.input > input OR excluded.output > output OR excluded.cache_5m > cache_5m
@@ -122,8 +131,21 @@ func (tx *Tx) MergeTokenRow(r TokenRowIn) error {
 		  seat_id = coalesce(seat_id, excluded.seat_id), project = coalesce(project, excluded.project),
 		  model = coalesce(model, excluded.model)`,
 		r.Key, r.SessionID, nullStr(r.SeatID), r.TS, nullStr(r.Project), nullStr(r.Model), r.Input, r.Output, r.Cache5m,
-		r.Cache1h, r.CacheRead, r.Thinking, side, r.RecordID)
-	return err
+		r.Cache1h, r.CacheRead, r.Thinking, side, r.RecordID); err != nil {
+		return err
+	}
+	cur, _, err := tx.rollupRowOf(r.Key)
+	if err != nil {
+		return err
+	}
+	m, err := scanMark(tx.queryRow(rollupMarkSQL))
+	switch {
+	case err != nil || !m.counted(cur.ts, r.Key):
+		return err // RollupStep will sum it
+	case !had:
+		return tx.rollupAdd(cur)
+	}
+	return tx.rollupChange(old, cur)
 }
 
 // SessionSeat returns a session's seat ("" when unknown or no such session).

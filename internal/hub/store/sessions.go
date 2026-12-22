@@ -132,6 +132,9 @@ func (tx *Tx) backfillSeat(id, seat string) error {
 	if _, err := tx.exec(`UPDATE token_row SET seat_id = ? WHERE session_id = ? AND seat_id IS NULL`, seat, id); err != nil {
 		return err
 	}
+	if err := tx.rollupSeat(id, seat); err != nil {
+		return err
+	}
 	_, err := tx.exec(`UPDATE limit_hit SET seat_id = ? WHERE session_id = ? AND seat_id IS NULL`, seat, id)
 	return err
 }

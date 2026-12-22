@@ -184,10 +184,20 @@ func postUpdateService(ctx context.Context, _ string) (string, error) {
 	switch {
 	case !res.Installed:
 		return "no hub service here", nil
-	case res.Rewritten:
-		return "unit rewritten, restarted", nil
 	}
-	return "restarted", nil
+	return refreshWords(res), nil
+}
+
+// refreshWords says what Refresh did to an installed service.
+func refreshWords(res service.RefreshResult) string {
+	s := "restarted"
+	if res.Stopped {
+		s = "not running (left stopped)"
+	}
+	if res.Rewritten {
+		s = "unit rewritten, " + s
+	}
+	return s
 }
 
 // postUpdateAgent rewrites (if needed) and restarts the peers agent when its unit exists, so it
@@ -206,7 +216,7 @@ func postUpdateAgent(ctx context.Context, _ string) (string, error) {
 	if !res.Installed {
 		return "no agent service here", nil
 	}
-	return "restarted", nil
+	return refreshWords(res), nil
 }
 
 // postUpdateMachineInfo queues machine_info with the new version (machines.md 6.3).

@@ -62,8 +62,16 @@ cannot, and tags are limited to `[A-Za-z0-9_:.-]{0,64}` (5.3).
   with pong (the library does this). The hub closes a connection that has sent nothing, not
   even a ping, for `2 × ping_s + 30` seconds (close 4408), where `ping_s` is the larger of the
   channel's and the device's own `hello.client.ping_s` (60–900, when sent), so a phone that
-  raised its interval is not cut off. The hub sends no pings of its own:
-  the device owns the radio.
+  raised its interval is not cut off. The hub sends no pings to phones: the phone owns the
+  radio.
+- **Dead links.** A network change or a suspend can leave a connection open on one side with
+  nothing getting through. A machine's agent therefore pings at least every 60 s (the smaller
+  of `ping_s` and 60, by the wall clock, so it pings at once after a resume) and drops the
+  connection when no pong comes within 30 s, then reconnects with the backoff of section 8.
+  The hub also pings `machine` and `desktop` connections every 60 s and closes one that does
+  not answer within 60 s (4408). Older agents answer these pings, and a newer agent works with
+  an older hub. A side that is busy handling a message, and so is not reading, is not counted
+  as silent.
 - **One connection per device.** A new authenticated connection closes the old one with 4409
   `superseded`.
 - **Load.** At most 256 connections in the challenge phase hub-wide, and at most 8 from one
