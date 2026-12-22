@@ -695,7 +695,9 @@ func GateYoung(in Input) Input {
 		}
 		as[i].Rate, as[i].Meter = math.Max(0, a.Rate-x+y), math.Max(0, a.Meter-x+y)
 		if a.FarRate > 0 {
-			as[i].FarRate = math.Max(0, a.FarRate-x+y)
+			// The mean of the readings and the meter left (half of what is taken out of the
+			// meter comes off it); burn moved here counts in full.
+			as[i].FarRate = math.Max(0, a.FarRate-x/2+y)
 		}
 		var note string
 		if x-y > 0 || y <= 0 {
@@ -1615,7 +1617,7 @@ func (p Params) Project(a Account, ss []Session, extra float64, now time.Time) P
 	}
 	r5 = math.Max(r5, sum)
 	// over is how much of r5 the readings do not bear out past FarBurnAfter (Account.FarRate).
-	over := 0.0
+	over, base := 0.0, r5
 	if a.FarRate > 0 && a.FarRate < r5 {
 		over = r5 - a.FarRate
 	}
@@ -1638,6 +1640,7 @@ func (p Params) Project(a Account, ss []Session, extra float64, now time.Time) P
 	}
 	h7 := math.Min(pr.Reset7.Hours(), p.WeekSpan.Hours())
 	pr.P5, pr.P7 = projection.Levels(pr.Level5, pr.Level7, r5, pr.ratio, pr.Reset5.Hours(), pr.Reset7.Hours(), p.WeekSpan.Hours())
+	gone5, gone7 := 0.0, 0.0
 	if p.MinBurn >= 0 && !p.IdleMoves {
 		// A session expected to end sooner burns only until then: a short lane cannot burn
 		// the rest of the window (live: an idle account, a 25-minute lane at 23 points/h,
@@ -1647,14 +1650,17 @@ func (p Params) Project(a Account, ss []Session, extra float64, now time.Time) P
 				continue
 			}
 			e := max(s.Expected, ExpectFloor).Hours()
+			// Its share of over goes with it: taken off below only while it runs.
+			gone5 += s.Rate * math.Max(0, pr.Reset5.Hours()-math.Max(e, FarBurnAfter.Hours()))
+			gone7 += s.Rate * math.Max(0, h7-math.Max(e, FarBurnAfter.Hours()))
 			pr.P5 -= s.Rate * math.Max(0, pr.Reset5.Hours()-e)
 			pr.P7 -= s.Rate / pr.ratio * math.Max(0, math.Min(pr.Reset7.Hours(), p.WeekSpan.Hours())-e)
 		}
 	}
 	if over > 0 {
 		near := FarBurnAfter.Hours()
-		pr.P5 = math.Max(pr.Level5, pr.P5-over*math.Max(0, pr.Reset5.Hours()-near))
-		pr.P7 = math.Max(pr.Level7, pr.P7-over/pr.ratio*math.Max(0, math.Min(pr.Reset7.Hours(), p.WeekSpan.Hours())-near))
+		pr.P5 = math.Max(pr.Level5, pr.P5-over*math.Max(0, math.Max(0, pr.Reset5.Hours()-near)-gone5/base))
+		pr.P7 = math.Max(pr.Level7, pr.P7-over/pr.ratio*math.Max(0, math.Max(0, h7-near)-gone7/base))
 	}
 	pr.Hard = pr.Level5 >= c5 || pr.Level7 >= c7
 	switch {
@@ -1765,6 +1771,9 @@ func (p Params) destination(in Input, s Session, st *moveState, delta map[string
 	room := func(a Account) (Projection, bool) {
 		r := math.Max(0, s.Rate)
 		a.Rate += young[a.Key]
+		if a.FarRate > 0 {
+			a.FarRate += young[a.Key] // the readings cannot show it yet: it counts in full
+		}
 		pr := p.Project(a, byAcc[a.Key], delta[a.Key]+coming[a.Key]+r, now)
 		if p.MinBurn >= 0 && !p.IdleMoves && s.Expected > 0 && r > 0 {
 			e := max(s.Expected, ExpectFloor).Hours()
