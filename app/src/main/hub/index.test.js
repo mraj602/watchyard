@@ -1026,3 +1026,23 @@ test('cliVersion reads wy', () => {
   assert.equal(cliVersion(null), null);
   assert.equal(cliVersion({ wy: 'x'.repeat(100) }).length, 64);
 });
+
+const WAITING = { overview: { seats: [SEAT], needs_you: [{ id: 'c1', state: 'asked', needs_you: true }], machines: [], counts: { needs_you: 1 } }, accounts: { accounts: [SEAT] } };
+const NONE = { count: 0, sessions: [] };
+
+test('a revoked token or an unpair takes the needs-you count off the tray', async () => {
+  for (const how of ['401', 'unpair']) {
+    const t = await harness({ hubData: WAITING });
+    await t.h.start();
+    await t.handlers['hub:pair']({});
+    await until(() => t.events.needs_you.at(-1)?.count === 1 && t.hub.streamCount() === 1);
+    if (how === '401') {
+      t.hub.script.stream401 = true;
+      t.hub.cutStreams();
+    } else await t.handlers['hub:unpair']({});
+    await until(() => lastHub(t).status === 'needs_pairing');
+    assert.deepEqual(t.events.needs_you.at(-1), NONE, how);
+    assert.equal(lastHub(t).needs_you, 0, how);
+    await t.close();
+  }
+});
