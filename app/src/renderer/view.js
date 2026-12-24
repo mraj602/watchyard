@@ -462,3 +462,12 @@ export function muteQueue({ saved, save, changed }) {
     },
   };
 }
+
+/**
+ * A redraw took the focused control away; what to do with its replacement (node, or null).
+ * 'focus' it now, 'wait' while it (or whatever call hid it) is busy, else 'drop'.
+ */
+export function focusStep(node, busy) {
+  if (node && !node.disabled) return 'focus';
+  return (node ? node.disabled : busy) ? 'wait' : 'drop';
+}

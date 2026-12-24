@@ -6,6 +6,13 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Desktop app:** App settings keeps the keyboard focus on a switch, the theme list and the
+  tab move arrows after they are used.
+- **Desktop app:** a second notification category switched right after another one is no longer
+  ignored.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

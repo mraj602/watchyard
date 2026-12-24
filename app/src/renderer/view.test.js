@@ -4,7 +4,7 @@ import {
   tabTitle, tabColour, badgeText, nameError, labelError, viewOrder, cycleView, viewForDigit, movedIds, droppedIds,
   effectiveView, windowLabel, windowRows, readingStatus, hubBanner, hubSummary, hubChip, ownerPill, hubUsable, foldersOf,
   switchState, shareSpec, SHARE_SWITCHES, isPrimary, loginCommand, SHARE_FOLDER_RE, fitTabs, progressText, nameList, missingNotice, mismatchNotice, adoptLabel, signOutLabel, adoptConfirm, adoptToast,
-  warnsOnSelect, INSECURE_TEXT, insecureAddress, fingerprintGroups, fingerprintCommand, muteQueue,
+  warnsOnSelect, INSECURE_TEXT, insecureAddress, fingerprintGroups, fingerprintCommand, muteQueue, focusStep,
 } from './view.js';
 import { SHARE_SPEC_PATTERN } from '../shared/ipc.js';
 import { clock } from '../shared/format.js';
@@ -354,4 +354,11 @@ test('a second notification category clicked before the first is saved is saved 
   assert.deepEqual(q.muted(), ['limits', 'drain']);
   saved = ['machines']; // another change from main: nothing of ours is pending
   assert.deepEqual(q.muted(), ['machines']);
+});
+
+test('a control disabled while its call runs gets the focus back once it is enabled', () => {
+  assert.equal(focusStep({ disabled: true }, true), 'wait');
+  assert.equal(focusStep({ disabled: false }, false), 'focus');
+  assert.equal(focusStep(null, true), 'wait');
+  assert.equal(focusStep(null, false), 'drop');
 });
