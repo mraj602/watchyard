@@ -6,6 +6,11 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `wy status`, `wy open` and `wy move` read the local outbox faster: each record is decoded once. On a
+  300 MB week of records `wy status` used about a third less CPU time.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

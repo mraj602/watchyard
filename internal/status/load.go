@@ -95,16 +95,22 @@ func readFile(path string, since time.Time) ([]*record.Record, error) {
 		if !wanted(line) {
 			continue
 		}
-		var r record.Record
-		if json.Unmarshal(line, &r) != nil || r.ID == "" {
+		var v view
+		if json.Unmarshal(line, &v) != nil || v.ID == "" {
 			continue
 		}
+		r := record.Record(v)
 		if t, err := r.Time(); err != nil || t.Before(since) {
 			continue
 		}
 		out = append(out, &r)
 	}
 }
+
+// view is a record decoded in one pass, without the unknown envelope fields that
+// record.Record keeps for re-encoding (Extra stays empty): a week of outbox is hundreds of MB
+// and the local view never writes a record back.
+type view record.Record
 
 // wanted is a cheap prefix test: records are encoded with v, id, kind first.
 func wanted(line []byte) bool {

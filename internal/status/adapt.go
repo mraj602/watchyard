@@ -131,7 +131,10 @@ func Adapt(recs []*record.Record) map[string]*Session {
 			}
 
 		case record.KindSessionList:
-			var p record.SessionListPayload
+			var p struct { // record.SessionListPayload, without its second pass for unknown fields
+				Complete bool              `json:"complete"`
+				Sessions []json.RawMessage `json:"sessions"`
+			}
 			if r.DecodePayload(&p) != nil {
 				continue
 			}
