@@ -300,3 +300,28 @@ func TestKeptPinReleasedWhenEnded(t *testing.T) {
 		t.Fatal("kept after it ended")
 	}
 }
+
+// A registry that cannot be read does not say its sessions ended: their kept pins stay.
+func TestKeptPinStaysWhileRegistryUnreadable(t *testing.T) {
+	st := mover.NewState(t.TempDir())
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	torn, notDir := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(torn, "sessions"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(torn, "sessions", "7.json"), []byte(`{"pid":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(notDir, "sessions"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for id, dir := range map[string]string{"a": torn, "b": notDir} {
+		if err := keepPin(st, "old"+id, id, dir, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	loadPins(nil, st, nil).release(st, nil, now.Add(time.Hour))
+	if got := st.KeptPins(); len(got) != 2 {
+		t.Fatalf("dropped: %+v", got)
+	}
+}

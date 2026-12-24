@@ -2165,7 +2165,8 @@ A pinned session that is moved anyway (`wy move --force`) stays pinned: Watchyar
 it runs as now). It counts like Claude Code's pin (no switch moves, the pin reserve), and the
 move note, the move's output and `wy move --list` say to pin it again in Claude Code on the new
 account. It is dropped when the owner pins it there (unpinning it then releases it) or when
-the session has ended (not running 15 minutes after its move or later).
+the session has ended (not running 15 minutes after its move or later, its folder's session
+registry read whole: an unreadable one says nothing).
 
 Retired: `wy move --pin-account` and `--unpin` (they print where to pin instead and change
 nothing), wy's own `<state>/move/pins.json` (left in place, not read; `--plan` and `--list` warn
