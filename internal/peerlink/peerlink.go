@@ -238,7 +238,7 @@ func (r *Remote) sessions(force bool) ([]peers.Session, error) {
 		s := peers.Session{Entry: peers.RegistryEntry{SessionID: w.Session}, Account: w.Account,
 			AccountLabel: peers.CanonicalLabel(w.AccountLabel, w.Account), Handle: w.Handle, Aliases: append([]string(nil), w.Aliases...),
 			MovedFrom: append([]string(nil), w.MovedFrom...), Name: w.Name, Project: w.Project, MachineName: w.Machine, Remote: true, State: w.State, Mode: peers.ModePrompting,
-			Tags: peers.NormTags(w.Tags)}
+			Tags: peers.NormTags(w.Tags), PastIDs: append([]string(nil), w.PastIDs...)}
 		if w.Device != nil {
 			s.Device = *w.Device
 			if b := check(s.Device, w.Machine); b != nil {

@@ -51,6 +51,9 @@ type SwitchMovePayload struct {
 	Burn5 *float64 `json:"burn5,omitempty"`
 	// CrossOrg: the destination is another organisation.
 	CrossOrg bool `json:"cross_org,omitempty"`
+	// ResumedAs is the session id Claude Code resumed it under when that is not SessionID (a
+	// fork): the hub then lets the old id and handle name the new session (peers.md 3.3).
+	ResumedAs string `json:"resumed_as,omitempty"`
 	// Error is why the move failed ("" when the session was resumed on the new account).
 	Error string `json:"error,omitempty"`
 }
@@ -62,6 +65,9 @@ func (p SwitchMovePayload) Validate() error {
 	}
 	if p.SessionID == "" || len(p.SessionID) > 100 {
 		return fmt.Errorf("switch_move: bad session_id")
+	}
+	if len(p.ResumedAs) > 100 {
+		return fmt.Errorf("switch_move: bad resumed_as")
 	}
 	if len(p.SessionName) > SwitchMoveMaxLabel || !utf8.ValidString(p.SessionName) {
 		return fmt.Errorf("switch_move: bad session_name")

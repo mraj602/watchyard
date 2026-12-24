@@ -6,6 +6,13 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Peers: a message to the old id of a forked session, sent from another machine, reaches the
+  new one** (peers.md 3.3). The move's record now tells the hub the new session id, so the old
+  id and the old handle name it everywhere instead of "has ended". Update the hub and the
+  machines.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.
