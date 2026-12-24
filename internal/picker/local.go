@@ -121,7 +121,7 @@ func ReadOutbox(outboxDir string, since time.Time, meter bool) (Outbox, error) {
 				continue
 			}
 			var r record.Record
-			if json.Unmarshal(line, &r) != nil {
+			if record.Read(line, &r) != nil {
 				continue
 			}
 			ts, err := r.Time()
@@ -143,7 +143,7 @@ func ReadOutbox(outboxDir string, since time.Time, meter bool) (Outbox, error) {
 				}
 			case r.Kind == record.KindTokenRows && isToken:
 				var p struct {
-					Rows []record.TokenRow `json:"rows"`
+					Rows []record.ReadTokenRow `json:"rows"`
 				}
 				if json.Unmarshal(r.Payload, &p) != nil {
 					continue

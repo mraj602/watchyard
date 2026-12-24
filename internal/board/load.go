@@ -2,7 +2,6 @@ package board
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -81,7 +80,7 @@ func loadRecords(dir string, since time.Time) ([]*record.Record, error) {
 			defer wg.Done()
 			for i := w; i < len(lines); i += workers {
 				var r record.Record
-				if json.Unmarshal(lines[i], &r) != nil || r.ID == "" {
+				if record.Read(lines[i], &r) != nil || r.ID == "" {
 					continue
 				}
 				if t, err := r.Time(); err != nil || t.Before(since) {
