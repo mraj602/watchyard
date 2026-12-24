@@ -123,8 +123,13 @@ a fake `codex` written from those sources (`internal/codexcli/testdata`). See th
 | models and their efforts | `codex app-server`, `model/list` | the default is codex's, or `providers.codex.default_model` |
 
 `app-server` speaks JSON lines over stdin and stdout and is marked experimental by codex
-itself. Watchyard starts it, sends `initialize` and the three reads, and stops it; no model
-turn runs. The answers are reused for 5 minutes (`providers.codex.usage_poll`), kept in
+itself. Watchyard starts it, sends `initialize` and the three reads, closes its stdin and waits
+2 seconds for it to exit before killing it; no model turn runs. It sets
+`CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED=1` (codex's own marker), so a remote control
+you turned on in codex is not brought up by a reading. Codex may still do its own start-up work
+(a token refresh, model and plugin cache updates). This starts whenever Watchyard reads codex's
+usage and the cache is older than 5 minutes (`wy providers`, `wy account next`, `wy tick` with a
+hub, the desktop app); `providers.codex.enabled = false` stops it. The answers are reused for 5 minutes (`providers.codex.usage_poll`), kept in
 `<state>/providers/` (mode 0600). An API-key login has no plan limits ("api-key, no plan
 quota"). When `app-server` will not answer, the account still shows as signed in, with the
 reason in place of the limits. `auth.json` is never opened.

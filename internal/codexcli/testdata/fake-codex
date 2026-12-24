@@ -29,7 +29,12 @@ app-server)
       else [ -n "$FAKE_CODEX_STATE" ] && : >"$FAKE_CODEX_STATE/read"; cat "$d/limits.json"; fi ;;
     *'"method":"model/list"'*) cat "$d/models.json" ;;
     esac
-  done ;;
+  done
+  # reached only when stdin closed and nothing killed this first
+  if [ -n "$FAKE_CODEX_LOG" ]; then
+    sleep 0.2
+    echo "app-server exited, remote control disabled=$CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED" >>"$FAKE_CODEX_LOG"
+  fi ;;
 exec)
   if [ -n "$FAKE_CODEX_LOG" ]; then
     for a in "$@"; do echo "arg:$a" >>"$FAKE_CODEX_LOG"; done

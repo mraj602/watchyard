@@ -336,12 +336,21 @@ func (c *Client) appServer(ctx context.Context, i *Info) {
 	i.ModelsNote = n
 }
 
+// exitGrace is how long app-server has to exit by itself once its stdin is closed.
+const exitGrace = 2 * time.Second
+
+// noRemoteControlEnv keeps the app-server of a probe from bringing up codex's remote control,
+// which it otherwise does when the user has turned it on (codex's own daemon marker,
+// app-server-transport; an older codex ignores it).
+const noRemoteControlEnv = "CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED=1"
+
 // exchange starts app-server, does the initialize handshake, sends the three reads and
 // returns the answers by id (those that arrived, when it also returns an error).
 func (c *Client) exchange(ctx context.Context) (map[int]rpcReply, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := c.command(ctx, "app-server")
+	cmd.Env = append(cmd.Environ(), noRemoteControlEnv)
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -353,14 +362,18 @@ func (c *Client) exchange(ctx context.Context) (map[int]rpcReply, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("codex app-server: %w", err)
 	}
-	defer func() {
-		_ = in.Close()
-		cancel() // kills a server that is still running
-		_ = cmd.Wait()
-	}()
 	// A killed server's children can keep the pipe open; closing our end unblocks the read.
 	stop := context.AfterFunc(ctx, func() { _ = out.Close() })
-	defer stop()
+	defer func() {
+		// The server exits when stdin closes. It writes its own state and refreshed logins
+		// under CODEX_HOME, so it is killed only if it does not.
+		_ = in.Close()
+		kill := time.AfterFunc(exitGrace, cancel)
+		_, _ = io.Copy(io.Discard, out)
+		_ = cmd.Wait()
+		kill.Stop()
+		stop()
+	}()
 
 	got := map[int]rpcReply{}
 	rd := bufio.NewReader(io.LimitReader(out, maxReply))
@@ -426,9 +439,13 @@ func (c *Client) exchange(ctx context.Context) (map[int]rpcReply, error) {
 	return got, await(idAccount, idLimits, idModels)
 }
 
-// oneLine keeps an error message short enough for a note.
+// oneLine keeps an error message short enough for a note. The note reaches the hub and the
+// board, so the HTTP response codex quotes in a backend error is cut off.
 func oneLine(s string) string {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	for _, m := range []string{"; content-type=", "; body=", " body="} {
+		s, _, _ = strings.Cut(s, m)
+	}
 	if r := []rune(s); len(r) > 200 {
 		s = string(r[:200])
 	}

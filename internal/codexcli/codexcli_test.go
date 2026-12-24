@@ -92,6 +92,27 @@ func TestInfoAppServerSilent(t *testing.T) {
 	}
 }
 
+// A probe's app-server is left to exit on its own (it writes under CODEX_HOME) and is told
+// not to start remote control.
+func TestInfoLetsAppServerExit(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log")
+	t.Setenv("FAKE_CODEX_LOG", log)
+	if _, err := fake(t).Info(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(log)
+	if err != nil || !strings.Contains(string(b), "app-server exited, remote control disabled=1") {
+		t.Fatalf("calls: %q %v", b, err)
+	}
+}
+
+func TestNoteDropsTheResponseBody(t *testing.T) {
+	in := "failed to fetch codex rate limits: GET https://chatgpt.com/x failed: 401 Unauthorized; content-type=application/json; body={\"email\":\"me@example.test\"}"
+	if got := oneLine(in); got != "failed to fetch codex rate limits: GET https://chatgpt.com/x failed: 401 Unauthorized" {
+		t.Fatalf("note %q", got)
+	}
+}
+
 func TestParseExec(t *testing.T) {
 	f, err := os.Open("testdata/exec.jsonl")
 	if err != nil {
