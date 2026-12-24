@@ -152,7 +152,7 @@ func TestAccountNextOffersCodex(t *testing.T) {
 	}
 	r := f.run("--no-reserve", "--provider", "codex")
 	for _, want := range []string{"codex/codex  signed in", "limit 5h: 35% left", "model-a (default)",
-		"run: wy codex run --account codex --model <id>"} {
+		"run: wy codex run --account default --model <id>"} {
 		if r.code != 0 || !strings.Contains(r.out, want) {
 			t.Fatalf("code %d, lacks %q:\n%s%s", r.code, want, r.out, r.errOut)
 		}
