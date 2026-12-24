@@ -211,21 +211,66 @@ describe('poller', () => {
     t.poller.stop();
   });
 
-  it('kick refreshes now, shares an in-flight refresh, and restarts the 15 s wait', async () => {
+  it('kick refreshes now and restarts the 15 s wait', async () => {
     const t = setup();
     t.poller.start();
     await flush();
     await t.clock.advance(10_000);
-    const a = t.poller.kick();
-    const b = t.poller.kick();
-    await Promise.all([a, b]);
-    expect(t.dispatched).toHaveLength(2); // one start-up refresh and one shared kick
+    await t.poller.kick();
+    expect(t.dispatched).toHaveLength(2);
     await t.clock.advance(POLL_MS - 1);
     expect(t.dispatched).toHaveLength(2);
     await t.clock.advance(1);
     await flush();
     expect(t.dispatched).toHaveLength(3);
     t.poller.stop();
+  });
+
+  it('a kick during a refresh asks again after it, once for any number of kicks', async () => {
+    // Seen, Snooze or a mode change, while a poll that was asked before it is still out.
+    let mode = 'protected';
+    const gates: (() => void)[] = [];
+    const t = setup({
+      handler: (url) => {
+        if (url.includes('/v1/overview')) {
+          const asked = response(200, { ...overview, time: mode });
+          return new Promise((r) => gates.push(() => r(asked))) as never;
+        }
+        return response(200, url.includes('sessions') ? { sessions } : url.includes('alerts') ? { alerts } : { accounts });
+      },
+    });
+    t.poller.start();
+    await flush();
+    mode = 'off';
+    let done = false;
+    const a = t.poller.kick().then(() => (done = true));
+    const b = t.poller.kick();
+    gates.shift()!();
+    await flush();
+    expect(done).toBe(false); // the old answer does not settle the kick
+    gates.shift()!();
+    await Promise.all([a, b]);
+    expect(t.dispatched.map((x) => (x.type === 'loaded' ? x.overview?.time : x.type))).toEqual(['protected', 'off']);
+    expect(gates).toHaveLength(0);
+    t.poller.stop();
+  });
+
+  it('a kick queued behind a refresh sends nothing once stopped', async () => {
+    let release: () => void = () => {};
+    const t = setup({
+      handler: (url) =>
+        url.includes('/v1/overview')
+          ? (new Promise((r) => (release = () => r(response(200, overview)))) as never)
+          : response(200, url.includes('sessions') ? { sessions } : url.includes('alerts') ? { alerts } : { accounts }),
+    });
+    t.poller.start();
+    await flush();
+    const k = t.poller.kick();
+    t.poller.stop();
+    release();
+    await k;
+    expect(t.requests()).toBe(4);
+    expect(t.dispatched).toEqual([]);
   });
 
   it('goes offline when the hub cannot be reached, then recovers', async () => {
