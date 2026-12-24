@@ -359,6 +359,19 @@ under a new id during a move (the move log's `resumed_as`, setup.md 8.6), its ow
 takes the old id, or a prefix of it, as naming the new one (after the current ids of the same
 step). The hub does not know these ids, so this holds on the session's own machine only.
 
+**A handle that passed to another session.** A `-2` suffix, or the plain name, moves to
+another session when the one that held it ends, so the same handle can mean someone else
+later. Each thread (6.2, `handles`) keeps the handle each of its sessions was addressed or
+signed by; one signed in a message from another machine is kept only when it is a handle on
+that machine (its certificate's name), so a machine cannot claim another's handle. When a
+session sends to a handle it last knew as session X, and that handle now
+resolves to another session, the send is refused once and nothing is written: `target_gone`
+when X has ended ("send again to message that one"), else `ambiguous` with X's handle now
+(`target_gone`, with that handle, when the old one resolves to nothing). The refusal forgets
+the handle, so the same send again goes to whoever holds it. Kept as long as the thread is
+(7 days after it closes); a handle typed by someone who never exchanged a message with X is
+not checked.
+
 When nothing matches, the refusal says what is known, in this order:
 
 - the hub cannot be asked (no answer; or the machine has `hub.url` and no running agent):
@@ -933,6 +946,8 @@ they see: `peer_thread` at the hub; `<state>/peers/threads.json` on each machine
 message of a thread passes through both sessions' agents, so both always see the whole thread.
 Each machine's file also keeps `last_from`, the session that sent the newest message (set when
 the message is delivered or queued; absent in a file from before it was kept), which 6.4 reads.
+It keeps `handles` too, the handle each session of the thread was last addressed or signed by
+(3.3).
 
 ### 6.3 Loop guard
 

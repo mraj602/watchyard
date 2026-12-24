@@ -3,6 +3,7 @@ package peers
 import (
 	"errors"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -148,6 +149,15 @@ func (e Env) Receive(in Incoming) ReceiveResult {
 		return res
 	}
 	th.RecordMessageFrom(env.From.Session, now)
+	if !env.Service() {
+		// Only a handle on the sending machine, by its owner-signed certificate: the envelope's
+		// is that machine's word, and one naming a session elsewhere would later have a send
+		// to that session refused with the sender's handle offered instead (peers.md 3.3).
+		if on := HandlePart(in.MachineName); on != "" && strings.HasSuffix(strings.ToLower(handle), strings.ToLower("."+on)) {
+			th.know(env.From.Session, handle)
+		}
+		th.know(target.Entry.SessionID, target.Handle)
+	}
 	_ = threads.Save(e.ThreadsPath())
 	_ = MarkDelivered(e.State, target.Entry.SessionID, now)
 	e.audit(auditLine{Msg: env.Msg, Thread: th.ID, From: env.From.Session, To: target.Entry.SessionID, FromA: env.From.Account,

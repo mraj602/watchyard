@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -152,6 +153,15 @@ func (e Env) SendWith(c Caller, to, text string, o SendOpts) (SendResult, *Refus
 		return SendResult{}, Refuse(CodeNotASession, "this session's inbox socket is not answering")
 	}
 	target, _, rf := Resolve(all, to)
+	if rf == nil || rf.Code == CodeUnknownTarget {
+		found := &target
+		if rf != nil {
+			found = nil
+		}
+		if moved := e.handlePassed(sender.Entry.SessionID, to, found, all); moved != nil {
+			return SendResult{}, moved
+		}
+	}
 	if rf != nil {
 		return SendResult{}, e.unmatched(to, rf, remoteErr)
 	}
@@ -167,6 +177,39 @@ func (e Env) SendWith(c Caller, to, text string, o SendOpts) (SendResult, *Refus
 		res.Via = MovedVia(target, to)
 	}
 	return res, rf
+}
+
+// handlePassed refuses, once, a handle the sender learned for one session that now names
+// another or none while that session lives under a new one (peers.md 3.3): a session whose
+// name another had takes over its handle when that one ends. found is what to resolves to
+// now (nil: nothing).
+func (e Env) handlePassed(me, to string, found *Session, all []Session) *Refusal {
+	to = strings.TrimSpace(to)
+	if !strings.Contains(to, "@") || strings.HasPrefix(to, "@") {
+		return nil
+	}
+	unlock := lockState(e.State)
+	defer unlock()
+	threads := LoadThreads(e.ThreadsPath())
+	id, ok := threads.meant(me, to)
+	same := func(s Session) bool { return s.Entry.SessionID == id || slices.Contains(s.PastIDs, id) }
+	if !ok || (found != nil && same(*found)) {
+		return nil
+	}
+	i := slices.IndexFunc(all, same)
+	if found == nil && i < 0 {
+		return nil // it ended and nothing took the handle: said by unmatched
+	}
+	threads.forget(me, to)
+	_ = threads.Save(e.ThreadsPath())
+	switch {
+	case i < 0:
+		return Refuse(CodeTargetGone, "the session you knew as %s has ended, and %s now names another session (%s); nothing was sent. "+
+			"Send again to message that one", to, to, CleanName(filepath.Base(found.Project)))
+	case found == nil:
+		return Refuse(CodeTargetGone, "%s is now %s; nothing was sent. Send to %s", to, all[i].Handle, all[i].Handle)
+	}
+	return Refuse(CodeAmbiguous, "%s now names another session; the one you knew by it is %s; nothing was sent", to, all[i].Handle)
 }
 
 // sendTo runs the checks of 4.2 from the content on (content, TTL, rates, matrix, loop guard)
@@ -274,6 +317,8 @@ func (e Env) sendTo(sender *Session, target Session, dir []Session, text string,
 		return SendResult{}, Refuse(code, "%v", err)
 	}
 	th.RecordMessageFrom(sender.Entry.SessionID, now)
+	th.know(sender.Entry.SessionID, sender.Handle)
+	th.know(target.Entry.SessionID, target.Handle)
 	_ = threads.Save(e.ThreadsPath())
 	_ = MarkDelivered(e.State, target.Entry.SessionID, now)
 	status := "delivered"
@@ -319,6 +364,8 @@ func (e Env) sendRemote(unlock *func(), out Outgoing, thread Thread) (SendResult
 		th.HumanAt, th.Turns, th.PausedAt = thread.HumanAt, 0, nil
 	}
 	th.RecordMessageFrom(out.From.Entry.SessionID, out.Now)
+	th.know(out.From.Entry.SessionID, out.From.Handle)
+	th.know(out.To.Entry.SessionID, out.To.Handle)
 	_ = ts.Save(e.ThreadsPath())
 	line.Status = "queued"
 	e.audit(line, out.Now)
