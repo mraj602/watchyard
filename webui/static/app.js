@@ -9,6 +9,7 @@ import { logout, getJSON } from './api.js';
 import { renderNav } from './components/nav.js';
 import { h } from './components/dom.js';
 import { keepLive } from './components/keep.js';
+import { focusMark, findMarked } from './components/focus.js';
 import { pendingText } from './components/alerts.js';
 import { parseRoute, PUBLIC_VIEWS } from './route.js';
 import { isMobile } from './platform.js';
@@ -100,6 +101,8 @@ async function render() {
   rendering = true;
   try {
     const route = parseRoute(location.hash);
+    // Read before the banners and the sidebar are rebuilt, which drops the focus.
+    const focused = focusMark(document.activeElement);
     renderBanners();
     if (!authed && booting && !PUBLIC_VIEWS.has(route.view)) return;
     if (!authed && !PUBLIC_VIEWS.has(route.view)) {
@@ -137,18 +140,20 @@ async function render() {
       renderNav(navEl, { page: route.page, store, onLogout: doLogout });
     }
 
-    const focusKey = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.key;
     // A redraw must not close a disclosure the reader opened (keyed <details>).
     const opened = changed ? [] : [...mainEl.querySelectorAll('details[data-key][open]')].map((d) => d.dataset.key);
+    // One that is open by default (data-open-default) stays closed once closed.
+    const closed = changed ? [] : [...mainEl.querySelectorAll('details[data-open-default]:not([open])')].map((d) => d.dataset.key);
     const { title, node } = view.render(ctx);
     for (const k of opened) { const d = node.querySelector(`details[data-key="${CSS.escape(k)}"]`); if (d) d.open = true; }
+    for (const k of closed) { const d = node.querySelector(`details[data-key="${CSS.escape(k)}"]`); if (d) d.open = false; }
     // A kept element (the sessions search box) stays in place through a redraw of its page.
     if (changed || !keepLive(mainEl.firstElementChild, node)) mainEl.replaceChildren(node);
     document.title = title;
     appEl.dataset.page = route.page;
     if (changed) { window.scrollTo(0, 0); if (!PUBLIC_VIEWS.has(route.view)) mainEl.focus({ preventScroll: true }); }
-    else if (focusKey) {
-      const el = document.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
+    else if (focused && !focused.el.isConnected) {
+      const el = findMarked(focused);
       if (el) el.focus({ preventScroll: true });
     }
     if (view.after) view.after(ctx, changed);

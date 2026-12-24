@@ -6,6 +6,11 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Board:** a redraw (new data, or every 30 s) no longer takes the keyboard focus away from the
+  sidebar, the tab bar or a link, and "Extra usage" and "Spend" stay as they were left.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

@@ -118,6 +118,18 @@ async function auditChecks(page, sizeName) {
   // G6: an unknown route says so.
   await page.evaluate(() => { location.hash = '#/nonsense/page'; });
   try { await page.waitForSelector('[data-key=not-found]', { timeout: 4000 }); } catch (e) { fail(t('unknown route shows no "not found"')); }
+  // A redraw rebuilds the sidebar and the page: the keyboard focus stays on the same link.
+  await page.evaluate(() => { location.hash = '#/more'; });
+  await page.waitForSelector('.more-list a');
+  for (const sel of ['#nav a[data-key=nav-now]', '#main .more-list a']) {
+    const kept = await page.evaluate((q) => {
+      const el = [...document.querySelectorAll(q)].find((e) => e.getClientRects().length);
+      el.focus();
+      window.dispatchEvent(new Event('wy-rerender'));
+      return document.activeElement !== el && document.activeElement.outerHTML === el.outerHTML;
+    }, sel);
+    if (!kept) fail(t(`focus on ${sel} is lost by a redraw`));
+  }
   // G14: the Now title.
   await page.evaluate(() => { location.hash = '#/'; });
   await page.waitForSelector('.page-now');
