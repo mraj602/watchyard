@@ -70,6 +70,15 @@ function cancel() {
   again();
 }
 
+// Leaving the page stops its requests: a long range is real work for the hub. No redraw and
+// no "Cancelled." line, and the figures stay: coming back loads again.
+export function leave() {
+  if (run) run.abort();
+  run = null;
+  st.loading = false;
+  st.slow = false;
+}
+
 const pick = (days, seat) => {
   st.days = days;
   st.seat = seat;
