@@ -167,7 +167,8 @@ test('flushSoon: debounced 2 s and coalesced across callers', async () => {
   assert.equal(pending[0].ms, 2000);
   assert.equal(fake.calls().length, 0);
   pending.shift().fn();
-  await new Promise((r) => setTimeout(r, 300));
+  // The fake wy is a new node process: it can take well over 300 ms to start on a busy runner.
+  for (const stop = Date.now() + 30_000; fake.calls().length === 0 && Date.now() < stop; ) await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(fake.calls().map((c) => c.argv), [['flush', '--quiet']]);
   wy.flushSoon();
   assert.equal(pending.length, 1, 'a new flush can be scheduled afterwards');
