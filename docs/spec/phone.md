@@ -227,7 +227,7 @@ Accounts, More**:
 | --- | --- | --- |
 | `/` (tab Now) | `#/` | Needs-you inbox with swipe Seen / Snooze (`POST /v1/alerts/{id}/seen`, `/snooze`; Seen on every row, also a skipped alert, and `POST /v1/sessions/{id}/seen` for a row with no alert; Snooze only while the alert can push, push.md 4), alert status words, rings per account, running count per machine |
 | `/sessions?filter=&by=` | `#/sessions` | Grouped list with a search box (pwa.md 3.0b) and filter chips |
-| `/sessions/[id]?alert=` | `#/sessions/<id>` | State history, last message, **Open in Claude** (`remote_url` in the seat's claude.ai tab on Android, P17; elsewhere with the wrong-account note), **Copy resume command**, Snooze |
+| `/sessions/[id]?alert=` | `#/sessions/<id>` | State history, last message, **Open in Claude** (`remote_url` in the seat's claude.ai tab on Android, P17; elsewhere with the wrong-account note, for a Claude account only), **Copy resume command**, Snooze |
 | `/accounts?seat=` | `#/accounts` | One compact row per account that opens in place (P17.8), "most room", **Count down on Lock Screen** (iOS, P12) |
 | `/more` | `#/more` | Alerts, Machines, Peers, Settings |
 | `/more/alerts` | `#/more/alerts` | Rule switches as `prefs.mute` (`PATCH /v1/devices/self`), recent pushes (`GET /v1/alerts?limit=50`, filtered on the phone to open alerts (`pending`, `fired`, `snoozed`) plus anything fired or created in the last 48 hours) |
@@ -1068,7 +1068,8 @@ never by email.
 
 Calm and compact: seven accounts fit on one screen.
 
-- **Header:** "Accounts" with **+ Add account** (gold outline, P17.3, tabs only) at the right;
+- **Header:** "Accounts" with **+ Add account** (gold outline, P17.3, tabs only; not on the Grok and Antigravity tabs, which have no claude.ai
+  login) at the right;
   under it **Expand all** / **Collapse all** (text button, from two accounts up).
 - **Most room right now:** "Most room right now: claude-2 (5 h 0% · 7 d 3%)", the board's and
   the hub's rule. Among visible accounts the *effective use* of a window is 0 when its
