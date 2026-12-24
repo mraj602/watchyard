@@ -60,7 +60,10 @@ show pruned days.
 
 **Pruning and retention.** `wy hub prune` deletes raw rows in small transactions, so ingest goes
 on beside it; `token_row` is cut at a 15-minute boundary, and a reply whose row was pruned is not
-counted again when it is sent again. The hub deletes nothing by itself unless `wy hub retention
+counted again when it is sent again. One case is counted twice: a session forked from another one
+repeats its replies under a new session id, and once the originals are pruned the hub cannot tell
+such a copy from old history it never had (it keeps sums, not reply keys, and must still accept old
+history). This takes a fork of replies older than the prune age, scanned after the prune. The hub deletes nothing by itself unless `wy hub retention
 <age>` (30d or more) is set; it then prunes to that age once a day. `off` turns it off. Copies the
 hub made before a migration (`hub.db.pre-v*.bak`) are listed by `wy hub prune` and never removed.
 
