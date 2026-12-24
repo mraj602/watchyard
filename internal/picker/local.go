@@ -138,8 +138,10 @@ func ReadOutboxEach(outboxDir string, since time.Time, meter bool, each func(*re
 			var rows []record.ReadTokenRow
 			if isToken {
 				rows, err = record.ReadTokenRows(line, &r)
-			} else {
-				err = record.Read(line, &r)
+			}
+			if !isToken || err != nil || r.Kind != record.KindTokenRows {
+				// Also a record that only names token_rows in its payload.
+				rows, err = nil, record.Read(line, &r)
 			}
 			if err != nil {
 				continue
@@ -148,7 +150,7 @@ func ReadOutboxEach(outboxDir string, since time.Time, meter bool, each func(*re
 			if err != nil {
 				continue
 			}
-			if each != nil && !isToken {
+			if each != nil && r.Kind != record.KindTokenRows {
 				each(&r, ts)
 			}
 			switch {
