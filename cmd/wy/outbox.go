@@ -30,6 +30,10 @@ func runOutboxIn(stdin io.Reader, args []string, stdout, stderr io.Writer) error
 		fmt.Fprintln(stderr, "usage: wy outbox append|stat|drain [flags]")
 		return errUsage
 	}
+	if isHelp(args[0]) {
+		fmt.Fprintln(stdout, "usage: wy outbox append|stat|drain [flags]")
+		return nil
+	}
 	switch args[0] {
 	case "append":
 		return outboxAppend(stdin, args[1:], stdout, stderr)

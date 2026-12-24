@@ -42,3 +42,16 @@ func TestHookExitsZero(t *testing.T) {
 		t.Fatalf("hook must exit 0, got %d", code)
 	}
 }
+
+// Asking a command with subcommands for help is not an unknown subcommand.
+func TestSubcommandHelp(t *testing.T) {
+	t.Setenv("WY_HOME", t.TempDir())
+	for _, cmd := range []string{"account", "outbox", "direct-push"} {
+		for _, arg := range []string{"--help", "-h", "help"} {
+			var out, errb bytes.Buffer
+			if code := dispatch([]string{cmd, arg}, &out, &errb); code != 0 || !strings.Contains(out.String(), "usage") {
+				t.Errorf("%s %s: exit %d, stdout %q, stderr %q", cmd, arg, code, out.String(), errb.String())
+			}
+		}
+	}
+}
