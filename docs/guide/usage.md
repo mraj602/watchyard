@@ -113,13 +113,14 @@ Then:
 wy analytics                          # daily (the default)
 wy analytics models --days 7
 wy analytics projects --from 2026-10-01 --to 2026-10-21
-wy analytics heatmap --seat work
+wy analytics heatmap --seat <seat id>
 wy analytics limits --json
 ```
 
 Reports: `daily`, `models`, `projects`, `heatmap`, `sessions`, `limits`, `hits`. Flags:
-`--days N`, `--from D`, `--to D`, `--seat S` (an account), `--json`. Times print in the hub's
-time zone, which the range line names.
+`--days N`, `--from D`, `--to D`, `--seat S`, `--json`. `--seat` takes one account's seat id, not
+its label (`wy analytics daily --json` lists the ids, under `seats`), or `unattributed`. Times
+print in the hub's time zone, which the range line names.
 
 ## Keeping or trimming history
 

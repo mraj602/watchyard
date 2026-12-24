@@ -247,8 +247,9 @@ What it does, in short:
 The board's **Switches** page ([board.md](board.md)) shows every move on every machine: when,
 which accounts, automatic or by hand, why, the projections behind it and how it ended.
 
-Every number above is a setting (`wy config list | grep move_`); the full rules are in
-setup.md 8.6.
+Every number above is a setting (`account.move_*` and `account.pin_reserve_*`, listed by
+running `wy config` alone); the defaults and full rules are in
+[setup.md 8.6 and 9.2](../spec/setup.md#92-configtoml-keys-added-pathsmd-4).
 
 ## Sharing
 

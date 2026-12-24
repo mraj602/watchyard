@@ -31,15 +31,13 @@ Rules that always hold:
      never shared: logins and credentials, and per-account usage data. Accept removals such as
      `--share defaults,-history`.
 4. Dry run: `wy account add <label> [--colour <c>] [--share <switches>] --no-login --dry-run --json`.
-   Show the human text of the plan (printed on stderr) in a code block, unchanged, and take
-   the `plan_id` from the JSON. State in one line the new folder name and how many links it
+   Show the human text of the plan (printed on stderr) in a code block, unchanged. State in one line the new folder name and how many links it
    gets. Ask: "Create this account?"
 5. On a clear yes, apply exactly that plan:
-   `wy account add <label> [--colour <c>] [--share <switches>] --no-login --yes --json --expect-plan <plan_id>`
-   (use the same flags as the dry run; if `wy account add --help` does not list
-   `--expect-plan`, leave it out and compare the new plan's folder name with the one shown).
-   If it reports that the plan changed (exit 4), show the new plan and ask again. If it
-   fails, say it rolled back and show the error.
+   `wy account add <label> [--colour <c>] [--share <switches>] --no-login --yes --json`
+   (use the same flags as the dry run). `wy account add` has no `--expect-plan`: just before,
+   run the dry run again and, if the folder name or the links differ from what you showed, show
+   the new plan and ask again. If it fails, say it rolled back and show the error.
 6. Relay `needs` from the result as commands for the person's own terminal, for example
    `CLAUDE_CONFIG_DIR=~/.claude-2 claude auth login` or the launcher `claude-2` the plan
    names. Logging in is theirs to do. Mention that `wy setup --undo` reverses the change.
