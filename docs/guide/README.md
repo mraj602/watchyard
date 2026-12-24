@@ -16,6 +16,7 @@ Start with [install.md](install.md), then read whatever you need.
 | [claude-ai.md](claude-ai.md) | Privacy, risks and how Watchyard talks to claude.ai: sign-ins, the tabs' user agent, opt-in usage reading |
 | [security.md](security.md) | Security and privacy model: what leaves each machine, what the hub stores, threat model |
 | [maintenance.md](maintenance.md) | Backups, restore, upgrades, moving the hub |
+| [config.md](config.md) | Every `config.toml` key and its default |
 | [troubleshooting.md](troubleshooting.md) | `wy doctor`, common problems, logs, filing a bug |
 | [uninstall.md](uninstall.md) | Removing Watchyard from machines, the hub and your devices |
 | [faq.md](faq.md) | Common questions, including terms and privacy |

@@ -211,6 +211,10 @@ wy config set account.move_allow_account_switch any   # off | same-org (default)
 wy move <session> [<account>]          # move one by hand
 wy move --list --since 7d              # this machine's log of moves (default: the last day)
 wy move --selftest                     # run --plan in the timer's own environment: is claude found there?
+wy move --digest                       # moves, limit hits and weekly room of the last day
+wy burn                                # which accounts and sessions are burning, and how fast
+wy run claude                          # start claude so a move can bring it back in this terminal
+wy run --install-shim <dir>            # optional: a `claude` in <dir> (early on PATH) that does that
 ```
 
 What it does, in short:
