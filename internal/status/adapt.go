@@ -1,6 +1,7 @@
 package status
 
 import (
+	"bytes"
 	"encoding/json"
 	"sort"
 	"time"
@@ -131,6 +132,7 @@ func Adapt(recs []*record.Record) map[string]*Session {
 		}
 	}
 
+	lastList := map[string]*sessionList{} // slot -> its newest list as decoded
 	for _, it := range list {
 		r := it.r
 		switch r.Kind {
@@ -174,33 +176,18 @@ func Adapt(recs []*record.Record) map[string]*Session {
 			}
 
 		case record.KindSessionList:
-			var p struct { // record.SessionListPayload, without its second pass for unknown fields
-				Complete bool              `json:"complete"`
-				Sessions []json.RawMessage `json:"sessions"`
-			}
-			if r.DecodePayload(&p) != nil {
-				continue
-			}
-			type listed struct{ status, cwd string }
-			in := map[string]listed{}
-			var order []string
-			for _, raw := range p.Sessions {
-				var x struct {
-					SessionID string `json:"sessionId"`
-					Cwd       string `json:"cwd"`
-					Status    string `json:"status"`
-				}
-				if json.Unmarshal(raw, &x) != nil || x.SessionID == "" {
+			// Most lists repeat their slot's last one byte for byte: decode it once.
+			l := lastList[r.Slot]
+			if l == nil || !bytes.Equal(l.payload, r.Payload) {
+				if l = decodeList(r); l == nil {
 					continue
 				}
-				if _, dup := in[x.SessionID]; !dup {
-					order = append(order, x.SessionID)
-				}
-				in[x.SessionID] = listed{x.Status, x.Cwd}
+				lastList[r.Slot] = l
 			}
+			complete, in, order := l.complete, l.in, l.order
 			for _, id := range order {
 				s := get(id, r.Slot, r.Seat)
-				if p.Complete {
+				if complete {
 					move(s, r.Slot, r.Seat)
 				}
 				if s.Cwd == "" {
@@ -213,11 +200,11 @@ func Adapt(recs []*record.Record) map[string]*Session {
 				if x.Slot != r.Slot {
 					continue // an incomplete list of another slot says nothing about it
 				}
-				x.add(state.Input{ID: r.ID, TS: it.ts, List: &state.ListObs{Complete: p.Complete, Listed: true, Status: in[id].status}})
+				x.add(state.Input{ID: r.ID, TS: it.ts, List: &state.ListObs{Complete: complete, Listed: true, Status: in[id].status}})
 				watch(x)
 			}
 			// One ListObs serves every session the list leaves out.
-			miss := &state.ListObs{Complete: p.Complete}
+			miss := &state.ListObs{Complete: complete}
 			for id, x := range bySlot[r.Slot] {
 				if _, ok := in[id]; !ok && !x.add(state.Input{ID: r.ID, TS: it.ts, List: miss}) {
 					delete(bySlot[r.Slot], id)
@@ -226,6 +213,44 @@ func Adapt(recs []*record.Record) map[string]*Session {
 		}
 	}
 	return sessions
+}
+
+// sessionList is a session_list payload as Adapt reads it: record.SessionListPayload without
+// its second pass for unknown fields.
+type sessionList struct {
+	payload  []byte
+	complete bool
+	in       map[string]listed // by session id; the last entry of an id wins
+	order    []string          // the ids, in the order first listed
+}
+
+type listed struct{ status, cwd string }
+
+// decodeList returns nil for a payload that is not a list.
+func decodeList(r *record.Record) *sessionList {
+	var p struct {
+		Complete bool              `json:"complete"`
+		Sessions []json.RawMessage `json:"sessions"`
+	}
+	if r.DecodePayload(&p) != nil {
+		return nil
+	}
+	l := &sessionList{payload: r.Payload, complete: p.Complete, in: map[string]listed{}}
+	for _, raw := range p.Sessions {
+		var x struct {
+			SessionID string `json:"sessionId"`
+			Cwd       string `json:"cwd"`
+			Status    string `json:"status"`
+		}
+		if json.Unmarshal(raw, &x) != nil || x.SessionID == "" {
+			continue
+		}
+		if _, dup := l.in[x.SessionID]; !dup {
+			l.order = append(l.order, x.SessionID)
+		}
+		l.in[x.SessionID] = listed{x.Status, x.Cwd}
+	}
+	return l
 }
 
 func derivedString(r *record.Record, key string) *string {
