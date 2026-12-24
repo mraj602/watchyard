@@ -40,6 +40,10 @@ func runDirectPush(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprint(stderr, directPushUsage)
 		return errUsage
 	}
+	if isHelp(args[0]) {
+		fmt.Fprint(stdout, directPushUsage)
+		return nil
+	}
 	switch args[0] {
 	case "on":
 		return directPushOn(args[1:], stdout, stderr)

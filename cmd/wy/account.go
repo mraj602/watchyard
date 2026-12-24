@@ -54,6 +54,10 @@ func runAccount(args []string, stdout, stderr io.Writer) error {
 		accountUsage(stderr)
 		return errUsage
 	}
+	if isHelp(args[0]) {
+		accountUsage(stdout)
+		return nil
+	}
 	if args[0] == "next" { // reads and recommends only: no setup environment
 		return runAccountNext(args[1:], stdout, stderr)
 	}

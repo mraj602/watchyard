@@ -90,6 +90,9 @@ func main() {
 	os.Exit(dispatch(os.Args[1:], os.Stdout, os.Stderr))
 }
 
+// isHelp reports whether a command's first argument asks for its usage.
+func isHelp(arg string) bool { return arg == "-h" || arg == "--help" || arg == "help" }
+
 // dispatch runs the subcommand named by args[0] and returns the process exit code.
 func dispatch(args []string, stdout, stderr io.Writer) int {
 	cmds := commands()
