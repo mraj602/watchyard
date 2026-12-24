@@ -6,6 +6,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Refolding a session is several times faster** on a hub with a long history: it no longer
+  reads every stored session list. The hub database moves to schema 29 (it is copied first),
+  and older lists are indexed in the background after the hub starts.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

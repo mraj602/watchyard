@@ -481,7 +481,7 @@ func (t *typer) sessionList(c *ctx) error {
 		if err != nil {
 			return err
 		}
-		if err := t.fold(it.SessionID, listInput(c.r.ID, c.ts, p.Complete, true, it.Status, listLastActive(it, c.at, row))); err != nil {
+		if err := t.fold(it.SessionID, listInput(c.r.ID, c.ts, p.Complete, true, it.Status, listLastActive(startedMS(it), c.at, row))); err != nil {
 			return err
 		}
 	}

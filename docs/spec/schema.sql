@@ -42,6 +42,8 @@
 --       the analytics scans of token_row (analytics.md).
 --   v28 token_rollup and token_rollup_state: token_row summed per 15-minute bucket, session,
 --       seat, model and project (analytics.md 3).
+--   v29 session_listed and session_listed_state: what each session_list record said about
+--       each session, for refolds (states.md 5.1).
 --
 -- Conventions
 --   * Times are INTEGER milliseconds since the Unix epoch, UTC (`*_at`, `ts`).
@@ -66,7 +68,7 @@ CREATE TABLE schema_version (
 ) STRICT;
 
 INSERT INTO schema_version (version, applied_at, wy_version)
-VALUES (28, CAST(unixepoch('subsec') * 1000 AS INTEGER), 'spec');
+VALUES (29, CAST(unixepoch('subsec') * 1000 AS INTEGER), 'spec');
 
 -- Hub-wide settings that are not secrets (retention days, last-message policy, …).
 CREATE TABLE setting (
@@ -396,6 +398,25 @@ CREATE TABLE session_state (
 -- peers: v13 (states.md 3.1). The current turn is coordination between sessions: 'message' (a peer
 -- message started it) or 'wait' (it ended waiting on another session's reply); NULL otherwise.
 CREATE INDEX session_state_needs ON session_state(needs_you, since_at) WHERE needs_you = 1;
+
+-- What each session_list record said (v29): a row per listed session and, under the empty
+-- session id, one per complete list.
+CREATE TABLE session_listed (
+  session_id    TEXT    NOT NULL,                    -- '' = the list in record_id was complete
+  record_id     TEXT    NOT NULL REFERENCES record(id) ON DELETE CASCADE,
+  status        TEXT    NOT NULL DEFAULT '',         -- the item's status
+  started_at    INTEGER NOT NULL DEFAULT 0,          -- the item's startedAt, 0 = none
+  PRIMARY KEY (record_id, session_id)
+) STRICT, WITHOUT ROWID;
+
+-- How far the session_list records that were there before this version are in
+-- session_listed: every one at or before (upto_ts, upto_id), and all once done = 1.
+CREATE TABLE session_listed_state (
+  id            INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+  upto_ts       INTEGER NOT NULL,
+  upto_id       TEXT    NOT NULL,
+  done          INTEGER NOT NULL CHECK (done IN (0, 1))
+) STRICT;
 
 CREATE TABLE hook_event (
   record_id     TEXT    NOT NULL PRIMARY KEY REFERENCES record(id) ON DELETE CASCADE,

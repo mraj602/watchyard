@@ -9,7 +9,6 @@ import (
 
 	"github.com/mraj602/watchyard/internal/hub/state"
 	"github.com/mraj602/watchyard/internal/hub/store"
-	"github.com/mraj602/watchyard/internal/hub/usage"
 	"github.com/mraj602/watchyard/internal/record"
 )
 
@@ -44,8 +43,7 @@ func listInput(id string, ts time.Time, complete, listed bool, status string, la
 // listLastActive is ListObs.LastActive for a session in a list taken at (ms): the newer of
 // its newest transcript row at or before at (lastRow) and the start the list item reports
 // (when it is not after at). Never the list's own time.
-func listLastActive(it listItem, at, lastRow int64) int64 {
-	started := usage.ParseTime(it.StartedAt).UnixMilli()
+func listLastActive(started, at, lastRow int64) int64 {
 	if started <= 0 || started > at {
 		started = 0
 	}
@@ -201,7 +199,6 @@ func loadInputs(tx *store.Tx, sessionID string) ([]state.Input, error) {
 		return nil, err
 	}
 	var inputs []state.Input
-	var rows []int64 // the session's transcript activity, loaded with the first list that lists it
 	from := sess.StartedAt
 	for _, h := range hooks {
 		var r record.Record
@@ -222,45 +219,101 @@ func loadInputs(tx *store.Tx, sessionID string) ([]state.Input, error) {
 		if err != nil {
 			return nil, err
 		}
-		lists, err := tx.SessionListRecords(sess.MachineID, folder, from)
+		done, err := tx.ListedDone()
 		if err != nil {
 			return nil, err
 		}
-		id, plain := []byte(sessionID), plainJSON(sessionID)
-		for _, l := range lists {
-			var r struct {
-				Payload record.SessionListPayload `json:"payload"`
-			}
-			if json.Unmarshal(l.Body, &r) != nil {
-				continue
-			}
-			listed, status, active := false, "", int64(0)
-			for _, raw := range r.Payload.Sessions {
-				// Most items are other sessions: a slot's whole list history is read
-				// here, so only those that can be this one are decoded.
-				if plain && !bytes.Contains(raw, id) {
-					continue
-				}
-				var it listItem
-				if json.Unmarshal(raw, &it) == nil && it.SessionID == sessionID {
-					if rows == nil {
-						if rows, err = tx.TokenRowTimes(sessionID); err != nil {
-							return nil, err
-						}
-						if rows == nil {
-							rows = []int64{}
-						}
-					}
-					listed, status = true, it.Status
-					active = listLastActive(it, l.TS, lastAtOrBefore(rows, l.TS))
-					break
-				}
-			}
-			if !listed && !r.Payload.Complete {
-				continue
-			}
-			inputs = append(inputs, listInput(l.ID, tm(l.TS), r.Payload.Complete, listed, status, active))
+		read := listInputsFromRecords
+		if done {
+			read = listInputsFromListed
 		}
+		lists, err := read(tx, sessionID, sess.MachineID, folder, from)
+		if err != nil {
+			return nil, err
+		}
+		inputs = append(inputs, lists...)
+	}
+	return inputs, nil
+}
+
+// transcriptRows loads a session's transcript activity once, with the first list that lists
+// it.
+type transcriptRows struct {
+	tx      *store.Tx
+	session string
+	ts      []int64
+	loaded  bool
+}
+
+// lastActive is listLastActive for an item with start started in a list taken at (ms).
+func (r *transcriptRows) lastActive(started, at int64) (int64, error) {
+	if !r.loaded {
+		ts, err := r.tx.TokenRowTimes(r.session)
+		if err != nil {
+			return 0, err
+		}
+		r.ts, r.loaded = ts, true
+	}
+	return listLastActive(started, at, lastAtOrBefore(r.ts, at)), nil
+}
+
+// listInputsFromListed makes the session_list inputs of a session from session_listed.
+func listInputsFromListed(tx *store.Tx, sessionID, machine, folder string, from int64) ([]state.Input, error) {
+	lists, err := tx.ListsOf(sessionID, machine, folder, from)
+	if err != nil {
+		return nil, err
+	}
+	rows := transcriptRows{tx: tx, session: sessionID}
+	inputs := make([]state.Input, 0, len(lists))
+	for _, l := range lists {
+		active := int64(0)
+		if l.Listed {
+			if active, err = rows.lastActive(l.StartedAt, l.TS); err != nil {
+				return nil, err
+			}
+		}
+		inputs = append(inputs, listInput(l.ID, tm(l.TS), l.Complete, l.Listed, l.Status, active))
+	}
+	return inputs, nil
+}
+
+// listInputsFromRecords makes the same inputs from the records themselves, for a hub whose
+// session_listed is not filled yet.
+func listInputsFromRecords(tx *store.Tx, sessionID, machine, folder string, from int64) ([]state.Input, error) {
+	lists, err := tx.SessionListRecords(machine, folder, from)
+	if err != nil {
+		return nil, err
+	}
+	rows := transcriptRows{tx: tx, session: sessionID}
+	var inputs []state.Input
+	id, plain := []byte(sessionID), plainJSON(sessionID)
+	for _, l := range lists {
+		var r struct {
+			Payload record.SessionListPayload `json:"payload"`
+		}
+		if json.Unmarshal(l.Body, &r) != nil {
+			continue
+		}
+		listed, status, active := false, "", int64(0)
+		for _, raw := range r.Payload.Sessions {
+			// Most items are other sessions: a slot's whole list history is read
+			// here, so only those that can be this one are decoded.
+			if plain && !bytes.Contains(raw, id) {
+				continue
+			}
+			var it listItem
+			if json.Unmarshal(raw, &it) == nil && it.SessionID == sessionID {
+				listed, status = true, it.Status
+				if active, err = rows.lastActive(startedMS(it), l.TS); err != nil {
+					return nil, err
+				}
+				break
+			}
+		}
+		if !listed && !r.Payload.Complete {
+			continue
+		}
+		inputs = append(inputs, listInput(l.ID, tm(l.TS), r.Payload.Complete, listed, status, active))
 	}
 	return inputs, nil
 }

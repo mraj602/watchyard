@@ -325,7 +325,11 @@ session is rebuilt as history from all its `token_rows` records; `started_at` be
 earliest of its first hook event, its first row and (listed sessions) the stored start;
 for a history session it is its first row, or null. It runs in one write transaction, so it
 is safe while the hub runs (ingest waits for it), and running it twice changes nothing.
-`--dry-run` reports the counts and writes nothing. It repairs hubs that typed history
+So that a refold need not read and parse a slot's whole list history, the hub keeps
+`session_listed` (schema v29): per `session_list` record, a row for each session it lists and
+one for a complete list. It is filled at ingest, and for records stored before v29 in small
+batches after the hub starts; until those are done a refold reads the records, and both give
+the same fold. `--dry-run` reports the counts and writes nothing. It repairs hubs that typed history
 before these rules (all imported sessions `done`, `started_at` = the scan time, no project).
 
 ### 5.2 Background sessions Claude Code retired for idleness (`wy status`)
