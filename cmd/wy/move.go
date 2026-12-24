@@ -59,8 +59,9 @@ func moveUsage(w io.Writer) {
 
 Smart Account Switch moves the sessions that are burning (mid-turn too) off an account whose
 5-hour or weekly level, projected at its current burn, goes over its cap (setup.md 8.6).
-Interactive sessions are never restarted: they get a notice with the command to continue on
-an account with room. wy config set account.smart_switch on|off turns it on or off (default off).
+Sessions you work in are moved too: in a tmux pane or a wy run terminal the session goes on in
+place, in a plain terminal it goes on as a background agent, and you are told where. A session
+pinned in Claude Code stays. wy config set account.smart_switch on|off turns it on or off (default off).
 `)
 }
 
