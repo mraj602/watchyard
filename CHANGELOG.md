@@ -9,6 +9,8 @@ All notable changes to Watchyard are recorded here. The format follows
 ### Fixed
 
 - **Phone Peers: no rows for Grok and Antigravity accounts**, which cannot be peers (as on the board).
+- **Phone widgets list Claude accounts only**: Grok and Antigravity accounts showed as 0 %,
+  not started, and could push Claude accounts off the list.
 
 ## [1.4.0] - 2026-12-22
 

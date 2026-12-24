@@ -526,7 +526,7 @@ then gets the 401 that shows Pair, P3).
 - **Android** (`react-native-android-widget`), six widgets, all resizable except the ring (`resizeMode: horizontal|vertical`),
   `updatePeriodMillis: 1800000` (the library's minimum). They replace the earlier `WyNeedsYou`
   (2×2) and `WyAccounts` (4×2); iOS keeps `NeedsYouSmall` and `AccountsMedium`.
-  - `WyLimits` (target 4×3): every visible account (up to 8) in Accounts order, each as its
+  - `WyLimits` (target 4×3): every visible Claude account (up to 8; the snapshot leaves Grok and Antigravity accounts out, which have no 5 h or 7 d window) in Accounts order, each as its
     colour, the tighter of 5 h and 7 d (`tighterWindow`, a tie shows 7 d) as a bar and %, and
     that window's reset as a clock time ("5 h · 17:00"). An account with no reading, or a
     window whose reset has passed, reads 0% ("idle" / "reset"). It draws as many rows as the

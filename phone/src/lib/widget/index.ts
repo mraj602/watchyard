@@ -21,6 +21,7 @@ import {
   type WindowKey,
 } from '../../contract/snapshot';
 import { validateWidgetSnapshot } from '../../contract/validate';
+import { providerOf } from '../format/providers';
 import { orderSeats } from '../format/seat';
 import { resetWords, tighterWindow, windowPhase } from '../format/windows';
 
@@ -78,12 +79,14 @@ function earliest(seats: SnapshotSeat[], after: number, skip?: Set<string>): Sna
   return best;
 }
 
-/** At most 8 seats in Accounts order; `top` null in private mode; labels cut to 12. */
+/**
+ * At most 8 Claude seats in Accounts order (the widgets draw the 5 h and 7 d windows, which a
+ * Grok or Antigravity account does not have; it would read as 0 %, not started); `top` null in private mode; labels cut to 12. */
 export function buildSnapshot(overview: Overview, accounts: Seat[], now: number, prefs: SnapshotPrefs): WidgetSnapshot {
   const source = accounts.length > 0 ? accounts : overview.seats;
   // The hub's order (the owner's drag-and-drop order, `seat.order`; seats without one last).
   const ordered = orderSeats(source)
-    .filter((s) => !s.hidden)
+    .filter((s) => !s.hidden && providerOf(s) === 'claude')
     .slice(0, SNAPSHOT_MAX_SEATS);
 
   const seats: SnapshotSeat[] = ordered.map((s) => ({
