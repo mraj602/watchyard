@@ -10,6 +10,7 @@ import (
 
 	"github.com/mraj602/watchyard/internal/config"
 	"github.com/mraj602/watchyard/internal/outbox"
+	"github.com/mraj602/watchyard/internal/record"
 )
 
 // A record that entered the state sits in a spill file the hub then answers: Apply deletes
@@ -113,5 +114,22 @@ func TestConfigRejectsPlainHTTPDirectServer(t *testing.T) {
 	}
 	if err := config.CheckDirectServer("http://10.0.0.5:8080"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A list without the session counts as its newest record also when it changes nothing of its
+// state (an incomplete one), so a waiting session of over a day ago is still scanned.
+func TestScanKeepsASessionWithOnlyIncompleteLists(t *testing.T) {
+	r := newRig(t)
+	r.ask(sid1, 0)
+	at := t0.Add(20 * time.Hour)
+	l := record.New(record.KindSessionList, record.Meta{Machine: r.o.MachineID, Slot: r.slot, Now: at})
+	l.Payload = []byte(`{"complete":false,"sessions":[]}`)
+	if _, err := r.ob.Append(l); err != nil {
+		t.Fatal(err)
+	}
+	eps, err := Scan(r.o.OutboxDir, r.o.MachineID, t0.Add(25*time.Hour))
+	if err != nil || len(eps) != 1 || !eps[0].LastAt.Equal(at) || !eps[0].Since.Equal(t0) {
+		t.Fatalf("%+v %v", eps, err)
 	}
 }

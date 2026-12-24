@@ -10,6 +10,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 - `wy status`, `wy open` and `wy move` read the local outbox faster: each record is decoded once. On a
   300 MB week of records `wy status` used about a third less CPU time.
+- `wy status` and the board decode a session list that repeats its folder's last one only once
+  (about one CPU second less on the same week of records).
+- `wy status`, `wy burn`, `wy move`, `wy tick` and the board use much less memory on a machine with
+  many sessions: they no longer keep one entry per session for every session list of the week. On a
+  300 MB week of records `wy status` went from 1.0 GB to 0.5 GB of peak memory and from 5.7 to 4.2
+  CPU seconds.
 
 ## [1.4.0] - 2026-12-22
 

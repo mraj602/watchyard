@@ -17,9 +17,11 @@ type Session struct {
 	Seat *record.Seat
 	// MovedFrom is the slot the session ran in before it was resumed in Slot (identity.md
 	// 5.3), "" when it never moved.
-	MovedFrom  string
-	Cwd        string // newest known cwd, as written in the record (not ~-normalised)
-	Inputs     []state.Input
+	MovedFrom string
+	Cwd       string // newest known cwd, as written in the record (not ~-normalised)
+	Inputs    []state.Input
+	// LastAt is the newest input's time, one that add left out of Inputs included.
+	LastAt     time.Time
 	ContextPct *float64
 	contextAt  time.Time
 	// What add keeps of the inputs so far: the newest hook event's time and the complete
@@ -40,6 +42,7 @@ type Session struct {
 //   - of lists that have it, one like the two before only moves LastListedAt, so it takes the
 //     place of the one before it.
 func (s *Session) add(in state.Input) (mayMiss bool) {
+	s.LastAt = in.TS
 	l := in.List
 	switch {
 	case l == nil:
