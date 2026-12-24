@@ -8,7 +8,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    paths: ["app/**", "cmd/wy/**", "internal/**", "testdata/usage/**", ".github/workflows/app.yml"]
+    paths: ["app/**", "scripts/ci/package-app*.sh", "cmd/wy/**", "internal/**", "testdata/usage/**", ".github/workflows/app.yml"]
 
 permissions:
   contents: read
@@ -43,6 +43,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm test
+      - if: runner.os != 'Windows'
+        run: ../scripts/ci/package-app_test.sh
 
   # The Electron smoke (app/test/smoke): a real `wy hub serve` built from this commit,
   # the fake claude.ai, a temp HOME. The harness passes --ozone-platform=x11 and
@@ -121,7 +123,7 @@ jobs:
       # fetch-wy builds the bundled wy for this runner's OS and arch before electron-builder runs.
       # The release build: no watchyard.allowCdp, so the packaged app refuses remote debugging
       # switches (desktop.md C2). The e2e job below makes its own build with the flag.
-      - run: cd app && npm ci && node scripts/fetch-wy.mjs auto auto && npm run dist -- --publish never
+      - run: cd app && npm ci && node scripts/fetch-wy.mjs auto auto && ../scripts/ci/package-app.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app-${{ matrix.os }}
