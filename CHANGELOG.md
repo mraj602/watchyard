@@ -11,6 +11,8 @@ All notable changes to Watchyard are recorded here. The format follows
 - **Peers: a slow hub no longer fails a send, and sending the same text again no longer doubles it** (peers.md 4.3).
   The send asks and sends again by itself; the same text sent again after an unconfirmed send
   within 5 minutes keeps its message id, unless the agent restarted.
+- **Peers: sending to a busy Grok session no longer crashes the agent.** The send through
+  `wy agent` answers "queued … that session is busy".
 
 ## [1.4.0] - 2026-12-22
 
