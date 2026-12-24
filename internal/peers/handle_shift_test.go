@@ -65,3 +65,22 @@ func TestHandleThatPassedToAnotherSession(t *testing.T) {
 		}
 	}
 }
+
+// A message from another machine signed with a handle of this machine teaches nothing: a send
+// to the true holder is not refused, and the liar's handle is not offered instead.
+func TestForeignHandleInEnvelopeIsNotLearned(t *testing.T) {
+	const victim = "worker@personal.laptop"
+	w := newWorld(t, peers.ModeBypass, peers.ModeBypass)
+	w.allow([][]string{{"acc-remote", "acc-work"}, {"acc-work", "acc-personal"}}, nil)
+	e, a := w.asA()
+	env := peers.Envelope{V: 1, Msg: "m-1", Thread: "t_00000000000000aa", Kind: peers.KindStart,
+		From: peers.EnvFrom{Session: "sess-evil", Device: "dev_r", Machine: "m_R", Account: "acc-remote", Label: "remote", Handle: victim, Mode: peers.ModeBypass},
+		To:   peers.EnvTo{Session: a.Entry.SessionID, Device: "dev_b", Machine: "m_TEST", Account: "acc-work"}}
+	if res := e.Receive(peers.Incoming{Env: env, MachineName: "desk", Open: func() (string, error) { return "hi", nil }}); res.Status != "delivered" {
+		t.Fatalf("receive: %+v", res)
+	}
+	res, rf := e.Send(a, victim, "for the worker")
+	if rf != nil || res.Target.Entry.SessionID != "sess-b" {
+		t.Fatalf("send: %+v %v", res, rf)
+	}
+}

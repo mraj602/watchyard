@@ -205,7 +205,7 @@ func (e Env) handlePassed(me, to string, found *Session, all []Session) *Refusal
 	switch {
 	case i < 0:
 		return Refuse(CodeTargetGone, "the session you knew as %s has ended, and %s now names another session (%s); nothing was sent. "+
-			"Send again to message that one", to, to, found.Project)
+			"Send again to message that one", to, to, CleanName(filepath.Base(found.Project)))
 	case found == nil:
 		return Refuse(CodeTargetGone, "%s is now %s; nothing was sent. Send to %s", to, all[i].Handle, all[i].Handle)
 	}

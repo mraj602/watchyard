@@ -362,7 +362,9 @@ step). The hub does not know these ids, so this holds on the session's own machi
 **A handle that passed to another session.** A `-2` suffix, or the plain name, moves to
 another session when the one that held it ends, so the same handle can mean someone else
 later. Each thread (6.2, `handles`) keeps the handle each of its sessions was addressed or
-signed by. When a session sends to a handle it last knew as session X, and that handle now
+signed by; one signed in a message from another machine is kept only when it is a handle on
+that machine (its certificate's name), so a machine cannot claim another's handle. When a
+session sends to a handle it last knew as session X, and that handle now
 resolves to another session, the send is refused once and nothing is written: `target_gone`
 when X has ended ("send again to message that one"), else `ambiguous` with X's handle now
 (`target_gone`, with that handle, when the old one resolves to nothing). The refusal forgets

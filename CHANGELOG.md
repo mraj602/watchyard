@@ -6,6 +6,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Peers: a reply no longer goes to a different session that took over the handle.** When the
+  session you were talking to ends and another of the same name gets its handle, the next send
+  to it is refused once and says so (peers.md 3.3).
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.
