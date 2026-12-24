@@ -17,6 +17,7 @@ import (
 	"github.com/mraj602/watchyard/internal/hub/ingest"
 	"github.com/mraj602/watchyard/internal/hub/pull"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 	"github.com/mraj602/watchyard/internal/outbox"
 )
 
@@ -63,7 +64,7 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	clk := newClock()
 	root := t.TempDir()
-	st, err := store.Open(context.Background(), filepath.Join(root, "hub.db"), store.Options{Now: clk.Now, NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(context.Background(), filepath.Join(root, "hub.db"), store.Options{Now: clk.Now, NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

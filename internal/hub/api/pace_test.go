@@ -11,6 +11,7 @@ import (
 
 	"github.com/mraj602/watchyard/internal/hub/api"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 // paceHub is a hub whose store and API share one clock, with a weekly window 89% used and
@@ -18,7 +19,7 @@ import (
 func paceHub(t *testing.T, used, perHour float64) map[string]any {
 	t.Helper()
 	now := time.Date(2026, 11, 25, 9, 25, 0, 0, time.UTC)
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{Now: func() time.Time { return now }})
+	st, err := storetest.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}

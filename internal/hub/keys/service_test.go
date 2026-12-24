@@ -17,6 +17,7 @@ import (
 
 	"github.com/mraj602/watchyard/internal/hub/auth"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 	"github.com/mraj602/watchyard/internal/keys"
 )
 
@@ -47,7 +48,7 @@ type fix struct {
 func newFix(t *testing.T) *fix {
 	t.Helper()
 	clk := &clock{t: t0}
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{Now: clk.Now, NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{Now: clk.Now, NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

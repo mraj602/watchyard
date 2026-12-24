@@ -14,6 +14,7 @@ import (
 	"github.com/mraj602/watchyard/internal/hub/auth"
 	hubkeys "github.com/mraj602/watchyard/internal/hub/keys"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 	"github.com/mraj602/watchyard/internal/keys"
 )
 
@@ -23,7 +24,7 @@ func TestHubKeysRegisterAndCertify(t *testing.T) {
 	t.Setenv("WY_STATE_DIR", state)
 	db := filepath.Join(t.TempDir(), "hub.db")
 	ctx := context.Background()
-	st, err := store.Open(ctx, db, store.Options{NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(ctx, db, store.Options{NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +74,7 @@ func TestHubKeysRegisterAndCertify(t *testing.T) {
 	}
 
 	// An owner signature through certify, once the owner key is active.
-	st, _ = store.Open(ctx, db, store.Options{NoBackupBeforeMigrate: true})
+	st, _ = storetest.Open(ctx, db, store.Options{NoBackupBeforeMigrate: true})
 	_, owner, _ := ed25519.GenerateKey(rand.Reader)
 	od, _ := keys.NewOwnerKeyDoc(owner, hk.FP, time.Now())
 	if _, err := hubkeys.New(st, hk).ProposeAndConfirm(ctx, od); err != nil {

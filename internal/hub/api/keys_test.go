@@ -22,6 +22,7 @@ import (
 	hubkeys "github.com/mraj602/watchyard/internal/hub/keys"
 	"github.com/mraj602/watchyard/internal/hub/pair"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 	"github.com/mraj602/watchyard/internal/keys"
 )
 
@@ -36,7 +37,7 @@ type keysHub struct {
 
 func newKeysHub(t *testing.T) *keysHub {
 	t.Helper()
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

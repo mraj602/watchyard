@@ -12,6 +12,7 @@ import (
 
 	"github.com/mraj602/watchyard/internal/hub/pair"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 // pairing.md 4.1: while the hub never had an owner session, the first-start block has a
@@ -35,7 +36,7 @@ func TestFirstOwnerLink(t *testing.T) {
 	}
 	_, rest, _ := strings.Cut(s, "/#/owner?s=")
 	secret, _, _ := strings.Cut(rest, "\n")
-	st, err := store.Open(ctx, db, store.Options{NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(ctx, db, store.Options{NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +52,7 @@ func TestFirstOwnerLink(t *testing.T) {
 
 func TestServeURL(t *testing.T) {
 	db := pairEnv(t)
-	st, err := store.Open(context.Background(), db, store.Options{NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(context.Background(), db, store.Options{NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

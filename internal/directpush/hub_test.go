@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/mraj602/watchyard/internal/hub/push/model"
 	"github.com/mraj602/watchyard/internal/hub/push/rules"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 	"github.com/mraj602/watchyard/internal/outbox"
 	"github.com/mraj602/watchyard/internal/record"
 )
@@ -65,7 +67,7 @@ type hubSide struct {
 
 func newHubSide(t *testing.T, machine string, now func() time.Time) *hubSide {
 	t.Helper()
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{Now: now, NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{Now: now, NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,12 +143,14 @@ func TestEpisodeKeyMatchesHub(t *testing.T) {
 		t.Fatal("no fixture runs")
 	}
 	machine := "m_" + record.NewID(t0)
-	triggers := 0
-	for _, file := range files {
+	var triggers atomic.Int64
+	// The runs and orders are independent (a database and outbox each): side by side.
+	run := func(t *testing.T, file string) {
 		recs := runRecords(t, machine, file)
 		ids := sessionsOf(recs)
 		for _, order := range []string{"in-order", "reversed"} {
 			t.Run(filepath.Base(file)+"/"+order, func(t *testing.T) {
+				t.Parallel()
 				for k := 1; k <= len(recs); k++ {
 					now := t0.Add(time.Duration(k) * time.Second)
 					clock := func() time.Time { return now }
@@ -179,12 +183,18 @@ func TestEpisodeKeyMatchesHub(t *testing.T) {
 					if fmt.Sprint(client) != fmt.Sprint(hub) {
 						t.Fatalf("after %d records: client %v, hub %v", k, client, hub)
 					}
-					triggers += len(hub)
+					triggers.Add(int64(len(hub)))
 				}
 			})
 		}
 	}
-	if triggers == 0 {
+	// The group returns only when its parallel subtests are done.
+	t.Run("runs", func(t *testing.T) {
+		for _, file := range files {
+			run(t, file)
+		}
+	})
+	if triggers.Load() == 0 {
 		t.Fatal("no fixture reached a trigger state: the test compares nothing")
 	}
 }

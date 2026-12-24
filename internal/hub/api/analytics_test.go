@@ -14,6 +14,7 @@ import (
 
 	"github.com/mraj602/watchyard/internal/hub/api"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 // anaNow is the hub clock of these tests: 2026-10-15 17:30 in Asia/Kolkata (UTC+5:30, a zone
@@ -23,7 +24,7 @@ var anaNow = time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC)
 // anaHub is a hub with a fixed clock and the hub time zone set; seed fills it.
 func anaHub(t *testing.T, tz string, seed bool) (h *hub, token string) {
 	t.Helper()
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{})
+	st, err := storetest.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

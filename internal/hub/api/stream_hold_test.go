@@ -15,6 +15,7 @@ import (
 	"github.com/mraj602/watchyard/internal/hub/api"
 	"github.com/mraj602/watchyard/internal/hub/auth"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 // /v1/stream must stay open through the http.Server that `wy hub serve`
@@ -30,7 +31,7 @@ func TestStreamStaysOpenThroughServeServer(t *testing.T) {
 		}
 		ping, hold = 0, d // 0 = the default 25 s
 	}
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{})
+	st, err := storetest.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

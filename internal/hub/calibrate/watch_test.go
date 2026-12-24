@@ -10,6 +10,7 @@ import (
 	"github.com/mraj602/watchyard/internal/calib"
 	"github.com/mraj602/watchyard/internal/hub/push/model"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 type jobHub struct {
@@ -22,7 +23,7 @@ type jobHub struct {
 func newJobHub(t *testing.T) *jobHub {
 	t.Helper()
 	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), store.Options{NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), store.Options{NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/mraj602/watchyard/internal/hub/api"
 	"github.com/mraj602/watchyard/internal/hub/appmirror"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 type fakeMirror struct {
@@ -25,7 +26,7 @@ func (f fakeMirror) Current() (appmirror.Release, bool) { return f.rel, f.ok }
 
 func appHub(t *testing.T, m api.AppMirror) *hub {
 	t.Helper()
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{})
+	st, err := storetest.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

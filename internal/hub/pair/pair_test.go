@@ -20,6 +20,7 @@ import (
 
 	"github.com/mraj602/watchyard/internal/hub/auth"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 var t0 = time.Date(2026, 10, 12, 9, 0, 0, 0, time.UTC)
@@ -53,7 +54,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	clk := &clock{t: t0}
 	dir := t.TempDir()
-	st, err := store.Open(context.Background(), filepath.Join(dir, "hub.db"), store.Options{Now: clk.Now, NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(context.Background(), filepath.Join(dir, "hub.db"), store.Options{Now: clk.Now, NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 // A freshly registered target is due at once, so the hub's scheduler starts a pull before
@@ -14,7 +15,7 @@ import (
 func TestWaitForRunIgnoresRunInFlightBeforeTheCall(t *testing.T) {
 	ctx := context.Background()
 	f := newPullFixture(t)
-	st, err := store.Open(ctx, f.db, store.Options{NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(ctx, f.db, store.Options{NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/mraj602/watchyard/internal/hub/pair"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 // pairEnv points the state folder (the pairing pepper) at a temp dir and makes an empty hub
@@ -25,7 +26,7 @@ func pairEnv(t *testing.T) string {
 		t.Setenv(v, "")
 	}
 	db := filepath.Join(root, "hub.db")
-	st, err := store.Open(context.Background(), db, store.Options{NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(context.Background(), db, store.Options{NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +88,7 @@ func TestHubPairJSONShape(t *testing.T) {
 		t.Error("qr is not the matrix of url")
 	}
 	// The code is live in the database and claimable with the printed digits.
-	st, _ := store.Open(context.Background(), db, store.Options{NoBackupBeforeMigrate: true})
+	st, _ := storetest.Open(context.Background(), db, store.Options{NoBackupBeforeMigrate: true})
 	defer st.Close()
 	if r, err := pair.NewService(st, "").Claim(context.Background(), "1.1.1.1", pair.ClaimRequest{Code: c.Code, ExpectKind: "phone"}); err != nil || r.Device.Name != "Anna" {
 		t.Errorf("claim with the printed code: %+v %v", r.Device, err)
@@ -126,7 +127,7 @@ func TestHubPairErrorsAndUsage(t *testing.T) {
 		t.Errorf("no url: %v", err)
 	}
 	// hub.public_url is used.
-	st, _ := store.Open(context.Background(), db, store.Options{NoBackupBeforeMigrate: true})
+	st, _ := storetest.Open(context.Background(), db, store.Options{NoBackupBeforeMigrate: true})
 	_ = st.Write(context.Background(), func(tx *store.Tx) error {
 		_, err := tx.Exec(`INSERT INTO setting (key, value, updated_at) VALUES ('hub.public_url', '"https://pub.example.ts.net"', 0)`)
 		return err
@@ -157,7 +158,7 @@ func TestHubPairErrorsAndUsage(t *testing.T) {
 
 func TestTerminalQRDecodesBackToTheURL(t *testing.T) {
 	db := pairEnv(t)
-	st, _ := store.Open(context.Background(), db, store.Options{NoBackupBeforeMigrate: true})
+	st, _ := storetest.Open(context.Background(), db, store.Options{NoBackupBeforeMigrate: true})
 	defer st.Close()
 	c, err := pair.NewService(st, "").Create(context.Background(), pair.CreateRequest{Kind: "phone", URL: "https://hub.example.ts.net"})
 	if err != nil {
@@ -214,7 +215,7 @@ func TestPhonePairWaitsForTheClaim(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	st, _ := store.Open(context.Background(), db, store.Options{NoBackupBeforeMigrate: true})
+	st, _ := storetest.Open(context.Background(), db, store.Options{NoBackupBeforeMigrate: true})
 	defer st.Close()
 	if _, err := pair.NewService(st, "").Claim(context.Background(), "1.1.1.1", pair.ClaimRequest{Secret: first.Secret, Name: "Phone", ExpectKind: "phone", Cookie: true}); err != nil {
 		t.Fatal(err)
@@ -257,7 +258,7 @@ func TestPairWaitReportsExpiry(t *testing.T) {
 	// Expire the code once --wait has created it: poll for the row instead of sleeping a
 	// fixed time, which under load can run the UPDATE before the code exists (matching no
 	// row) and leave --wait watching a live 10-minute code.
-	st, err := store.Open(context.Background(), db, store.Options{NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(context.Background(), db, store.Options{NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +310,7 @@ func TestOwnerLinkCommand(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &l); err != nil || !strings.HasPrefix(l.ID, "pc_") || l.URL != "https://hub.example.ts.net/#/owner?s="+l.Secret || len(l.Secret) != 22 {
 		t.Fatalf("%s %v", out.String(), err)
 	}
-	st, _ := store.Open(context.Background(), db, store.Options{NoBackupBeforeMigrate: true})
+	st, _ := storetest.Open(context.Background(), db, store.Options{NoBackupBeforeMigrate: true})
 	defer st.Close()
 	c, err := pair.NewService(st, "").OwnerSignIn(context.Background(), "1.1.1.1", l.Secret, "")
 	if err != nil || !strings.HasPrefix(c.Token, "wy_o_") {

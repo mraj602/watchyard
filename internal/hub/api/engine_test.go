@@ -11,6 +11,7 @@ import (
 	"github.com/mraj602/watchyard/internal/hub/api"
 	"github.com/mraj602/watchyard/internal/hub/ingest"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 type fakeEngine struct {
@@ -27,7 +28,7 @@ func (f *fakeEngine) Notify(ch ingest.Changes) {
 // Config.Engine.Notify is called once per batch, after the stream publish, with the batch's
 // changes; a hub without an engine ingests the same batch without complaint.
 func TestEngineNotifiedAfterIngest(t *testing.T) {
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{})
+	st, err := storetest.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

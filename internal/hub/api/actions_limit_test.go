@@ -12,6 +12,7 @@ import (
 
 	"github.com/mraj602/watchyard/internal/hub/api"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 // /v1/actions/{token} is unauthenticated, so it is rate limited per IP.
@@ -44,7 +45,7 @@ func TestActionEndpointGetIs405(t *testing.T) {
 
 // The action token is the credential of its URL: the request log never shows it.
 func TestRequestLogOmitsActionToken(t *testing.T) {
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{})
+	st, err := storetest.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

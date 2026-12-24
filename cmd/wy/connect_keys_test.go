@@ -21,6 +21,7 @@ import (
 	hubkeys "github.com/mraj602/watchyard/internal/hub/keys"
 	"github.com/mraj602/watchyard/internal/hub/pair"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 	"github.com/mraj602/watchyard/internal/keys"
 )
 
@@ -31,7 +32,7 @@ func keyHub(t *testing.T) (*httptest.Server, *pair.Service, *hubkeys.Service) {
 	old := api.PairPepperPath
 	api.PairPepperPath = filepath.Join(dir, "pair_pepper")
 	t.Cleanup(func() { api.PairPepperPath = old })
-	st, err := store.Open(context.Background(), filepath.Join(dir, "hub.db"), store.Options{NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(context.Background(), filepath.Join(dir, "hub.db"), store.Options{NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

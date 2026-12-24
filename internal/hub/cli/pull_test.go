@@ -14,6 +14,7 @@ import (
 
 	"github.com/mraj602/watchyard/internal/hub/pull"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 func cliKey(seed byte) string {
@@ -39,7 +40,7 @@ func newPullFixture(t *testing.T) *pullFixture {
 	t.Setenv("WY_HOME", root)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	db := filepath.Join(root, "hub.db")
-	st, err := store.Open(context.Background(), db, store.Options{NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(context.Background(), db, store.Options{NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,13 +117,13 @@ func TestPullAddListKeyTrustRemove(t *testing.T) {
 	}
 
 	// trust re-pins and sets state new.
-	st, _ := store.Open(context.Background(), f.db, store.Options{NoBackupBeforeMigrate: true})
+	st, _ := storetest.Open(context.Background(), f.db, store.Options{NoBackupBeforeMigrate: true})
 	_ = st.RecordPullRun(context.Background(), added.Target, store.PullResult{State: store.PullStateHostKey, Error: "changed"})
 	st.Close()
 	if out, errs, err = f.run(cliKey(9)+"\n", "trust", "gpu-box", "--host-keys-stdin"); err != nil || !strings.Contains(out, "Pinned 1") {
 		t.Fatal(out, errs, err)
 	}
-	st, _ = store.Open(context.Background(), f.db, store.Options{NoBackupBeforeMigrate: true})
+	st, _ = storetest.Open(context.Background(), f.db, store.Options{NoBackupBeforeMigrate: true})
 	tg, _ := st.PullTargetByID(context.Background(), added.Target)
 	st.Close()
 	if tg.State != "new" || len(tg.HostKeys) != 1 || tg.HostKeys[0] != cliKey(9) {
@@ -168,7 +169,7 @@ func TestPullAddHostKeyRules(t *testing.T) {
 	if _, errs, err := f.run("", "add", "a", "--ssh", "u@h", "--fingerprint", fp); err != nil {
 		t.Fatal(err, errs)
 	}
-	st, _ := store.Open(context.Background(), f.db, store.Options{NoBackupBeforeMigrate: true})
+	st, _ := storetest.Open(context.Background(), f.db, store.Options{NoBackupBeforeMigrate: true})
 	tg, err := st.PullTargetByName(context.Background(), "a")
 	st.Close()
 	if err != nil || len(tg.HostKeys) != 1 || tg.HostKeys[0] != cliKey(50) {

@@ -20,6 +20,7 @@ import (
 	hubkeys "github.com/mraj602/watchyard/internal/hub/keys"
 	hublink "github.com/mraj602/watchyard/internal/hub/link"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 	"github.com/mraj602/watchyard/internal/keys"
 	"github.com/mraj602/watchyard/internal/link"
 	"github.com/mraj602/watchyard/internal/link/linktest"
@@ -46,7 +47,7 @@ type hub struct {
 func newHub(t *testing.T) *hub {
 	t.Helper()
 	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), store.Options{NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), store.Options{NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

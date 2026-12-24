@@ -10,6 +10,7 @@ import (
 
 	"github.com/mraj602/watchyard/internal/config"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 var pushNow = time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
@@ -18,7 +19,7 @@ var pushNow = time.Date(2026, 10, 12, 12, 0, 0, 0, time.UTC)
 func hubDB(t *testing.T, e fakeEnv) (*store.Store, *sql.DB) {
 	t.Helper()
 	path := filepath.Join(e.dirs.Data.Path, "hub.db")
-	st, err := store.Open(context.Background(), path, store.Options{})
+	st, err := storetest.Open(context.Background(), path, store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

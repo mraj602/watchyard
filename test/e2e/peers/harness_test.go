@@ -28,6 +28,7 @@ import (
 	hublink "github.com/mraj602/watchyard/internal/hub/link"
 	"github.com/mraj602/watchyard/internal/hub/peerrelay"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 	"github.com/mraj602/watchyard/internal/identity"
 	"github.com/mraj602/watchyard/internal/keys"
 	"github.com/mraj602/watchyard/internal/link"
@@ -142,7 +143,7 @@ func newHubOwner(t *testing.T, maxTurns int, owner bool) *testHub {
 	ctx := context.Background()
 	clk := &clock{}
 	dir := t.TempDir()
-	st, err := store.Open(ctx, filepath.Join(dir, "hub.db"), store.Options{NoBackupBeforeMigrate: true, Now: clk.Now})
+	st, err := storetest.Open(ctx, filepath.Join(dir, "hub.db"), store.Options{NoBackupBeforeMigrate: true, Now: clk.Now})
 	if err != nil {
 		t.Fatal(err)
 	}

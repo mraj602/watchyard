@@ -14,6 +14,7 @@ import (
 	"github.com/mraj602/watchyard/internal/hub/auth"
 	hubkeys "github.com/mraj602/watchyard/internal/hub/keys"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 	"github.com/mraj602/watchyard/internal/keys"
 )
 
@@ -22,7 +23,7 @@ func TestHubKeysShowConfirmAndRevoke(t *testing.T) {
 	t.Setenv("WY_STATE_DIR", state)
 	db := filepath.Join(t.TempDir(), "hub.db")
 	ctx := context.Background()
-	st, err := store.Open(ctx, db, store.Options{NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(ctx, db, store.Options{NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +47,7 @@ func TestHubKeysShowConfirmAndRevoke(t *testing.T) {
 
 	// A proposal from a machine, confirmed on the hub machine.
 	hk, _ := hubkeys.Load(filepath.Join(state, hubkeys.KeyFile))
-	st, _ = store.Open(ctx, db, store.Options{NoBackupBeforeMigrate: true})
+	st, _ = storetest.Open(ctx, db, store.Options{NoBackupBeforeMigrate: true})
 	ks := hubkeys.New(st, hk)
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
 	doc, _ := keys.NewOwnerKeyDoc(priv, hk.FP, time.Now())
@@ -80,7 +81,7 @@ func TestHubKeysShowConfirmAndRevoke(t *testing.T) {
 	if out, err := run(t, "token", "revoke", "--db", db, "--yes", m.Device.ID); err != nil {
 		t.Fatal(out, err)
 	}
-	st, _ = store.Open(ctx, db, store.Options{NoBackupBeforeMigrate: true})
+	st, _ = storetest.Open(ctx, db, store.Options{NoBackupBeforeMigrate: true})
 	defer st.Close()
 	rl, err := hubkeys.New(st, hk).Revocations(ctx)
 	if err != nil || rl == nil || !rl.Body.RevokedDevice(m.Device.ID) || !rl.Body.RevokedKey(signFP(t, dk)) {
