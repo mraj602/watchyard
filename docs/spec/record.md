@@ -660,7 +660,7 @@ untyped. A move of a session that another machine runs is stored with `typed = 0
 ### 4.14 `provider_usage`
 
 Written by `wy tick` on a machine with a hub (`hub.url` set), at most once per 5 minutes, for
-each signed-in account of an enabled, installed agent CLI other than Claude (Grok, agy; see
+each signed-in account of an enabled, installed agent CLI other than Claude (Grok, agy, codex; see
 [providers.md](../providers.md)). A reading is sent again only when it changed or 30 minutes
 passed (sent state in `<state>/provider-upload.json`). Claude's usage is never sent this way:
 it stays `limit_sample` and `web_usage`.
@@ -681,7 +681,7 @@ Claude alerts and calibration never see it. A record whose seat is not keyed for
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `provider` | string | yes | `^[a-z][a-z0-9_-]{0,31}$`, not `claude`: `grok` or `agy`. |
+| `provider` | string | yes | `^[a-z][a-z0-9_-]{0,31}$`, not `claude`: `grok`, `agy` or `codex`. |
 | `account` | string | yes | The machine's key for the account (`default`), at most 200 bytes. |
 | `label`, `colour`, `plan` | string | no | Display label, `#rrggbb` colour and plan name, at most 200 bytes each. |
 | `open_url` | string | no | The account's browser link. The hub keeps it only when it is an absolute `https` URL with a host and no user info, at most 500 bytes. |
@@ -694,7 +694,7 @@ Written by `wy tick` on a machine with a hub (`hub.url` set), at most once per 5
 each job in `<state>/jobs/outcomes.jsonl` whose `updated_at` is newer than the copy last sent
 (at most 500 a run; sent state in `<state>/provider-upload.json`). No `seat`, no `slot`. The
 payload is the whole job outcome as `wy job list --json` prints it (providers.md, Jobs):
-`schema`, `record_id`, `machine`, `provider` (`claude`, `grok` or `agy`), `account`, `model`,
+`schema`, `record_id`, `machine`, `provider` (`claude`, `grok`, `agy` or `codex`), `account`, `model`,
 `effort`, `task_kind`, `source` (`lane` or `bench`), `job_ref`, `bench_task`, the token counts,
 `cost_usd`, `quota_pct`, `quota_est`, `duration_ms`, `started_at`, `updated_at`, `verdicts`
 (`by`, `verdict`, `at`) and `verdict`.

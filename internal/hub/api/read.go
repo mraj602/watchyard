@@ -147,7 +147,7 @@ type Seat struct {
 	Places       []store.Place     `json:"places"`
 	SignedOut    []store.SlotPlace `json:"signed_out"`
 	LiveSessions int               `json:"live_sessions"`
-	// Provider is the agent CLI the seat is a login of ("claude", "grok", "agy"); OpenURL its
+	// Provider is the agent CLI the seat is a login of ("claude", "grok", "agy", "codex"); OpenURL its
 	// browser link, Models its model list (non-Claude seats; [] otherwise) and ReadingNote
 	// the provider's reason when its reading has no numbers (docs/providers.md).
 	Provider    string          `json:"provider"`

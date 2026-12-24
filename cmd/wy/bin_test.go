@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mraj602/watchyard/internal/codexcli"
 	"github.com/mraj602/watchyard/internal/sshx/sshxtest"
 )
 
@@ -21,6 +22,8 @@ var wyBin string
 func TestMain(m *testing.M) {
 	sshxtest.Main() // the test binary is also the fake ssh of the machine tests
 	cleanup := isolateHome()
+	// never run a codex this machine may have: tests that want one set codexLocate
+	codexLocate = func(string) (string, error) { return "", codexcli.ErrNotFound }
 	dir, err := os.MkdirTemp("", "wy-bin-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

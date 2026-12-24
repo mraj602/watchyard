@@ -15,8 +15,8 @@ const LABELS = {
   iguana_necktie: 'Cloud session credits',
 };
 
-// agy. and grok. keys belong to another provider; Claude keys keep the labels above.
-const isProviderKey = (k) => typeof k === 'string' && (k.startsWith('agy.') || k.startsWith('grok.'));
+// agy., grok. and codex. keys belong to another provider; Claude keys keep the labels above.
+const isProviderKey = (k) => typeof k === 'string' && /^(agy|grok|codex)\./.test(k);
 
 export function windowLabel(w) {
   if (isProviderKey(w.key)) return providerWindowLabel(w);

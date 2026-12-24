@@ -16,6 +16,7 @@ import (
 	"github.com/mraj602/watchyard/internal/paths"
 	"github.com/mraj602/watchyard/internal/provider"
 	agyprov "github.com/mraj602/watchyard/internal/provider/agy"
+	codexprov "github.com/mraj602/watchyard/internal/provider/codex"
 	grokprov "github.com/mraj602/watchyard/internal/provider/grok"
 )
 
@@ -37,7 +38,7 @@ func loadProviderConfig() (config.Config, paths.Dirs, error) {
 	return cfg, d, nil
 }
 
-// providerAcctCfgs lists the configured accounts of grok or agy with "~" expanded, the
+// providerAcctCfgs lists the configured accounts of grok, agy or codex with "~" expanded, the
 // default first. Entries without a home (other than "default") are skipped: they only
 // override a label or colour of an account that has no data folder of its own.
 //
@@ -78,16 +79,20 @@ func providerAcctCfgs(cfg config.Config, id string) []provider.AccountCfg {
 }
 
 // providerNativeDir is the folder the CLI uses when run untouched: GROK_HOME or ~/.grok for
-// grok, the real home for agy. A seam for tests.
+// grok, CODEX_HOME or ~/.codex for codex, the real home for agy. A seam for tests.
 var providerNativeDir = func(id string) string {
 	home := grokHome()
 	if id == "agy" {
 		return filepath.Clean(home)
 	}
-	if v := os.Getenv("GROK_HOME"); v != "" {
+	env, dir := "GROK_HOME", ".grok"
+	if id == "codex" {
+		env, dir = "CODEX_HOME", ".codex"
+	}
+	if v := os.Getenv(env); v != "" {
 		return provider.ExpandHome(home, v)
 	}
-	return filepath.Join(home, ".grok")
+	return filepath.Join(home, dir)
 }
 
 func sortedAcctKeys(m map[string]config.ProviderAccount) []string {
@@ -103,7 +108,7 @@ func sortedAcctKeys(m map[string]config.ProviderAccount) []string {
 	return out
 }
 
-// resolveProviderAccount finds account key ("" is the default) of grok or agy in config.
+// resolveProviderAccount finds account key ("" is the default) of grok, agy or codex in config.
 func resolveProviderAccount(id, key string) (provider.AccountCfg, error) {
 	cfg, _, _ := loadProviderConfig()
 	return pickProviderAccount(cfg, id, key)
@@ -137,11 +142,14 @@ names the login you already have, and "default" stays an alias of it. list shows
 signed in. Use an account with: wy %[1]s run --account <key> ...
 `
 
-// runProviderAccount is `wy grok account` and `wy agy account`.
+// runProviderAccount is `wy grok account`, `wy agy account` and `wy codex account`.
 func runProviderAccount(id string, args []string, stdout, stderr io.Writer) error {
 	defHome, own := "~/.grok-<key>", "~/.grok"
-	if id == "agy" {
+	switch id {
+	case "agy":
 		defHome, own = "~/.agy-<key>", "~"
+	case "codex":
+		defHome, own = "~/.codex-<key>", "~/.codex"
 	}
 	usage := func(w io.Writer) { fmt.Fprintf(w, providerAccountUsage, id, defHome, own) }
 	if len(args) == 0 {
@@ -218,9 +226,12 @@ func runProviderAccountAdd(id, defHome string, args []string, stdout, stderr io.
 		return nil
 	}
 	fmt.Fprintf(stdout, "added %s account %q, folder %s\n", id, key, dir)
-	if id == "grok" {
+	switch id {
+	case "grok":
 		fmt.Fprintf(stdout, "sign in yourself (an interactive login only the account owner can do):\n  GROK_HOME=%s grok login --device-auth\n", dir)
-	} else {
+	case "codex":
+		fmt.Fprintf(stdout, "sign in yourself (an interactive login only the account owner can do):\n  CODEX_HOME=%s codex login\n", dir)
+	default:
 		fmt.Fprintf(stdout, "sign in yourself (an interactive login only the account owner can do):\n  HOME=%s agy\n", dir)
 		fmt.Fprintln(stdout, "agy runs under that HOME, so its login, conversations and log live in "+dir+"/.gemini/antigravity-cli.")
 	}
@@ -276,6 +287,9 @@ func runProviderAccountList(id string, stdout io.Writer) error {
 
 // grokAccountEnv is the environment of a grok process for the account (nil: inherit).
 func grokAccountEnv(ac provider.AccountCfg) []string { return grokprov.AccountEnv(nil, ac) }
+
+// codexAccountEnv is the environment of a codex process for the account (nil: inherit).
+func codexAccountEnv(ac provider.AccountCfg) []string { return codexprov.AccountEnv(nil, ac) }
 
 // agyAccountEnv is the environment of an agy process for the account (nil: inherit).
 func agyAccountEnv(ac provider.AccountCfg) []string { return agyprov.AccountEnv(nil, ac) }

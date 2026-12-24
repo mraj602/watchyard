@@ -26,6 +26,7 @@ describe('providerOf and providerName', () => {
       { id: 'claude', name: 'Claude' },
       { id: 'grok', name: 'Grok' },
       { id: 'agy', name: 'Antigravity' },
+      { id: 'codex', name: 'Codex' },
     ]);
     expect(providerOf({ provider: 'grok' })).toBe('grok');
     expect(providerOf({ provider: 'agy' })).toBe('agy');
@@ -103,6 +104,15 @@ describe('openLink', () => {
     expect(openLink({ provider: 'zeta' })).toBeNull();
     expect(openLink({ provider: 'zeta', open_url: 'http://example.com' })).toBeNull();
     expect(openLink({})).toBeNull();
+  });
+});
+
+describe('codex', () => {
+  it('is a known provider with its own name, link and window labels, and no session link', () => {
+    expect(providerName('codex')).toBe('Codex');
+    expect(openLink({ provider: 'codex' })).toBe('https://chatgpt.com/codex');
+    expect(sessionOpenLink({ remote_url: 'https://chatgpt.com/x' }, 'codex')).toBeNull();
+    expect(providerWindowLabel({ key: 'codex.weekly' } as never)).toBe('Codex weekly');
   });
 });
 

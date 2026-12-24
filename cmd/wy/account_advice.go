@@ -23,13 +23,13 @@ type adviceFacts struct {
 	Room     map[string]float64
 }
 
-// adviceProviderFacts reads the grok and agy accounts and their usage (a seam for tests).
+// adviceProviderFacts reads the grok, agy and codex accounts and their usage (a seam for tests).
 // An account without a reading still gets a row; it just has no room figure.
 var adviceProviderFacts = func(ctx context.Context, cfg config.Config, dirs paths.Dirs, only string) adviceFacts {
 	f := adviceFacts{Accounts: map[string][]string{}, Room: map[string]float64{}}
 	e := &setupEnv{home: grokHome(), dirs: dirs}
 	enabled := registerProviders(e, cfg, func(context.Context) ([]model.Folder, error) { return nil, nil })
-	for _, id := range []provider.ID{provider.Grok, provider.Agy} {
+	for _, id := range []provider.ID{provider.Grok, provider.Agy, provider.Codex} {
 		if !enabled[id] || (only != "" && string(id) != only) {
 			continue
 		}
@@ -158,10 +158,14 @@ func claudeAdvice(f *adviceFacts, ranked []picker.Ranked) {
 	}
 }
 
+// handOffProvider reports whether id is a non-Claude provider a job can be handed to.
+func handOffProvider(id string) bool { return nextLaunchers[id] != nil }
+
 // nextLaunchers start a non-Claude provider job (seams for tests).
 var nextLaunchers = map[string]func(args []string, stdout, stderr io.Writer) error{
-	"grok": runGrokRun,
-	"agy":  runAgyRun,
+	"grok":  runGrokRun,
+	"agy":   runAgyRun,
+	"codex": runCodexRun,
 }
 
 // checkNextAdviceFlags validates --task-kind and --provider against config.

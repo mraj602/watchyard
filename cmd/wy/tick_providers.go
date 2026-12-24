@@ -22,8 +22,8 @@ const providerUploadEvery = 5 * time.Minute
 const providerUploadTimeout = 15 * time.Second
 
 // tickProviderUpload queues the provider records for the hub: job_outcome for every job
-// outcome changed since it was last sent, and provider_usage for each signed-in Grok or agy
-// account (agy keeps its usage_poll cache). Nothing happens without a hub. It prints nothing;
+// outcome changed since it was last sent, and provider_usage for each signed-in Grok, agy or codex
+// account (agy and codex keep their usage_poll cache). Nothing happens without a hub. It prints nothing;
 // the records go out with this tick's flush.
 func tickProviderUpload(ctx context.Context, d paths.Dirs, cfg config.Config, now time.Time) error {
 	if cfg.Hub.URL == "" {
@@ -44,7 +44,8 @@ func tickProviderUpload(ctx context.Context, d paths.Dirs, cfg config.Config, no
 	} else if _, err := upload.Jobs(o, list); err != nil {
 		errs = append(errs, err)
 	}
-	if !cfg.Provider(string(provider.Grok)).Enabled && !cfg.Provider(string(provider.Agy)).Enabled {
+	if !cfg.Provider(string(provider.Grok)).Enabled && !cfg.Provider(string(provider.Agy)).Enabled &&
+		!cfg.Provider(string(provider.Codex)).Enabled {
 		return errors.Join(errs...)
 	}
 	enabled := registerProviders(&setupEnv{dirs: d}, cfg, nil)

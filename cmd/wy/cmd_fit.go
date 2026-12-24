@@ -27,7 +27,7 @@ import (
 	"github.com/mraj602/watchyard/internal/jobs"
 )
 
-const fitUsage = `usage: wy fit [--task-kind <k>] [--provider claude|grok|agy] [--window 30d] [--hub] [--json]
+const fitUsage = `usage: wy fit [--task-kind <k>] [--provider claude|grok|agy|codex] [--window 30d] [--hub] [--json]
 Prints the jobs recorded on this machine (wy job record, wy grok run, wy agy run, wy bench run)
 per provider, account, model and task kind: n (judged jobs), pass rate (blank under tasks.min_samples),
 median cost, median minutes, lane_n and bench_n. Facts only: nothing here says which provider
@@ -129,7 +129,7 @@ func runFit(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("fit", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	kind := fs.String("task-kind", "", "only this task kind")
-	provider := fs.String("provider", "", "only this provider (claude, grok, agy)")
+	provider := fs.String("provider", "", "only this provider (claude, grok, agy, codex)")
 	window := fs.String("window", "", "how far back to look (default tasks.window)")
 	useHub := fs.Bool("hub", false, "read the view across machines from the hub")
 	asJSON := fs.Bool("json", false, "print the view as JSON")
@@ -157,7 +157,7 @@ func runFit(args []string, stdout, stderr io.Writer) error {
 			ok = ok || id == *provider
 		}
 		if !ok {
-			return badArg(fmt.Errorf("unknown provider %q (want claude, grok or agy)", *provider))
+			return badArg(fmt.Errorf("unknown provider %q (want claude, grok, agy or codex)", *provider))
 		}
 	}
 	label := e.cfg.Tasks.Window

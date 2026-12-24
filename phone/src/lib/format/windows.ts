@@ -13,7 +13,7 @@ const LABELS: Record<string, string> = {
 
 export function windowLabel(w: Pick<Window, 'key' | 'label'> & { group?: string | null; estimate?: boolean }): string {
   if (LABELS[w.key]) return LABELS[w.key]!;
-  if (/^(agy|grok)\./.test(w.key) || w.estimate === true) return providerWindowLabel(w);
+  if (/^(agy|grok|codex)\./.test(w.key) || w.estimate === true) return providerWindowLabel(w);
   if (w.label) return w.label;
   const m = /^seven_day_(.+)$/.exec(w.key);
   return m ? `7-day · ${humanKey(m[1])}` : humanKey(w.key);
@@ -166,7 +166,7 @@ export function tighterWindow(s: Pick<Seat, 'windows'>, now: number): { key: 'fi
 }
 
 /**
- * The most-used window of a seat of any provider (Grok and agy keys are neither five_hour nor
+ * The most-used window of a seat of any provider (Grok, agy and Codex keys are neither five_hour nor
  * seven_day); null with no percentage reading. Local estimates carry no percentage and are skipped.
  */
 export function tighterAny(s: Pick<Seat, 'windows'>, now: number): { w: Window; used: number; short: string } | null {

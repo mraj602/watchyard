@@ -1780,21 +1780,21 @@ Unknown fields are reported by `wy doctor` as unknown keys.
 - `--account <label>` (a label or folder of this machine): the pick is that account or none.
   It is judged as any account is; when it cannot take the session, its reason is printed
   ("claude-6 cannot take it: …") and the exit code is 4. A named folder is the one printed even
-  when another folder shares its account. With `--provider grok|agy` it names that provider's
+  when another folder shares its account. With `--provider grok|agy|codex` it names that provider's
   account. An Off account says so in that line, and that a `claude` started there by hand still
   runs; `wy run` started in an Off account's folder prints one line saying it is Off and goes on.
 - `--exclude <label,label>` (repeatable): these accounts take no pick ("left out (--exclude)"
   in `--explain` and `--json`), for example so a reviewer does not run on the author's account.
-  An unknown name in either flag places nothing (exit 4). With `--provider grok|agy`: exit 2.
+  An unknown name in either flag places nothing (exit 4). With `--provider grok|agy|codex`: exit 2.
 
 - **Also available for simpler work.** Every output (plain, `--explain`, `--json`), with or
   without `--task-kind`, whether or not Claude was placed, and with the exit code unchanged,
-  adds one entry per signed-in non-Claude account (grok, agy) from the `wy providers` data:
-  signed-in state, the plan limits that exist with room and reset (agy: Gemini and
+  adds one entry per signed-in non-Claude account (grok, agy, codex) from the `wy providers` data:
+  signed-in state, the plan limits that exist with room and reset (codex: 5h and weekly; agy: Gemini and
   Claude/GPT 5h and weekly; grok has none and says "limit information not available; try
   running it to see", never Watchyard's spend estimate; an account with no room is marked
   not usable now), the models lightest first with the default marked (or the command that
-  lists them when long), the exact `wy grok|agy run` command, `--task-kind` to record the job,
+  lists them when long), the exact `wy grok|agy|codex run` command, `--task-kind` to record the job,
   and one guidance line. The account's kind is worded as a Claude row's is (protected,
   aggressive, off, not chosen; `next.accounts.<key>.mode`). They are never picked
   automatically and never change the Claude pick. When no Claude account can take the
@@ -1807,9 +1807,9 @@ Unknown fields are reported by `wy doctor` as unknown keys.
   usable when one more job of its usual size (median `quota_pct` of its last 7 days of jobs)
   would pass the 5h cap in every quota group; an active drain is preferred; grok has no plan
   window, so a cap on it is ignored and said so. JSON entries add `mode`, `drain_until`,
-  `caps` and `cap_note`, omitted when unset. `--provider grok|agy --exec` picks the account
+  `caps` and `cap_note`, omitted when unset. `--provider grok|agy|codex --exec` picks the account
   this way (`--account K` names one) and passes it to the launcher.
-  `--provider grok|agy` prints only that provider's entry (no Claude table, no lease), says it
+  `--provider grok|agy|codex` prints only that provider's entry (no Claude table, no lease), says it
   is never picked automatically and that `--exec` needs `next.may_launch`; it no longer needs
   `--task-kind` (`--exec` with it still does).
 - `--n K` (1 to 50): picks for K sessions. Default: the number of `--session-id` values, else 1.

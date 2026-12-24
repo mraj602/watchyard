@@ -19,7 +19,7 @@ import (
 	"github.com/mraj602/watchyard/internal/provider/capability"
 )
 
-const jobUsage = `usage: wy job record --provider claude|grok|agy [--source lane|bench] [--id ID]
+const jobUsage = `usage: wy job record --provider claude|grok|agy|codex [--source lane|bench] [--id ID]
                      [--account A] [--model M] [--effort E] [--task-kind K] [--job-ref R]
                      [--bench-task T] [--tokens-in N] [--tokens-out N] [--tokens-cached N]
                      [--tokens-thinking N] [--cost-usd X] [--quota-pct X] [--quota-est]
@@ -132,7 +132,7 @@ func runJobRecord(args []string, stdout, stderr io.Writer) error {
 	var started string
 	var asJSON bool
 	fs.StringVar(&o.RecordID, "id", "", "record id (default: a new one)")
-	fs.StringVar(&o.Provider, "provider", "", "claude, grok or agy")
+	fs.StringVar(&o.Provider, "provider", "", "claude, grok, agy or codex")
 	fs.StringVar(&o.Account, "account", "default", "provider account key")
 	fs.StringVar(&o.Model, "model", "", "model id")
 	fs.StringVar(&o.Effort, "effort", "", "reasoning effort")

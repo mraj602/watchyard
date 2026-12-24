@@ -77,8 +77,8 @@ folder to make room; that stays with the person.
 
 ## Routing work across providers
 
-Claude is the default. Grok (`wy grok run`) and Antigravity (`wy agy run`) are optional second
-and third providers, and a non-Claude provider is launched only when you name it with
+Claude is the default. Grok (`wy grok run`), Antigravity (`wy agy run`) and Codex
+(`wy codex run`) are optional further providers, and a non-Claude provider is launched only when you name it with
 `--provider`: `wy account next` never picks one for you.
 
 - **Task-kind advice.** `wy account next --task-kind <kind> --no-reserve --json` adds an
@@ -87,8 +87,8 @@ and third providers, and a non-Claude provider is launched only when you name it
   It is facts only, in provider order; it never says which is better. The Claude pick itself
   is unchanged. Add `--provider grok --exec -- <prompt>` to launch on Grok; that needs
   `next.may_launch = true`, otherwise it refuses.
-- **Record every job.** Pass `--task-kind` (and `--job-ref`) to `wy grok run` / `wy agy run`,
-  or use `wy job record` for Claude work, then judge it with `wy job verdict`.
+- **Record every job.** Pass `--task-kind` (and `--job-ref`) to `wy grok run`, `wy agy run` or
+  `wy codex run`, or use `wy job record` for Claude work, then judge it with `wy job verdict`.
 - **`wy fit`** prints those facts for this machine (`--hub` for all machines): per provider,
   model and task kind, with `--task-kind`, `--provider`, `--window` and `--json`.
 - **`wy bench run --suite <dir> --provider grok --model <m> [--dry-run]`** runs a benchmark

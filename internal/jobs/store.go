@@ -408,9 +408,9 @@ func (o Outcome) Validate() error {
 		return fmt.Errorf("record id %q: want 8-64 letters, digits, _ or -", o.RecordID)
 	}
 	switch o.Provider {
-	case "claude", "grok", "agy":
+	case "claude", "grok", "agy", "codex":
 	default:
-		return fmt.Errorf("provider %q: want claude, grok or agy", o.Provider)
+		return fmt.Errorf("provider %q: want claude, grok, agy or codex", o.Provider)
 	}
 	switch o.Source {
 	case SourceLane, SourceBench:

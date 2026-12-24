@@ -1,8 +1,8 @@
 # Providers: the agent CLIs Watchyard knows
 
 Watchyard started as a Claude Code tool. A **provider** is one agent CLI it can report on and
-hand work to: `claude` (Claude Code), `grok` (xAI Grok Build, see [grok.md](grok.md)) and `agy`
-(Google Antigravity CLI). Each one sits behind the same small interface (`internal/provider`):
+hand work to: `claude` (Claude Code), `grok` (xAI Grok Build, see [grok.md](grok.md)), `agy`
+(Google Antigravity CLI) and `codex` (OpenAI Codex CLI, see [Codex](#codex)). Each one sits behind the same small interface (`internal/provider`):
 install detection, accounts, plan usage, models, browser links and per-job usage. Watchyard
 reports measured facts per provider; it never routes work to a non-Claude provider on its own.
 
@@ -11,7 +11,7 @@ reports measured facts per provider; it never routes work to a non-Claude provid
 | Command | What it does |
 |---|---|
 | `wy providers` | each provider: installed or not (and its version), its accounts, plan usage, models and links |
-| `wy providers --json` | the same as a JSON array, one report per provider, in the order claude, grok, agy |
+| `wy providers --json` | the same as a JSON array, one report per provider, in the order claude, grok, agy, codex |
 | `wy providers web-reading --provider grok --account <key> --stdin` | store the grok.com rate limits the desktop app read in a Grok tab (see "Where the numbers come from") |
 | `wy account list --providers --json` | `{"folders": [...], "providers": [...]}`: the folder array of `account list --json` plus the provider reports |
 | `wy account list` | as before; the lines after the Claude folders now come from every installed provider other than Claude (grok as before, agy added) |
@@ -84,6 +84,7 @@ in `"errors"`. Window keys are `<provider>.<group>.<span>`: Claude `five_hour` /
   unavailable line. An older reading is ignored and, when the reading has no note, adds
   "grok.com limits last read <age> ago"; a missing or corrupt file is ignored. A hub that
   predates the `label`, `remaining` and `total` window fields drops them and stores the rest.
+- **codex**: see [Codex](#codex).
 - **agy**: `agy -p /usage`, `/model` and `/credits` with `--output-format json`, `agy models` and
   `agy remote-control status`. Each call has a 30-second timeout and its answer is reused for
   5 minutes (`usage_poll`), kept in `<state>/providers/` (mode 0600). The email comes from
@@ -95,17 +96,110 @@ in `"errors"`. Window keys are `<provider>.<group>.<span>`: Claude `five_hour` /
 ## Browser links
 
 `open_url` on an account is the provider's web origin (`https://claude.ai`, `https://grok.com`,
-`https://antigravity.google.com`, or config `open_url`). An agy conversation links to
+`https://antigravity.google.com`, `https://chatgpt.com/codex`, or config `open_url`). An agy conversation links to
 `<open_url>/r/<instance>?p=c%2F<conversation id>` when `remote_control` is on and
 `agy remote-control status` names an instance; with no instance there is no session link.
 `wy agy run` starts its runs with `--remote-control` while `remote_control` is true (the
 default), so they can be followed in the browser; set it to false to opt out. Watchyard never
 starts the standalone remote-control daemon.
 
+## Codex
+
+`codex` is OpenAI's Codex CLI. This adapter was written from the public source at tag
+`rust-v0.180.0` of `github.com/openai/codex` (`codex-rs/exec/src/cli.rs`,
+`conversation_options.rs`, `exec_events.rs`, `event_processor_with_jsonl_output.rs`;
+`cli/src/login.rs`; `app-server-protocol`) and the pages "Non-interactive mode" and
+"App Server" on learn.chatgpt.com. **It has not been run against the real CLI**: the tests use
+a fake `codex` written from those sources (`internal/codexcli/testdata`). See the list below.
+
+### What is read, and how
+
+| Fact | Call | Notes |
+|---|---|---|
+| installed, version | `codex --version` | `codex` on PATH, else `~/.local/bin/codex`, else `providers.codex.bin` |
+| signed in | `codex login status` | exit 0 is signed in. Only the login method is kept: the text can show part of an API key |
+| email, plan, user id | `codex app-server`, `account/read` with `refreshToken: false` | |
+| 5-hour and weekly limits | `codex app-server`, `account/rateLimits/read` | windows `codex.5h` and `codex.weekly` (another length is `codex.<length>`), with their reset times. Only the main limit is shown, not the per-model ones |
+| models and their efforts | `codex app-server`, `model/list` | the default is codex's, or `providers.codex.default_model` |
+
+`app-server` speaks JSON lines over stdin and stdout and is marked experimental by codex
+itself. Watchyard starts it, sends `initialize` and the three reads, closes its stdin and waits
+2 seconds for it to exit before killing it; no model turn runs. It sets
+`CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED=1` (codex's own marker), so a remote control
+you turned on in codex is not brought up by a reading. Codex may still do its own start-up work
+(a token refresh, model and plugin cache updates). This starts whenever Watchyard reads codex's
+usage and the cache is older than 5 minutes (`wy providers`, `wy account next`, `wy tick` with a
+hub, the desktop app); `providers.codex.enabled = false` stops it. The answers are reused for 5 minutes (`providers.codex.usage_poll`), kept in
+`<state>/providers/` (mode 0600). An API-key login has no plan limits ("api-key, no plan
+quota"). When `app-server` will not answer, the account still shows as signed in, with the
+reason in place of the limits. `auth.json` is never opened.
+
+### Accounts
+
+`wy codex account add <key> [--home DIR]` (default `~/.codex-<key>`) creates the folder,
+records it and prints `CODEX_HOME=<dir> codex login` for you to run. The default account is
+`CODEX_HOME`, else `~/.codex`. `wy codex account list` shows them.
+
+### Running a job
+
+`wy codex run [--account K] [--dir D] [--model M] [--effort E] [--sandbox MODE] [--yolo]
+[--skip-git-repo-check] [--resume ID] [--timeout 30m] [--task-kind K] [--source lane|bench]
+[--job-ref R] [--bench-task T] [--json] <prompt | ->`
+
+runs `codex exec --sandbox MODE [resume] --json [flags] [ID] -` with the prompt on stdin.
+Without `--sandbox` or `--yolo`, `--sandbox read-only` is passed, on a resumed thread too. Left
+to itself codex would take `sandbox_mode` from `config.toml`, else `workspace-write` in a project
+it has a trust decision for, and a resumed thread would keep the sandbox it was saved with. No
+other flag is added that you did not ask for; codex requires a git repository. `--yolo` is
+`--dangerously-bypass-approvals-and-sandbox`.
+`--effort` needs a codex that has the flag (0.150.0 does not, 0.180.0 does).
+
+It prints the last agent message and, on stderr, the thread id, tokens, quota and job id.
+`--json` prints `{"response", "run": {"thread_id", "turns", "usage", "failed", "error"},
+"job"}`. At `--timeout` codex gets SIGTERM, then is killed after 5 seconds; a run cut off that way
+records no job. Exit 1 when codex exits non-zero, a turn fails or none completes; 3 without codex.
+
+Every run that printed events is recorded as a job:
+
+- **Tokens** come from `turn.completed`. codex counts cached input inside `input_tokens`;
+  the job stores uncached input as `tokens_in` and cached as `tokens_cached`, as the other
+  providers do. `reasoning_output_tokens` is `tokens_thinking`.
+- **A resumed run records no tokens** (0, unknown). In the source, a new process counts a
+  thread's usage from zero, so the first report of a resumed thread can include turns already
+  recorded.
+- **Model and effort** are what you passed, else empty: the events name neither, and codex's
+  own config decides.
+- **Cost** is null: codex reports none, and Watchyard has no cited prices for its models
+  (`wy job facts` lists none).
+- **Quota** is the change of the 5-hour window between a read before and after the run
+  (`quota_est: true`); null without such a window or when it reset in between.
+
+`wy account next` offers codex accounts like agy's: the 5-hour and weekly limits, the picker
+modes and caps, and the median `quota_pct` of the last 7 days of jobs as the 5-hour
+projection. `wy bench run --provider codex` passes `--yolo` and `--skip-git-repo-check`, in
+its scratch copy.
+
+### No browser link per session
+
+A local `codex exec` thread has no page, so a codex session never has a link. The account link
+is `https://chatgpt.com/codex` (config `open_url`).
+
+### Not proven against the real CLI
+
+- Every command and answer above: they are taken from the source, not from a run.
+- The output format of `codex --version` (shown as it is printed).
+- Whether `usage` on `exec resume` really includes earlier turns (not recorded either way).
+- Whether `reasoning_output_tokens` is part of `output_tokens` (both are stored as reported).
+- What `app-server` writes into `CODEX_HOME` while it answers, and how long it takes.
+- Windows: the tests' fake CLI is a shell script.
+
+Not built: codex sessions as peers, `status` and `adopt` of codex sessions, per-session usage
+(`rollout` files are not read), and a Codex tab in the desktop app.
+
 ## Board
 
 The web board and the phone app show provider accounts next to Claude ones. Accounts has one
-tab per provider that has a seat (`#/accounts/grok`, `#/accounts/agy`; Claude stays at
+tab per provider that has a seat (`#/accounts/grok`, `#/accounts/agy`, `#/accounts/codex`; Claude stays at
 `#/accounts`). A provider account shows "<Provider> signed in" or "signed out", its models,
 the reading note and an Open link to its `open_url` (https only; otherwise the provider's
 default origin). Window bars use the provider's own labels (for example "Gemini 5h" or
@@ -137,15 +231,17 @@ label = "gemini"
 colour = "blue"
 ```
 
+`providers.codex` takes the same keys (`usage_poll` is `5m` too; `remote_control` does nothing).
+
 Account keys are the folder for Claude (`providers.claude.accounts."~/.claude-2".label`) and
-`default` for grok and agy. `default` is the CLI's own home. Add more with a `home`:
+`default` for grok, agy and codex. `default` is the CLI's own home. Add more with a `home`:
 
 ```toml
 [providers.grok.accounts.two]
 home = "~/.grok-2"        # absolute or ~/; the account's own CLI home
 ```
 
-## Accounts for grok and agy
+## Accounts for grok, agy and codex
 
 `wy grok account add <key> [--home DIR]` and `wy agy account add <key> [--home DIR]` write the
 `home` into config and create the folder (mode 0700; default `~/.grok-<key>` or `~/.agy-<key>`).
@@ -258,7 +354,7 @@ disabled = false
 ## Hub
 
 With `hub.url` set, `wy tick` sends the hub (at most once per 5 minutes) a `provider_usage`
-record for each signed-in Grok and agy account and a `job_outcome` record for each job outcome
+record for each signed-in Grok, agy and codex account and a `job_outcome` record for each job outcome
 the hub has not seen in its newest form (record.md 4.14, 4.15). Claude's usage keeps flowing
 as before.
 
@@ -266,7 +362,7 @@ On the hub each non-Claude account is a seat of its own: account `<provider>:<st
 hash of the provider user id or email; the email is not sent), org `<provider>`. The API adds,
 without changing any existing field:
 
-- `Seat` (`GET /v1/accounts`, overview): `provider` (`claude`, `grok`, `agy`), `open_url`
+- `Seat` (`GET /v1/accounts`, overview): `provider` (`claude`, `grok`, `agy`, `codex`), `open_url`
   (https only, else null), `models` (the provider's model list, `[]` for Claude) and
   `reading_note` (why a reading has no numbers, else null). A non-Claude seat's `windows` are
   its newest reading.
@@ -279,17 +375,20 @@ without changing any existing field:
   default; `pass_rate` is null below it).
 - The `fit` stream event (`{"at": ...}`) when a job outcome is stored or its verdict changes.
 
-A hub before this release stores both kinds untyped and shows nothing new.
+A hub before this release stores both kinds untyped and shows nothing new; a hub that knows
+grok and agy but not codex shows codex seats and stores codex jobs untyped (update the hub
+first).
 
-## Picker settings for grok and agy
+## Picker settings for grok, agy and codex
 
-A grok or agy account takes the same picker mode as a Claude one: the owner's mode on the board
+A grok, agy or codex account takes the same picker mode as a Claude one: the owner's mode on the board
 (hub `seat.pick_mode`, `pick_off`, `drain_until`; set with `PATCH /v1/accounts/{seat}`, which
-already accepts any provider's seat) or `next.accounts.<key>.mode` on this machine (the machine
+already accepts any provider's seat) or `next.accounts.<label>.mode` on this machine, by the
+account's label (`agy`, `codex`, ...) or email, not its key `default` (the machine
 wins, then the hub). Nothing new is stored on the hub, so there is **no schema migration**. Caps
 stay in local config (`next.accounts.<key>.cap_5h`, `cap_7d`, `reserve_pct`), as for Claude.
 
-| Mode | Effect on `wy account next --provider grok\|agy` (and the "Also available" entries) |
+| Mode | Effect on `wy account next --provider grok\|agy\|codex` (and the "Also available" entries) |
 |---|---|
 | normal (none) | offered and picked while it has room; most room first |
 | protected | picked only when named (`--account K`) or when no other account of that provider can take the job. Its 5h and weekly windows get the protected caps (60 and 70) |
@@ -299,19 +398,20 @@ stay in local config (`next.accounts.<key>.cap_5h`, `cap_7d`, `reserve_pct`), as
 
 Caps apply only to windows that exist and are measured. **agy** has a 5h and a weekly window
 per quota group (Gemini; Claude and GPT), and each is capped on its own: an account is not
-usable when every group is at or over its cap. **grok** has no plan window (usage is not
+usable when every group is at or over its cap. **codex** has a 5h and a weekly window in one
+group. **grok** has no plan window (usage is not
 reported), so there is nothing to cap: a `cap_5h` set on a grok account is ignored and the
 entry says so ("a cap is set but grok has no plan window to cap"). `hours`, `days` and
 `exclude` do not apply to provider accounts.
 
-`wy account next --provider grok|agy --exec` picks the account by these rules (`--account K`
+`wy account next --provider grok|agy|codex --exec` picks the account by these rules (`--account K`
 names one) and passes it to `wy <provider> run --account K`. `wy agy run` itself is not gated:
 run directly, it does what it is told. With no signed-in account seen, `--exec` launches as
 before.
 
 ### Jobs and the 5-hour cap (agy)
 
-Neither the mover nor the calibration code knows grok or agy: they read Claude's measured
+Neither the mover nor the calibration code knows grok, agy or codex: they read Claude's measured
 5-hour burn and per-account factors. For an agy account the only burn signal is each finished
 job's `quota_pct` (the points the 5h bucket moved around the job: an estimate, other work moves
 it too), with its model's quota group. The offer uses it as a projection: the median `quota_pct`
@@ -336,17 +436,17 @@ These read the job records described under Jobs. They give facts only; quality s
 - `wy account next --task-kind K` adds an `advice` block: per provider and model, the judged
   jobs of that kind, the pass rate (blank under `tasks.min_samples`), median cost and minutes,
   sorted by provider. The Claude pick is the same with or without it. `--provider P` is valid
-  alone it prints that provider's entry; with `--exec` (which needs `--task-kind`) and `grok` or `agy` it runs `wy grok run` or
-  `wy agy run` with the task kind, and only when `next.may_launch = true` (default false). A
+  alone it prints that provider's entry; with `--exec` (which needs `--task-kind`) and `grok`, `agy` or `codex` it runs that
+  `wy <provider> run` with the task kind, and only when `next.may_launch = true` (default false). A
   non-Claude provider is never picked automatically, but every `wy account next` output ends
   with an "Also available for simpler work" section (JSON: `alternatives`) listing each
-  signed-in grok and agy account with limits, models and run commands.
+  signed-in grok, agy and codex account with limits, models and run commands.
 - `wy fit [--task-kind] [--provider] [--window] [--hub] [--json]` shows one row per provider,
   model and task kind from `<state>/jobs/outcomes.jsonl`, or from the hub's `GET /v1/fit` with
   `--hub`.
 - `wy bench run` loads a suite (`suite.toml`, task folders with `task.toml`, `prompt.md`,
   `check.sh` and an optional `repo/`; see `examples/bench`). It copies each task repo into
-  `<state>/tmp`, runs the named providers (grok and agy only; Claude jobs are recorded with
+  `<state>/tmp`, runs the named providers (grok, agy and codex only; Claude jobs are recorded with
   `wy job record`), runs the check with `BENCH_TASK_DIR` set and records a `source=bench` job
   with a `test` verdict. A plan over the suite's `spend_cap_usd` exits 2 and runs nothing;
   reaching the cap mid-run skips the rest. `--dry-run` prints the plan. The default suite is
@@ -360,7 +460,7 @@ These read the job records described under Jobs. They give facts only; quality s
 
 ## Safety
 
-Watchyard never reads `oauth_creds.json`, `auth.json`, `.credentials.json` or any other token
+Watchyard never reads `oauth_creds.json`, `auth.json` (grok's or codex's), `.credentials.json` or any other token
 file, never prints the `identity` field of Grok's models cache, never runs a prompt to read
 usage and never starts the agy remote-control daemon on its own (`wy agy run` passes
 `--remote-control` to the run it starts, unless `remote_control = false`). Tests use fake

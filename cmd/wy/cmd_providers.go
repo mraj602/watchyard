@@ -11,10 +11,12 @@ import (
 	"time"
 
 	"github.com/mraj602/watchyard/internal/agycli"
+	"github.com/mraj602/watchyard/internal/codexcli"
 	"github.com/mraj602/watchyard/internal/config"
 	"github.com/mraj602/watchyard/internal/provider"
 	agyprov "github.com/mraj602/watchyard/internal/provider/agy"
 	claudeprov "github.com/mraj602/watchyard/internal/provider/claude"
+	codexprov "github.com/mraj602/watchyard/internal/provider/codex"
 	grokprov "github.com/mraj602/watchyard/internal/provider/grok"
 	"github.com/mraj602/watchyard/internal/setup/model"
 )
@@ -22,10 +24,13 @@ import (
 // agyLocate finds agy (a seam for tests, like grokLocate).
 var agyLocate = agycli.Locate
 
+// codexLocate finds codex (a seam for tests).
+var codexLocate = codexcli.Locate
+
 const providersUsage = `usage: wy providers [--json]
        wy providers web-reading --provider grok --account <key> --stdin [--json]
 
-Lists the agent CLIs Watchyard knows on this machine (claude, grok, agy): whether each is
+Lists the agent CLIs Watchyard knows on this machine (claude, grok, agy, codex): whether each is
 installed and enabled, its accounts, plan usage, models and browser links. Local only; no
 hub is needed. Settings live in config [providers.<id>] (docs/providers.md).
 
@@ -80,6 +85,18 @@ func registerProviders(e *setupEnv, cfg config.Config, folders func(context.Cont
 		ap.TTL = -1 // usage_poll 0: every call asks agy
 	}
 	provider.Register(ap)
+
+	cx := cfg.Provider("codex")
+	enabled[provider.Codex] = cx.Enabled
+	xp := &codexprov.Provider{Home: home, Bin: cx.Bin, OpenBase: cx.OpenURL, Default: cx.DefaultModel,
+		Accts: providerAcctCfgs(cfg, "codex"), TTL: cx.UsagePoll,
+		Locate: func(h string) (string, error) { return codexLocate(h) }}
+	if cx.UsagePoll > 0 {
+		xp.CacheDir = filepath.Join(e.dirs.State.Path, "providers")
+	} else {
+		xp.TTL = -1 // usage_poll 0: every call asks codex
+	}
+	provider.Register(xp)
 	return enabled
 }
 

@@ -208,6 +208,8 @@ func BuildAlternatives(in []OfferInput, s Settings, kind string, kinds []string)
 		switch a.Provider {
 		case "agy":
 			alt.RunCommand = "wy agy run --account " + alt.Key + " --model <id> --task-kind " + k + " \"<prompt>\"  (add --dir <folder>; --effort low|medium|high|xhigh|max; --yolo auto-approves tools)"
+		case "codex":
+			alt.RunCommand = "wy codex run --account " + alt.Key + " --model <id> --task-kind " + k + " \"<prompt>\"  (add --dir <folder>; --effort <level>; read-only: --sandbox workspace-write lets it edit, --yolo removes the sandbox and approvals)"
 		default:
 			alt.RunCommand = "wy " + a.Provider + " run --account " + alt.Key + " --model <id> --task-kind " + k + " \"<prompt>\"  (add --dir <folder>; --effort <level>; --yolo auto-approves tools)"
 		}

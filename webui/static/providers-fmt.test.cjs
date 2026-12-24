@@ -33,6 +33,7 @@ test('providerOf uses a non-empty provider string, else claude', () => {
     { id: 'claude', name: 'Claude' },
     { id: 'grok', name: 'Grok' },
     { id: 'agy', name: 'Antigravity' },
+    { id: 'codex', name: 'Codex' },
   ]);
   assert.equal(providerOf({ provider: 'grok' }), 'grok');
   assert.equal(providerOf({ provider: 'agy' }), 'agy');
@@ -250,4 +251,11 @@ test('providerShort keeps the sidebar badge short', () => {
   assert.equal(providerShort('agy'), 'agy');
   assert.equal(providerShort('grok'), 'Grok');
   assert.equal(providerShort('zeta'), 'zeta');
+});
+
+test('codex: its name, account link and window labels; a local thread has no session link', () => {
+  assert.equal(providerName('codex'), 'Codex');
+  assert.equal(openLink(seat('codex-1', 'codex')), 'https://chatgpt.com/codex');
+  assert.equal(sessionOpenLink({ remote_url: 'https://chatgpt.com/x' }, 'codex'), null);
+  assert.equal(providerWindowLabel({ key: 'codex.5h' }), 'Codex 5h');
 });
