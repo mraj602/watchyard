@@ -12,6 +12,7 @@ Start with [install.md](install.md), then read whatever you need.
 | [android.md](android.md) | The Android app: build, sideload, pair by QR, notifications, widgets, battery settings |
 | [alerts.md](alerts.md) | What notifies you and where: rules, channels, quiet hours, private notifications |
 | [usage.md](usage.md) | Usage limits and analytics, and where the numbers come from |
+| [providers.md](../providers.md) | Grok Build and Antigravity next to Claude Code: accounts, jobs, what is measured |
 | [peers.md](peers.md) | Sessions messaging across accounts and machines; the owner key, step by step |
 | [claude-ai.md](claude-ai.md) | Privacy, risks and how Watchyard talks to claude.ai: sign-ins, the tabs' user agent, opt-in usage reading |
 | [security.md](security.md) | Security and privacy model: what leaves each machine, what the hub stores, threat model |

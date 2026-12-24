@@ -141,7 +141,7 @@ more machines, the phone: [docs/guide/install.md](docs/guide/install.md).
 | Board | The hub's web UI; installs on a phone as a web app; also `wy board` in a terminal and a pane inside Claude Code | Any modern browser | [board](docs/guide/board.md) |
 | Desktop app | One tab per claude.ai account, a usage strip per account, the board in a Hub view | Linux, macOS, Windows | [desktop](docs/guide/desktop.md) |
 | Android app | The board's screens, native notifications with Open, Snooze and Seen, six widgets | Android 12+ | [android](docs/guide/android.md) |
-| Claude Code plugin | Hooks that run `wy hook`, skills for setup, status, accounts and peers | Claude Code | [board](docs/guide/board.md#claude-code-plugin-from-github) |
+| Claude Code plugin | Hooks that run `wy hook`, skills for setup, status, accounts, peers and providers | Claude Code | [board](docs/guide/board.md#claude-code-plugin-from-github) |
 
 ## Documentation
 
@@ -173,8 +173,8 @@ Releases are on [GitHub Releases](https://github.com/mraj602/watchyard/releases)
 
 - GitHub build-provenance attestations for every archive and package.
 
-The Android APK is a separate release, `phone-vX.Y.Z`; the newest is
-[Android 1.0.0](https://github.com/mraj602/watchyard/releases/tag/phone-v1.0.0). The maintainer signs it with their own
+The Android APK is a separate release, `phone-vX.Y.Z` (the newest one is on the
+[releases page](https://github.com/mraj602/watchyard/releases)). The maintainer signs it with their own
 key, whose certificate's SHA-256 fingerprint is `a9e68504609ac2be216a35d787bb3e9d23b5fc66b9c4d939af2678e04724c89f`
 ([Android guide](docs/guide/android.md#verify-the-apk)).
 
@@ -223,7 +223,9 @@ use. In order of priority (plans, not promises; open an issue if one matters to 
 
 1. **More coding agents.** OpenAI Codex CLI, Google Gemini CLI and Antigravity next to Claude
    Code on the same board: the same session states, alerts and per-account limits, wherever the
-   tool exposes them.
+   tool exposes them. Today `wy` can already run Grok Build and Antigravity jobs and show those
+   accounts and their usage ([providers](docs/providers.md)); their sessions are not yet on the
+   board like Claude Code's.
 2. **Better analytics.** Usage, tokens and cost over time per account, provider, project and
    model; when and how often each account hits its limits; forecasts and exports.
 3. **Artifacts across accounts.** Detect which account made each claude.ai artifact (and the

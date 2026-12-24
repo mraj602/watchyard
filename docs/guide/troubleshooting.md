@@ -69,6 +69,7 @@ Other read-only commands that help:
 | 6 | Limits: `too_big`, `rate_limited`, `secret`, `not_text` | Shorten the text, wait for the time it names, remove anything that looks like a key or token |
 | 7 | Not delivered: `unknown_target`, `expired`, `target_gone`, `rejected`, `failed`, `hub_unreachable` | Check the target is running (`wy peers list --all`), the hub is reachable, and the other machine's agent runs |
 | 8 | Queued, not final yet | The other machine's agent is offline; the message waits until its time to live ends |
+| 9 | `held`: not delivered, or written but likely waiting for approval in the receiving session | Check the receiving session; do not treat it as delivered |
 
 A remote target shown as `start (blocked: ...)` means the machines are not owner-certified yet;
 finish the steps in [peers.md](peers.md). Inspect with `wy peers status` and

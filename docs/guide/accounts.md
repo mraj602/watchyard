@@ -335,7 +335,7 @@ Setup installs two things into Claude Code:
   failure and end. Each hook appends one record to the local outbox and exits at once; it
   never blocks Claude Code and never approves or denies anything. The plugin also adds the
   skills `/watchyard:status`, `/watchyard:setup`, `/watchyard:add-account` and the
-  `peers` skill.
+  `peers` and `providers` skills.
 - **A status line wrapper.** `wy statusline` records Claude Code's own limit percentages
   (the `rate_limits` field) once a minute per session and then runs your previous status
   line command unchanged.
