@@ -14,6 +14,17 @@ type UntypedRecord struct {
 	Body                     []byte
 }
 
+// untypedSQL is the query of UntypedRecords for n kinds. The + keeps SQLite off the index on
+// (kind, ts): through it every step would read all records of these kinds, typed ones too,
+// with the write lock held. record_untyped holds only the few untyped ones.
+func untypedSQL(n int) string {
+	return `SELECT r.id, r.device_id, coalesce(d.name, ''), r.ts, r.received_at, r.body
+		FROM record r LEFT JOIN device d ON d.id = r.device_id
+		WHERE r.typed = 0 AND r.type_error IS NULL AND (r.received_at, r.id) > (?, ?)
+			AND +r.kind IN (?` + strings.Repeat(", ?", n-1) + `)
+		ORDER BY r.received_at, r.id LIMIT ?`
+}
+
 // UntypedRecords returns up to n records of kinds that were never typed, after (receivedAt,
 // id), oldest received first.
 func (tx *Tx) UntypedRecords(kinds []string, receivedAt int64, id string, n int) ([]UntypedRecord, error) {
@@ -21,11 +32,7 @@ func (tx *Tx) UntypedRecords(kinds []string, receivedAt int64, id string, n int)
 	for _, k := range kinds {
 		args = append(args, k)
 	}
-	rows, err := tx.QueryContext(tx.ctx, `SELECT r.id, r.device_id, coalesce(d.name, ''), r.ts, r.received_at, r.body
-		FROM record r LEFT JOIN device d ON d.id = r.device_id
-		WHERE r.typed = 0 AND r.type_error IS NULL AND (r.received_at, r.id) > (?, ?)
-			AND r.kind IN (?`+strings.Repeat(", ?", len(kinds)-1)+`)
-		ORDER BY r.received_at, r.id LIMIT ?`, append(args, n)...)
+	rows, err := tx.QueryContext(tx.ctx, untypedSQL(len(kinds)), append(args, n)...)
 	if err != nil {
 		return nil, err
 	}
