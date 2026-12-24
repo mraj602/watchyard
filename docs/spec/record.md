@@ -18,7 +18,12 @@ is fixed by replaying the `record` table.
    `iguana_necktie`, `seven_day_omelette`, `tangelo` and any key added later.
 2. **Unknown kinds are accepted.** A record whose `kind` the hub does not know is stored in
    `record` with `typed = 0` and reported as accepted. Old clients keep working with a new
-   hub, and a new client's records are not lost on an old hub.
+   hub, and a new client's records are not lost on an old hub. After an upgrade the hub types,
+   once and in small batches, the stored records of the kinds it has learned that are safe to
+   apply late: `machine_info`, `account_lease`, `account_verdicts`, `switch_move`,
+   `provider_usage` and `job_outcome` (each keeps the newer fact or stores a record once). It
+   leaves `switch_notice` and `direct_push` untyped, as their alerts' time has passed, and no
+   alert comes of the replay.
 3. **Content never leaves the machine.** The only fields a client removes or shortens are
    the content fields in section 4 (prompts, tool input and output, full assistant
    messages). That list is closed: everything else is kept as Claude Code wrote it.

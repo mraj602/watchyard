@@ -1051,7 +1051,7 @@ func checkSchemaObjects(ctx context.Context, path, dir string) error {
 var importableSettings = map[string]bool{
 	SettingImported: true, AlertKeyPublicURL: true, AlertKeyHubTZ: true, AlertKeyPushSettings: true,
 	AlertKeyBaselineDone: true, "push.vapid_public": true, "pair.ttl_s": true,
-	"app.android_mirror": true, "app.android_repo": true,
+	"app.android_mirror": true, "app.android_repo": true, SettingTypedKinds: true,
 }
 
 // dropUnknownSettings deletes setting rows whose key this hub never writes (and logs them),
