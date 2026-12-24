@@ -202,10 +202,13 @@ type LogEntry struct {
 	Reason    string    `json:"reason,omitempty"`
 	// Rate is the session's burn when it moved (5-hour points per hour; the destination's
 	// moved-burn limit counts it). RateKnown: recorded (a rate of 0 is known too).
-	Rate      float64  `json:"rate,omitempty"`
-	RateKnown bool     `json:"rate_known,omitempty"`
-	Argv      []string `json:"argv,omitempty"`
-	Error     string   `json:"error,omitempty"`
+	Rate      float64 `json:"rate,omitempty"`
+	RateKnown bool    `json:"rate_known,omitempty"`
+	// ExpectEnd: when the moved session is expected to end (its lease's expect_end; absent:
+	// unknown, or an older line).
+	ExpectEnd *time.Time `json:"expect_end,omitempty"`
+	Argv      []string   `json:"argv,omitempty"`
+	Error     string     `json:"error,omitempty"`
 	// ResumedAs: claude resumed a background session under this new session id (a fork); it
 	// goes on there. Warn: the move ran but the resumed session was not seen on the new account.
 	ResumedAs string `json:"resumed_as,omitempty"`
@@ -349,7 +352,11 @@ func (s State) PastIDs(sessionID string, since time.Time) []string {
 func Records(es []LogEntry) []Record {
 	out := make([]Record, 0, len(es))
 	for _, e := range WithForks(es) {
-		out = append(out, Record{Session: e.SessionID, From: e.From, To: e.To, At: e.At, Rate: e.Rate, RateKnown: e.Rate > 0 || e.RateKnown, Alias: e.Alias})
+		r := Record{Session: e.SessionID, From: e.From, To: e.To, At: e.At, Rate: e.Rate, RateKnown: e.Rate > 0 || e.RateKnown, Alias: e.Alias}
+		if e.ExpectEnd != nil {
+			r.ExpectEnd = *e.ExpectEnd
+		}
+		out = append(out, r)
 	}
 	return out
 }

@@ -1458,7 +1458,7 @@ func (w *moveWorld) carryOut(e moveEnv, cfg config.Config, st mover.State, l mov
 	moved, err := mover.Relocate(host, l, t, back, cfg.Account.MoveLaunch, note, log)
 	entry := mover.LogEntry{At: e.now(), SessionID: l.SessionID, Name: l.Name, From: w.keyOfDir[l.Slot], To: t.Key, FromDir: l.Slot, ToDir: t.Dir,
 		Kind: l.Kind, Auto: auto, Reason: reason, Argv: moved.Argv, Rate: mv.Rate, RateKnown: true, Recheck: mv.Recheck,
-		ResumedAs: moved.ResumedAs, Warn: moved.Warn}
+		ResumedAs: moved.ResumedAs, Warn: moved.Warn, ExpectEnd: leaseEnd(e, l.SessionID)}
 	if err != nil {
 		entry.Error = err.Error()
 		_ = st.Append(entry)
@@ -1517,6 +1517,21 @@ func cutBytes(s string, n int) string {
 		return s
 	}
 	return strings.ToValidUTF8(s[:n], "")
+}
+
+// leaseEnd is the expected end on the session's latest lease line that has one (nil: none).
+func leaseEnd(e moveEnv, sid string) *time.Time {
+	ls, _, err := (leases.Ledger{Dir: filepath.Join(e.dirs.State.Path, "next")}).Read(e.now())
+	if err != nil {
+		return nil
+	}
+	var end *time.Time
+	for _, l := range ls {
+		if l.SessionID == sid && l.ExpectEnd != nil {
+			end = l.ExpectEnd
+		}
+	}
+	return end
 }
 
 // moveLease ends the session's lease and leases it on t (setup.md 8.6, Records). The new

@@ -360,6 +360,8 @@ type Record struct {
 	// at the floor and over).
 	Rate      float64
 	RateKnown bool
+	// ExpectEnd: when the session is expected to end (zero: unknown).
+	ExpectEnd time.Time
 	// Alias: the copy of a move under the session id Claude Code resumed it as (a fork): it
 	// carries the session's cooldown, no-return and young state, and is not another move.
 	Alias bool
@@ -430,7 +432,11 @@ func (p Params) unseen(in Input) map[string][]Session {
 	out := map[string][]Session{}
 	for id, r := range last {
 		if !listed[id] && !forked[r.To+" "+r.At.String()] && r.RateKnown && r.To != "" && in.Now.Sub(r.At) < RestartWait {
-			out[r.To] = append(out[r.To], Session{ID: id, Account: r.To, Rate: math.Max(0, r.Rate)})
+			s := Session{ID: id, Account: r.To, Rate: math.Max(0, r.Rate)}
+			if r.ExpectEnd.After(in.Now) { // overrun or unknown: counted as any session without one
+				s.Expected = r.ExpectEnd.Sub(in.Now)
+			}
+			out[r.To] = append(out[r.To], s)
 		}
 	}
 	taken := map[string]bool{} // sessions that answer for a grant
