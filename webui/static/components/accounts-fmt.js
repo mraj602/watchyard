@@ -84,7 +84,7 @@ export function attention(seat, now = Date.now()) {
   return out;
 }
 
-// The most-used window of a seat of any provider (Grok and agy keys are not five_hour or
+// The most-used window of a seat of any provider (Grok, agy and Codex keys are not five_hour or
 // seven_day): { w, used, phase } or null with no reading. Estimate windows are skipped.
 export function tighterAny(seat, now = Date.now()) {
   let best = null;

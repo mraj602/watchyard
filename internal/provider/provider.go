@@ -1,7 +1,7 @@
 // Package provider is the seam between Watchyard and the agent CLIs it can run work on:
-// Claude Code, xAI's Grok Build and Google's Antigravity CLI (agy). One adapter per CLI
+// Claude Code, xAI's Grok Build, Google's Antigravity CLI (agy) and OpenAI's Codex CLI. One adapter per CLI
 // reports the install, the logins, the plan usage, the models and the browser links, so the
-// commands and (later) the hub treat the three the same way (docs/providers.md).
+// commands and (later) the hub treat them the same way (docs/providers.md).
 //
 // Adapters must be cheap or cached, must degrade rather than fail when a CLI cannot report
 // something (Reading.Known false with a note), and must never read credential files or the
@@ -22,10 +22,11 @@ const (
 	Claude ID = "claude"
 	Grok   ID = "grok"
 	Agy    ID = "agy"
+	Codex  ID = "codex"
 )
 
 // IDs lists the known providers in display order.
-var IDs = []ID{Claude, Grok, Agy}
+var IDs = []ID{Claude, Grok, Agy, Codex}
 
 // Valid reports whether id is a known provider.
 func Valid(id ID) bool {
@@ -47,7 +48,7 @@ type Provider interface {
 	// Detect reports whether the CLI is installed (path and version) on this machine.
 	Detect(ctx context.Context) (Install, bool)
 	// Accounts lists the logins this machine has for the provider: one per config folder for
-	// Claude, one ("default") for Grok and agy.
+	// Claude, "default" plus the configured ones for the others.
 	Accounts(ctx context.Context) ([]Account, error)
 	// Usage returns the plan reading of one account. When the provider cannot report it the
 	// reading has Known false and a Note; that is not an error.

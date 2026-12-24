@@ -4,6 +4,7 @@ export const PROVIDERS = [
   { id: 'claude', name: 'Claude' },
   { id: 'grok', name: 'Grok' },
   { id: 'agy', name: 'Antigravity' },
+  { id: 'codex', name: 'Codex' },
 ];
 
 // Listed window keys (providers.md). Any other key uses group and span when both are set.
@@ -14,6 +15,8 @@ const WINDOW_LABEL = {
   'agy.3p.weekly': 'Claude/GPT weekly',
   'grok.local.5h': 'Local spend 5h',
   'grok.local.7d': 'Local spend 7d',
+  'codex.5h': 'Codex 5h',
+  'codex.weekly': 'Codex weekly',
 };
 
 // The one switch for the picker-mode section (Accounts page, "How the picker uses this account").
@@ -62,7 +65,7 @@ export function providerName(id) {
 }
 
 // One tab per provider with a visible seat (hidden !== true), plus claude even at 0.
-// Order: claude, grok, agy, then any other id alphabetically.
+// Order: claude, grok, agy, codex, then any other id alphabetically.
 export function providerTabs(seats) {
   const counts = Object.create(null);
   for (const s of seats || []) {
@@ -104,6 +107,7 @@ export function openLink(seat) {
   if (id === 'claude') return 'https://claude.ai';
   if (id === 'grok') return 'https://grok.com';
   if (id === 'agy') return 'https://antigravity.google.com';
+  if (id === 'codex') return 'https://chatgpt.com/codex';
   return null;
 }
 
@@ -115,7 +119,7 @@ export function sessionProviderOf(session, seatIdx) {
   return known ? providerOf(known.seat) : 'claude';
 }
 
-// Session link for claude and agy only, and only an https remote_url. Grok has none.
+// Session link for claude and agy only, and only an https remote_url. Grok and Codex have none.
 export function sessionOpenLink(session, providerId) {
   if (providerId !== 'claude' && providerId !== 'agy') return null;
   const url = session && session.remote_url;

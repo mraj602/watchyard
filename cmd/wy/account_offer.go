@@ -18,13 +18,13 @@ import (
 	"github.com/mraj602/watchyard/internal/setup/model"
 )
 
-// offerReports reads the grok and agy reports (accounts, usage, models) like `wy providers`
+// offerReports reads the grok, agy and codex reports (accounts, usage, models) like `wy providers`
 // (a seam for tests). A provider that is disabled or not installed is left out.
 var offerReports = func(ctx context.Context, cfg config.Config, dirs paths.Dirs, only string) []provider.Report {
 	e := &setupEnv{home: grokHome(), dirs: dirs}
 	enabled := registerProviders(e, cfg, func(context.Context) ([]model.Folder, error) { return nil, nil })
 	var out []provider.Report
-	for _, id := range []provider.ID{provider.Grok, provider.Agy} {
+	for _, id := range []provider.ID{provider.Grok, provider.Agy, provider.Codex} {
 		if !enabled[id] || (only != "" && string(id) != only) {
 			continue
 		}
@@ -40,7 +40,7 @@ var offerReports = func(ctx context.Context, cfg config.Config, dirs paths.Dirs,
 	return out
 }
 
-// providerHubSeats reads the owner's modes and drains of grok and agy seats from the hub with
+// providerHubSeats reads the owner's modes and drains of grok, agy and codex seats from the hub with
 // this machine's token (a seam for tests). Best effort: no hub, no token or no answer is no
 // hub settings, never an error (the local next.accounts settings still apply).
 var providerHubSeats = func(cfg config.Config, dirs paths.Dirs, now time.Time) []picker.ProviderSeat {
@@ -79,8 +79,8 @@ func hubSeatFor(seats []picker.ProviderSeat, prov, key, label string) *picker.Pr
 	return nil
 }
 
-// nextAlternatives is the "Also available for simpler work" entries: every signed-in grok
-// and agy account (only: one provider), with or without a task kind.
+// nextAlternatives is the "Also available for simpler work" entries: every signed-in grok,
+// agy and codex account (only: one provider), with or without a task kind.
 func nextAlternatives(cfg config.Config, dirs paths.Dirs, s picker.Settings, kind, only string, now time.Time) []picker.Alternative {
 	var in []picker.OfferInput
 	jobPct := recentJobPct(dirs.State.Path, now)
@@ -115,7 +115,7 @@ func nextAlternatives(cfg config.Config, dirs paths.Dirs, s picker.Settings, kin
 	return picker.BuildAlternatives(in, s, kind, cfg.Tasks.Kinds)
 }
 
-// nextProviderOffer is `wy account next --provider grok|agy` without --exec: that provider's
+// nextProviderOffer is `wy account next --provider grok|agy|codex` without --exec: that provider's
 // entries, no Claude table, no lease.
 func nextProviderOffer(e nextEnv, cfg config.Config, s picker.Settings, prov, kind string, asJSON, explain bool) error {
 	alts := nextAlternatives(cfg, e.dirs, s, kind, prov, e.now())
@@ -135,9 +135,10 @@ func nextProviderOffer(e nextEnv, cfg config.Config, s picker.Settings, prov, ki
 	return nil
 }
 
-// recentJobPct is the usual 5-hour quota one agy job of each account uses, per quota group, in
-// percentage points: the median quota_pct of its recorded jobs in the last 7 days. Only agy
-// jobs count (grok has no plan window). It is the burn signal for the projection in the offer.
+// recentJobPct is the usual 5-hour quota one agy or codex job of each account uses, per quota
+// group (codex has one, ""), in percentage points: the median quota_pct of its recorded jobs in
+// the last 7 days. Grok has no plan window. It is the burn signal for the projection in the
+// offer.
 func recentJobPct(stateDir string, now time.Time) map[string]map[string]float64 {
 	list, err := jobs.Open(stateDir).List()
 	if err != nil {
@@ -145,10 +146,13 @@ func recentJobPct(stateDir string, now time.Time) map[string]map[string]float64 
 	}
 	by := map[string]map[string][]float64{}
 	for _, o := range list {
-		if o.Provider != "agy" || o.QuotaPct == nil || *o.QuotaPct <= 0 || now.Sub(o.StartedAt) > 7*24*time.Hour {
+		if o.Provider != "agy" && o.Provider != "codex" || o.QuotaPct == nil || *o.QuotaPct <= 0 || now.Sub(o.StartedAt) > 7*24*time.Hour {
 			continue
 		}
-		k, g := "agy/"+o.Account, agyprov.QuotaGroup(o.Model)
+		k, g := o.Provider+"/"+o.Account, ""
+		if o.Provider == "agy" {
+			g = agyprov.QuotaGroup(o.Model)
+		}
 		if by[k] == nil {
 			by[k] = map[string][]float64{}
 		}

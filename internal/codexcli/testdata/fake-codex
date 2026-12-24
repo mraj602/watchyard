@@ -1,0 +1,43 @@
+#!/bin/sh
+# A stand-in for codex, written from the public source at rust-v0.180.0 (exec_events.rs,
+# app-server-protocol). Not a recording of the real CLI. Settings, all optional:
+#   FAKE_CODEX_LOG    append each call (arguments, CODEX_HOME, stdin of exec) to this file
+#   FAKE_CODEX_STATE  a folder; the second rate limit read in it answers limits-after.json
+#   FAKE_CODEX_LOGIN  chatgpt (default), apikey or none
+#   FAKE_CODEX_EXEC   the fixture exec prints (default exec.jsonl); exit 1 for exec-failed.jsonl
+d=$(dirname "$0")
+[ -n "$FAKE_CODEX_LOG" ] && echo "call:$* home:$CODEX_HOME" >>"$FAKE_CODEX_LOG"
+case "$1" in
+--version) echo "codex-cli 0.180.0" ;;
+login)
+  case "${FAKE_CODEX_LOGIN:-chatgpt}" in
+  none) echo "Not logged in" >&2; exit 1 ;;
+  apikey) echo "API key configured - sk-proj-***abcde" >&2 ;;
+  *) echo "Logged in using ChatGPT" >&2 ;;
+  esac ;;
+app-server)
+  echo '{"method":"configWarning","params":{"summary":"a notification to skip"}}'
+  while IFS= read -r line; do
+    case "$line" in
+    *'"method":"initialize"'*) echo '{"id":1,"result":{"userAgent":"codex","codexHome":"/x","platformFamily":"unix","platformOs":"linux"}}' ;;
+    *'"method":"account/read"'*)
+      if [ "$FAKE_CODEX_LOGIN" = apikey ]; then echo '{"id":2,"result":{"account":{"type":"apiKey"},"requiresOpenaiAuth":true}}'
+      else cat "$d/account.json"; fi ;;
+    *'"method":"account/rateLimits/read"'*)
+      if [ "$FAKE_CODEX_LOGIN" = apikey ]; then echo '{"id":3,"error":{"code":-32600,"message":"chatgpt authentication required to read rate limits"}}'
+      elif [ -n "$FAKE_CODEX_STATE" ] && [ -f "$FAKE_CODEX_STATE/read" ]; then cat "$d/limits-after.json"
+      else [ -n "$FAKE_CODEX_STATE" ] && : >"$FAKE_CODEX_STATE/read"; cat "$d/limits.json"; fi ;;
+    *'"method":"model/list"'*) cat "$d/models.json" ;;
+    esac
+  done ;;
+exec)
+  if [ -n "$FAKE_CODEX_LOG" ]; then
+    for a in "$@"; do echo "arg:$a" >>"$FAKE_CODEX_LOG"; done
+    echo "stdin:$(cat)" >>"$FAKE_CODEX_LOG"
+  else cat >/dev/null; fi
+  f=${FAKE_CODEX_EXEC:-exec.jsonl}
+  cat "$d/$f"
+  [ "$f" = exec-failed.jsonl ] && exit 1
+  exit 0 ;;
+*) exit 9 ;;
+esac

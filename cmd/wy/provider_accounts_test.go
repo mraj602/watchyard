@@ -153,7 +153,7 @@ func TestBuildAdviceListsEachAccount(t *testing.T) {
 			got = append(got, r)
 		}
 	}
-	want := []row{{"agy", "default", 0, 0, false}, {"agy", "work", 0, 75, true},
+	want := []row{{"agy", "default", 0, 0, false}, {"agy", "work", 0, 75, true}, {"codex", "default", 0, 0, false},
 		{"grok", "default", 2, 0, false}, {"grok", "two", 1, 40, true}}
 	if len(got) != len(want) {
 		t.Fatalf("rows %+v", got)

@@ -653,7 +653,7 @@ paths:
         - name: provider
           in: query
           description: >-
-            Only the seats of this agent CLI (claude, grok, agy; docs/providers.md). Default all.
+            Only the seats of this agent CLI (claude, grok, agy, codex; docs/providers.md). Default all.
             `wy account next` keeps only Claude seats whatever is asked.
           schema: {type: string}
       responses:
@@ -2528,7 +2528,7 @@ components:
         provider:
           type: string
           description: >-
-            The agent CLI this login belongs to (docs/providers.md): claude, or grok / agy for a
+            The agent CLI this login belongs to (docs/providers.md): claude, or grok / agy / codex for a
             seat made by provider_usage (record.md 4.14). An older hub leaves it out: read that as
             claude.
         open_url:
@@ -2777,7 +2777,7 @@ components:
         label: {type: [string, "null"]}
         mode: {type: [string, "null"], enum: [protected, aggressive, "off", null], description: "The seat's hub setting for the picker (Seat.mode); null: not chosen."}
         drain_until: {type: [string, "null"], format: date-time, description: "Seat.drain_until."}
-        provider: {type: string, description: "Seat.provider: claude, grok or agy. An older hub leaves it out (claude)."}
+        provider: {type: string, description: "Seat.provider: claude, grok, agy or codex. An older hub leaves it out (claude)."}
         windows:
           type: array
           items: {$ref: "#/components/schemas/Window"}

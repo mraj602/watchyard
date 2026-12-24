@@ -47,7 +47,7 @@ const (
 var (
 	taskKindRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 	// capModelRe is "<provider>/<model>"; model ids may hold dots (grok-4.7).
-	capModelRe = regexp.MustCompile(`^(claude|grok|agy)/[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$`)
+	capModelRe = regexp.MustCompile(`^(claude|grok|agy|codex)/[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$`)
 )
 
 func init() {
@@ -138,7 +138,7 @@ func isCapabilityField(f string) bool {
 }
 
 func capabilityKeyUsage() error {
-	return fmt.Errorf("usage: capability.<claude|grok|agy>/<model>.<field> <value> (fields: %s)", strings.Join(capabilityFields, ", "))
+	return fmt.Errorf("usage: capability.<claude|grok|agy|codex>/<model>.<field> <value> (fields: %s)", strings.Join(capabilityFields, ", "))
 }
 
 func parseCapabilityField(key, field, v string) (any, error) {
@@ -166,7 +166,7 @@ func taskDefaultKey(key string) (kind string, ok bool) {
 
 func parseTaskDefault(key, v string) (any, error) {
 	if !capModelRe.MatchString(v) {
-		return nil, fmt.Errorf("%s: want <claude|grok|agy>/<model>, got %q", key, v)
+		return nil, fmt.Errorf("%s: want <claude|grok|agy|codex>/<model>, got %q", key, v)
 	}
 	return v, nil
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/mraj602/watchyard/internal/agycli"
 	"github.com/mraj602/watchyard/internal/clientenv"
+	"github.com/mraj602/watchyard/internal/codexcli"
 	"github.com/mraj602/watchyard/internal/config"
 	"github.com/mraj602/watchyard/internal/grokcli"
 	"github.com/mraj602/watchyard/internal/jobs"
@@ -18,10 +19,10 @@ import (
 const maxProviderKinds = 6
 
 // ProvidersLine is the one short factual line [hook] providers_line (on by default) adds at
-// SessionStart, saying grok and agy are available for simple work (`wy account next` lists them) and pointing at `wy fit` and the providers skill for the matrix: the
+// SessionStart, saying which other CLIs are available for simple work (`wy account next` lists them) and pointing at `wy fit` and the providers skill for the matrix: the
 // providers that are enabled and installed here and, per task kind with judged jobs, each provider's pass rate (left
 // out under min_samples) and the number of judged jobs. It is "" when that is Claude
-// alone. It reads only <state>/jobs (and looks for the grok and agy programs) and says nothing
+// alone. It reads only <state>/jobs (and looks for the other programs) and says nothing
 // about quality.
 func ProvidersLine(env *clientenv.Env, now time.Time) string {
 	cfg := env.Config
@@ -47,7 +48,15 @@ func ProvidersLine(env *clientenv.Env, now time.Time) string {
 			}
 		}
 	}
-	line += " Claude is the pick; grok and agy are never picked automatically but are available for simple or short work:" +
+	others := on[1:] // Claude is first whenever its provider is on
+	if on[0] != "claude" {
+		others = on
+	}
+	names, verb := others[len(others)-1], "is"
+	if n := len(others); n > 1 {
+		names, verb = strings.Join(others[:n-1], ", ")+" and "+names, "are"
+	}
+	line += " Claude is the pick; " + names + " " + verb + " never picked automatically but " + verb + " available for simple or short work:" +
 		" `wy account next` lists them with limits, models and run commands."
 	return line + " What each is good at, per account and task kind: `wy fit` (providers skill)."
 }
@@ -69,6 +78,8 @@ func providerInstalled(id, bin string) bool {
 		_, err = grokcli.Locate(home)
 	case "agy":
 		_, err = agycli.Locate(home)
+	case "codex":
+		_, err = codexcli.Locate(home)
 	}
 	return err == nil
 }

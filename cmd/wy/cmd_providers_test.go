@@ -119,11 +119,11 @@ func TestAccountListProvidersJSON(t *testing.T) {
 		Enabled   bool   `json:"enabled"`
 		Installed bool   `json:"installed"`
 	}
-	if err := json.Unmarshal(obj["providers"], &reps); err != nil || len(reps) != 3 ||
-		reps[0].ID != "claude" || reps[1].ID != "grok" || reps[2].ID != "agy" {
+	if err := json.Unmarshal(obj["providers"], &reps); err != nil || len(reps) != 4 ||
+		reps[0].ID != "claude" || reps[1].ID != "grok" || reps[2].ID != "agy" || reps[3].ID != "codex" {
 		t.Fatalf("providers: %v %+v", err, reps)
 	}
-	if !reps[0].Installed || reps[1].Installed || reps[2].Installed {
+	if !reps[0].Installed || reps[1].Installed || reps[2].Installed || reps[3].Installed {
 		t.Fatalf("installed: %+v", reps)
 	}
 	// Text mode without agy or grok: no provider lines.
@@ -142,8 +142,11 @@ func TestProvidersCommand(t *testing.T) {
 
 	out := s.mustWy(t, "providers", "--json")
 	var reps []map[string]any
-	if err := json.Unmarshal([]byte(out), &reps); err != nil || len(reps) != 3 {
+	if err := json.Unmarshal([]byte(out), &reps); err != nil || len(reps) != 4 {
 		t.Fatalf("providers --json: %v\n%s", err, out)
+	}
+	if reps[3]["id"] != "codex" || reps[3]["installed"] != false {
+		t.Fatalf("codex report: %v", reps[3])
 	}
 	for i, id := range []string{"claude", "grok", "agy"} {
 		if reps[i]["id"] != id || reps[i]["enabled"] != true || reps[i]["installed"] != true {

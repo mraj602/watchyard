@@ -261,3 +261,23 @@ func TestProviderUsageFutureReading(t *testing.T) {
 		t.Fatalf("a future reading blocked the next: %s %d", reading, at)
 	}
 }
+
+// A codex account and job need no schema change: the seat is marked codex and the job row
+// is typed.
+func TestCodexRecordsAreTyped(t *testing.T) {
+	f := newFixture(t)
+	m := "m_" + record.NewID(t0)
+	d := f.device("laptop", m)
+	used := 12.0
+	seat := record.ProviderSeat("codex", "u0123456789abcdef")
+	f.ingest(d, usageRec(t, m, t0, seat, record.ProviderUsagePayload{Provider: "codex", Account: "default",
+		Reading: &provider.Reading{Known: true, At: t0, Windows: []provider.Window{{Key: "codex.5h", Span: "5h", UsedPct: &used}}}}))
+	if _, prov := seatProvider(f, "codex:u0123456789abcdef"); prov != "codex" {
+		t.Fatalf("provider %q", prov)
+	}
+	f.ingest(d, outcomeRec(t, m, t0, jobs.Outcome{Schema: jobs.Schema, RecordID: "job_" + record.NewID(t0)[:20], Machine: m,
+		Provider: "codex", Source: jobs.SourceLane, StartedAt: t0, UpdatedAt: t0}))
+	if n := f.count(`SELECT count(*) FROM job_outcome WHERE provider = 'codex'`); n != 1 {
+		t.Fatalf("%d codex jobs", n)
+	}
+}

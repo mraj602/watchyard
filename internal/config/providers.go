@@ -9,7 +9,7 @@ import (
 )
 
 // ProviderConfig is one [providers.<id>] table: the settings of one agent CLI Watchyard
-// can run work on (claude, grok, agy; docs/providers.md). Every field is optional; Provider
+// can run work on (claude, grok, agy, codex; docs/providers.md). Every field is optional; Provider
 // resolves the defaults.
 type ProviderConfig struct {
 	Enabled      *bool  `toml:"enabled"`
@@ -23,8 +23,8 @@ type ProviderConfig struct {
 	// the standalone remote-control daemon.
 	RemoteControl *bool `toml:"remote_control"`
 	// Accounts are per-account display overrides keyed by the provider's account key
-	// (the folder for Claude, "default" for grok and agy). grok and agy accounts besides
-	// "default" need a home.
+	// (the folder for Claude, "default" for the others). Their accounts besides "default" need
+	// a home.
 	Accounts map[string]ProviderAccount `toml:"accounts"`
 }
 
@@ -33,8 +33,8 @@ type ProviderAccount struct {
 	Label  string `toml:"label"`
 	Colour string `toml:"colour"`
 	// Home is the account's data folder for grok (GROK_HOME, "~/.grok-2") and agy (the HOME
-	// the CLI runs with, so its data lives in <home>/.gemini/antigravity-cli). "" is the
-	// CLI's own folder. Claude accounts are folders already and ignore it.
+	// the CLI runs with, so its data lives in <home>/.gemini/antigravity-cli) and codex
+	// (CODEX_HOME, "~/.codex-2"). "" is the CLI's own folder. Claude accounts are folders already and ignore it.
 	Home string `toml:"home"`
 }
 
@@ -42,7 +42,7 @@ type ProviderAccount struct {
 const DefaultAccount = "default"
 
 // ProviderIDs are the provider ids config accepts, in display order.
-var ProviderIDs = []string{"claude", "grok", "agy"}
+var ProviderIDs = []string{"claude", "grok", "agy", "codex"}
 
 // ResolvedProvider is a [providers.<id>] table with its defaults filled in.
 type ResolvedProvider struct {
@@ -60,12 +60,13 @@ var providerOpenURL = map[string]string{
 	"claude": "https://claude.ai",
 	"grok":   "https://grok.com",
 	"agy":    "https://antigravity.google.com",
+	"codex":  "https://chatgpt.com/codex",
 }
 
-var providerUsagePoll = map[string]time.Duration{"agy": 5 * time.Minute}
+var providerUsagePoll = map[string]time.Duration{"agy": 5 * time.Minute, "codex": 5 * time.Minute}
 
 // Provider returns the settings of provider id over its defaults: enabled, the CLI found on
-// PATH (Bin ""), the provider's web origin as open_url, a 5-minute usage poll for agy and
+// PATH (Bin ""), the provider's web page as open_url, a 5-minute usage poll for agy and codex and
 // remote_control on.
 func (c Config) Provider(id string) ResolvedProvider {
 	r := ResolvedProvider{ID: id, Enabled: true, OpenURL: providerOpenURL[id],

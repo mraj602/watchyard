@@ -60,7 +60,7 @@ type UsageSeat struct {
 	// Calibration is the seat's calibration factors as the hub's calibration job stored them
 	// (api.yaml Calibration), null before its first run for the seat.
 	Calibration json.RawMessage `json:"calibration"`
-	// Provider is the agent CLI the seat is a login of ("claude", "grok", "agy").
+	// Provider is the agent CLI the seat is a login of ("claude", "grok", "agy", "codex").
 	Provider string `json:"provider"`
 }
 

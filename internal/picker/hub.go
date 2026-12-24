@@ -266,13 +266,13 @@ func (h HubClient) FetchProviderSeats(ctx context.Context, now time.Time) ([]Pro
 			DrainUntil *time.Time `json:"drain_until"`
 		} `json:"seats"`
 	}
-	q := url.Values{"since": {now.Add(-time.Minute).UTC().Format(time.RFC3339)}, "provider": {"grok,agy"}}
+	q := url.Values{"since": {now.Add(-time.Minute).UTC().Format(time.RFC3339)}, "provider": {"grok,agy,codex"}}
 	if err := h.get(ctx, "/v1/usage?"+q.Encode(), &doc); err != nil {
 		return nil, err
 	}
 	var out []ProviderSeat
 	for _, x := range doc.Seats {
-		if x.Provider != "grok" && x.Provider != "agy" {
+		if x.Provider != "grok" && x.Provider != "agy" && x.Provider != "codex" {
 			continue
 		}
 		ps := ProviderSeat{ID: x.ID, Account: x.Account, Provider: x.Provider, DrainUntil: x.DrainUntil}

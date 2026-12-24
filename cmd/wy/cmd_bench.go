@@ -25,7 +25,7 @@ import (
 )
 
 const benchUsage = `usage: wy bench run [--suite DIR] [--provider P [--model M]]... [--dry-run] [--json]
-Runs every task of a benchmark suite on each named provider (grok or agy) in a fresh scratch
+Runs every task of a benchmark suite on each named provider (grok, agy or codex) in a fresh scratch
 copy of the task's repo, runs the task's check script, and records one job per run
 (source=bench, judged by the test). --suite defaults to the bench folder in the config
 folder; examples/bench in the source tree is a starting point. A --model applies to the
@@ -55,6 +55,11 @@ var benchRunner = func(ctx context.Context, r bench.Run, t bench.Task, dir strin
 		if err := runAgyRun(flags, &out, &errb); err != nil {
 			return benchJobID(out.Bytes()), withStderr(err, &errb)
 		}
+	case "codex":
+		// The scratch copy of a task repo need not be a git repository.
+		if err := runCodexRun(append([]string{"--skip-git-repo-check"}, flags...), &out, &errb); err != nil {
+			return benchJobID(out.Bytes()), withStderr(err, &errb)
+		}
 	default:
 		return "", fmt.Errorf("wy bench does not run provider %q", r.Provider)
 	}
@@ -72,7 +77,7 @@ func withStderr(err error, b *bytes.Buffer) error {
 	return err
 }
 
-// benchJobID reads the job id out of a run's --json output (grok: job_id; agy: job.record_id).
+// benchJobID reads the job id out of a run's --json output (grok: job_id; agy and codex: job.record_id).
 func benchJobID(b []byte) string {
 	var v struct {
 		JobID string `json:"job_id"`
@@ -139,7 +144,7 @@ func runBench(args []string, stdout, stderr io.Writer) error {
 	dry := fs.Bool("dry-run", false, "print the plan and the estimated cost only")
 	asJSON := fs.Bool("json", false, "print the result as JSON")
 	var targets []bench.Target
-	fs.Func("provider", "provider to run the tasks on (grok or agy); repeatable", func(v string) error {
+	fs.Func("provider", "provider to run the tasks on (grok, agy or codex); repeatable", func(v string) error {
 		targets = append(targets, bench.Target{Provider: v})
 		return nil
 	})
@@ -164,15 +169,15 @@ func runBench(args []string, stdout, stderr io.Writer) error {
 		return errUsage
 	}
 	if len(targets) == 0 {
-		return badArg(errors.New("name at least one --provider (grok or agy); wy bench never picks a provider"))
+		return badArg(errors.New("name at least one --provider (grok, agy or codex); wy bench never picks a provider"))
 	}
 	for _, t := range targets {
 		switch t.Provider {
-		case "grok", "agy":
+		case "grok", "agy", "codex":
 		case "claude":
 			return badArg(errors.New("wy bench does not run claude; record Claude runs with `wy job record`"))
 		default:
-			return badArg(fmt.Errorf("unknown provider %q (want grok or agy)", t.Provider))
+			return badArg(fmt.Errorf("unknown provider %q (want grok, agy or codex)", t.Provider))
 		}
 	}
 	e, err := openJobEnv()
