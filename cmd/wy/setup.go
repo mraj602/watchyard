@@ -387,6 +387,14 @@ func setupMain(ctx context.Context, e *setupEnv, args []string) error {
 	if f.dryRun {
 		return show()
 	}
+	// Before anything changes: a settings file the plan edits and cannot parse would only be
+	// found half way, and rolled back.
+	if broken := plan.BrokenSettings(st, p); len(broken) > 0 {
+		if err := show(); err != nil {
+			return err
+		}
+		return exitWith(exitNeedsPerson, fmt.Errorf("nothing changed: %s", strings.Join(broken, "; ")))
+	}
 	if c.ExpectPlan != "" && c.ExpectPlan != p.PlanID {
 		if err := show(); err != nil {
 			return err

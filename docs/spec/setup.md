@@ -635,6 +635,10 @@ run, and restoring it would undo a login refresh.
 6. Logins (interactive only), one folder at a time.
 7. `wy doctor`, summary, mark the set `applied`, update the ledger.
 
+A `settings.json` that is not a JSON object (comments and trailing commas included: Claude Code
+refuses them too) and that the plan would edit, itself or through `claude plugin ...`, is a `!`
+line of the plan with the file and line. Applying such a plan changes nothing and exits 3.
+
 ### 6.3 Output formats
 
 **Text** (the dry run and the screen before "Apply?"). Sections in apply order; one line per
