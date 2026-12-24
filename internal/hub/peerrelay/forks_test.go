@@ -53,9 +53,11 @@ func TestDirectoryForkedSession(t *testing.T) {
 		}
 		for i, m := range []struct{ machine, from, to string }{{desk, first, second}, {desk, second, third},
 			// Another machine cannot claim a session of this one as its own session's past.
-			{other, third, "44444444-else"}} {
+			{other, third, "44444444-else"},
+			// Nor hide its true past by naming it as what its own session became.
+			{other, "44444444-else", third}} {
 			body, _ := json.Marshal(map[string]any{"payload": map[string]any{"session_id": m.from, "resumed_as": m.to}})
-			if _, _, err := tx.InsertRecord(store.RawRecord{ID: m.to, DeviceID: "dev_d", MachineID: m.machine, Kind: "switch_move",
+			if _, _, err := tx.InsertRecord(store.RawRecord{ID: m.from + m.to, DeviceID: "dev_d", MachineID: m.machine, Kind: "switch_move",
 				V: 1, TS: ms + int64(i), ReceivedAt: ms, Body: body}); err != nil {
 				return err
 			}

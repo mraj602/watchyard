@@ -151,8 +151,21 @@ func (r *Relay) Directory(ctx context.Context) ([]peers.WireSession, error) {
 	if err != nil {
 		return nil, err
 	}
-	return r.wireSessions(ctx, ss)
+	forks, err := r.forks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return r.wireSessions(ctx, ss, forks)
 }
+
+// forks are the moves of the directory window that resumed a session under a new id.
+func (r *Relay) forks(ctx context.Context) (map[string]store.PeerFork, error) {
+	return r.Store.PeerForks(ctx, r.Now().Add(-DirectoryWindow).UnixMilli())
+}
+
+// maxPastIDs is the most earlier ids listed for one session: a machine writes its own move
+// records, and the directory goes to every machine in one frame.
+const maxPastIDs = 50
 
 // maxEnded is the most ended sessions one Find is answered with.
 const maxEnded = 5
@@ -164,10 +177,14 @@ func (r *Relay) ended(ctx context.Context, find string) ([]peers.WireSession, er
 	if err != nil {
 		return nil, err
 	}
+	forks, err := r.forks(ctx) // once: it reads every move of the window
+	if err != nil {
+		return nil, err
+	}
 	var out []peers.WireSession
 	for _, s := range ss {
 		// One at a time: ended sessions that shared a name must not take -2 suffixes.
-		ws, err := r.wireSessions(ctx, []store.PeerSession{s})
+		ws, err := r.wireSessions(ctx, []store.PeerSession{s}, forks)
 		if err != nil {
 			return nil, err
 		}
@@ -184,16 +201,12 @@ func (r *Relay) ended(ctx context.Context, find string) ([]peers.WireSession, er
 }
 
 // wireSessions names the sessions of ss as the directory shows them.
-func (r *Relay) wireSessions(ctx context.Context, ss []store.PeerSession) ([]peers.WireSession, error) {
+func (r *Relay) wireSessions(ctx context.Context, ss []store.PeerSession, forks map[string]store.PeerFork) ([]peers.WireSession, error) {
 	agents, err := r.Store.AgentDevices(ctx)
 	if err != nil {
 		return nil, err
 	}
 	tags, err := r.Store.PeerTags(ctx)
-	if err != nil {
-		return nil, err
-	}
-	forks, err := r.Store.PeerForks(ctx, r.Now().Add(-DirectoryWindow).UnixMilli())
 	if err != nil {
 		return nil, err
 	}
@@ -241,7 +254,7 @@ func (r *Relay) wireSessions(ctx context.Context, ss []store.PeerSession) ([]pee
 		// A move that resumed it under a new session id (a fork) left the old id behind, on
 		// the same machine: the old id and the old handle name this session (peers.md 3.3).
 		seen := map[string]bool{s.ID: true}
-		for cur := s.ID; ; {
+		for cur := s.ID; len(w.PastIDs) < maxPastIDs; {
 			f, ok := forks[cur]
 			if !ok || f.Machine != s.MachineID || seen[f.ID] {
 				break

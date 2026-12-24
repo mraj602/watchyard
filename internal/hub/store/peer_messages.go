@@ -80,12 +80,13 @@ type PeerFork struct {
 }
 
 // PeerForks maps each new session id to the one before it, from the switch_move records
-// since sinceMS that carry resumed_as (record.md 4.13). The old session must be one of the
-// sending machine's own.
+// since sinceMS that carry resumed_as (record.md 4.13). Both sessions must be the sending
+// machine's own: a record of another machine neither adds an id nor replaces a true one.
 func (s *Store) PeerForks(ctx context.Context, sinceMS int64) (map[string]PeerFork, error) {
 	rows, err := s.r.QueryContext(ctx, `SELECT json_extract(r.body, '$.payload.resumed_as'), o.id, o.machine_id,
 		coalesce(se.account_uuid, ''), coalesce(se.label, '')
 		FROM record r JOIN session o ON o.id = json_extract(r.body, '$.payload.session_id') AND o.machine_id = r.machine_id
+		JOIN session n ON n.id = json_extract(r.body, '$.payload.resumed_as') AND n.machine_id = r.machine_id
 		LEFT JOIN seat se ON se.id = o.seat_id
 		WHERE r.kind = 'switch_move' AND r.ts >= ? AND json_extract(r.body, '$.payload.resumed_as') IS NOT NULL
 		ORDER BY r.ts`, sinceMS)
