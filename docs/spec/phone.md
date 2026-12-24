@@ -245,7 +245,8 @@ serves it, `/v1/peers/messages` through the hub client (`matrix`, `editMatrix`, 
 /v1/peers/pause`; one tap pauses; turning it off is disabled with a note, because resuming widens
 and a phone is never an owner session); the matrix as a grid of senders (rows) and receivers
 (columns) with the version, signer and `max_turns` in the header; the audit list (what, who, a
-metadata line, age) and the message list when served. **A tapped cell can only narrow**: both
+metadata line, age) and the message list when served. Rows and columns are Claude accounts only
+(a Grok or Antigravity account cannot be a peer, peers.md 3.1). **A tapped cell can only narrow**: both
 ways offers one way either way or none, one way offers none, none offers nothing; each is a
 `PUT /v1/peers/matrix` `edit` with `base_version` and `deny` entries only, never `allow`
 (`narrowings` in `src/lib/format/peers.ts`). Allowing a pair, same account on and resume are on

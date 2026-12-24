@@ -6,6 +6,10 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Phone Peers: no rows for Grok and Antigravity accounts**, which cannot be peers (as on the board).
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

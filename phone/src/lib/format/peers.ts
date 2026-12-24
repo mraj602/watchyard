@@ -12,8 +12,11 @@ export interface PeerAccount {
   label: string;
 }
 
-/** The rows and columns: visible seats first, then accounts only the matrix names. */
-export function peerAccounts(seats: Pick<Seat, 'account' | 'label' | 'email' | 'hidden'>[], matrix: Pick<PeerMatrix, 'accounts' | 'allow'>): PeerAccount[] {
+/**
+ * The rows and columns: visible Claude seats first (a Grok or Antigravity account can't be a
+ * peer, peers.md 3.1), then accounts only the matrix names.
+ */
+export function peerAccounts(seats: Pick<Seat, 'account' | 'label' | 'email' | 'hidden' | 'provider'>[], matrix: Pick<PeerMatrix, 'accounts' | 'allow'>): PeerAccount[] {
   const out: PeerAccount[] = [];
   const seen = new Set<string>();
   const add = (account: string | undefined, label?: string | null) => {
@@ -21,7 +24,7 @@ export function peerAccounts(seats: Pick<Seat, 'account' | 'label' | 'email' | '
     seen.add(account);
     out.push({ account, label: label || matrix.accounts?.[account] || account.slice(0, 8) });
   };
-  for (const s of seats) if (!s.hidden) add(s.account, s.label || s.email);
+  for (const s of seats) if (!s.hidden && (s.provider || 'claude') === 'claude') add(s.account, s.label || s.email);
   for (const p of matrix.allow) {
     add(p[0]);
     add(p[1]);
