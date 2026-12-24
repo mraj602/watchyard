@@ -6,6 +6,15 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **OpenAI Codex CLI as a provider** (#13; docs/providers.md, Codex). `wy providers` shows it
+  with its accounts, 5-hour and weekly limits and models; `wy codex run` runs a job
+  headlessly and records it; `wy codex account add` adds a further `CODEX_HOME`;
+  `wy account next`, `wy fit`, `wy bench run`, the hub and the boards list it next to Grok and
+  Antigravity. Written from Codex's public source (0.180.0) and not yet run against the real
+  CLI. Update the hub before the machines.
+
 ### Fixed
 
 - `wy account next` with `--provider` passed an account's label (`agy`, `grok`) to `--account`,

@@ -379,15 +379,16 @@ A hub before this release stores both kinds untyped and shows nothing new; a hub
 grok and agy but not codex shows codex seats and stores codex jobs untyped (update the hub
 first).
 
-## Picker settings for grok and agy
+## Picker settings for grok, agy and codex
 
-A grok or agy account takes the same picker mode as a Claude one: the owner's mode on the board
+A grok, agy or codex account takes the same picker mode as a Claude one: the owner's mode on the board
 (hub `seat.pick_mode`, `pick_off`, `drain_until`; set with `PATCH /v1/accounts/{seat}`, which
-already accepts any provider's seat) or `next.accounts.<key>.mode` on this machine (the machine
+already accepts any provider's seat) or `next.accounts.<label>.mode` on this machine, by the
+account's label (`agy`, `codex`, ...) or email, not its key `default` (the machine
 wins, then the hub). Nothing new is stored on the hub, so there is **no schema migration**. Caps
 stay in local config (`next.accounts.<key>.cap_5h`, `cap_7d`, `reserve_pct`), as for Claude.
 
-| Mode | Effect on `wy account next --provider grok\|agy` (and the "Also available" entries) |
+| Mode | Effect on `wy account next --provider grok\|agy\|codex` (and the "Also available" entries) |
 |---|---|
 | normal (none) | offered and picked while it has room; most room first |
 | protected | picked only when named (`--account K`) or when no other account of that provider can take the job. Its 5h and weekly windows get the protected caps (60 and 70) |
@@ -397,12 +398,13 @@ stay in local config (`next.accounts.<key>.cap_5h`, `cap_7d`, `reserve_pct`), as
 
 Caps apply only to windows that exist and are measured. **agy** has a 5h and a weekly window
 per quota group (Gemini; Claude and GPT), and each is capped on its own: an account is not
-usable when every group is at or over its cap. **grok** has no plan window (usage is not
+usable when every group is at or over its cap. **codex** has a 5h and a weekly window in one
+group. **grok** has no plan window (usage is not
 reported), so there is nothing to cap: a `cap_5h` set on a grok account is ignored and the
 entry says so ("a cap is set but grok has no plan window to cap"). `hours`, `days` and
 `exclude` do not apply to provider accounts.
 
-`wy account next --provider grok|agy --exec` picks the account by these rules (`--account K`
+`wy account next --provider grok|agy|codex --exec` picks the account by these rules (`--account K`
 names one) and passes it to `wy <provider> run --account K`. `wy agy run` itself is not gated:
 run directly, it does what it is told. With no signed-in account seen, `--exec` launches as
 before.
@@ -434,17 +436,17 @@ These read the job records described under Jobs. They give facts only; quality s
 - `wy account next --task-kind K` adds an `advice` block: per provider and model, the judged
   jobs of that kind, the pass rate (blank under `tasks.min_samples`), median cost and minutes,
   sorted by provider. The Claude pick is the same with or without it. `--provider P` is valid
-  alone it prints that provider's entry; with `--exec` (which needs `--task-kind`) and `grok` or `agy` it runs `wy grok run` or
-  `wy agy run` with the task kind, and only when `next.may_launch = true` (default false). A
+  alone it prints that provider's entry; with `--exec` (which needs `--task-kind`) and `grok`, `agy` or `codex` it runs that
+  `wy <provider> run` with the task kind, and only when `next.may_launch = true` (default false). A
   non-Claude provider is never picked automatically, but every `wy account next` output ends
   with an "Also available for simpler work" section (JSON: `alternatives`) listing each
-  signed-in grok and agy account with limits, models and run commands.
+  signed-in grok, agy and codex account with limits, models and run commands.
 - `wy fit [--task-kind] [--provider] [--window] [--hub] [--json]` shows one row per provider,
   model and task kind from `<state>/jobs/outcomes.jsonl`, or from the hub's `GET /v1/fit` with
   `--hub`.
 - `wy bench run` loads a suite (`suite.toml`, task folders with `task.toml`, `prompt.md`,
   `check.sh` and an optional `repo/`; see `examples/bench`). It copies each task repo into
-  `<state>/tmp`, runs the named providers (grok and agy only; Claude jobs are recorded with
+  `<state>/tmp`, runs the named providers (grok, agy and codex only; Claude jobs are recorded with
   `wy job record`), runs the check with `BENCH_TASK_DIR` set and records a `source=bench` job
   with a `test` verdict. A plan over the suite's `spend_cap_usd` exits 2 and runs nothing;
   reaching the cap mid-run skips the rest. `--dry-run` prints the plan. The default suite is
