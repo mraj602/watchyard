@@ -10,6 +10,8 @@ All notable changes to Watchyard are recorded here. The format follows
 
 - **Phone: a failed Seen, Snooze or setting said `POST /v1/…: 500`**; it now says what did not
   happen in plain words.
+- **Phone Analytics dated top sessions by UTC**: they now use the hub's time zone, as the rest of
+  the report does.
 
 ## [1.4.0] - 2026-12-22
 
