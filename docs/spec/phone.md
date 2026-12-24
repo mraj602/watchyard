@@ -282,7 +282,8 @@ on a shared table.
 ## P5. Data refresh
 
 - Foreground (`AppState` `active`): poll every 15 s, plus at once on foreground, on a
-  received push and after a Seen or Snooze. Background: no polling; the `wy-link` module's `refresh` frames
+  received push and after a Seen or Snooze. Sessions are asked as the board asks them: live and
+  ended of the last 2 days, up to the hub's 500. Background: no polling; the `wy-link` module's `refresh` frames
   (P6.5) update the widgets.
 - The last good replies go to AsyncStorage key `wy.cache.v1` (no token, no secret). When the
   hub cannot be reached, the screens show them under "Offline · showing 14:02", and Seen,

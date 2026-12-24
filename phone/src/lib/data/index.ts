@@ -113,7 +113,9 @@ export interface PollerDeps {
 }
 
 const ALERTS_LIMIT = 50;
-const SESSIONS_LIMIT = 200;
+// The hub's maximum, and what the board asks: fewer silently drops the older rows of a busy
+// two days from the lists, the counts and search.
+const SESSIONS_LIMIT = 500;
 
 /**
  * Foreground polling every 15 s plus an immediate refresh when the app becomes active.
