@@ -612,7 +612,7 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 	}
 	expect := laneExpect(lanes, ls2, now)
 	log := st.Log(now.Add(-6 * time.Hour))
-	failed := mover.WithForks(st.Failed(now.Add(-failedBar)))
+	tried := mover.WithForks(st.LogAll(now.Add(-failMemory)))
 	last := map[string]mover.LogEntry{}
 	for _, x := range mover.WithForks(log) {
 		last[x.SessionID] = x
@@ -653,7 +653,7 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 			s.Context = p / 100 * 200_000
 		}
 		s.Barred = w.barred(l, key, cfg.Account.MoveAllowSwitch, func() bool { return moveHost(e, st).KnowsSwitchFlag(l) })
-		w.barFailed(&s, failed)
+		w.barFailed(&s, tried, now)
 		if pins.pinned(l) {
 			s.Pinned, s.PinFrom = true, "in Claude Code"
 			if !pins.nativePinned(l) {
@@ -759,19 +759,45 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 	return w, nil
 }
 
-// failedBar is how long a failed move keeps its session off that account; after two failures
-// in that time it is kept off every account.
-const failedBar = time.Hour
+// failedBar is how long a failed move keeps its session off that account. After failures in
+// a row (failStreak) it is kept off every account, twice as long after each further one, at
+// most failBarMax; failMemory is how far back the failures are read.
+const (
+	failedBar  = time.Hour
+	failBarMax = 24 * time.Hour
+	failMemory = 2 * failBarMax
+)
 
-// barFailed bars the accounts session s just failed to move to: without it the next pass would
-// stop and restart it again.
-func (w *moveWorld) barFailed(s *mover.Session, failed []mover.LogEntry) {
-	var mine []mover.LogEntry
-	for _, x := range failed {
-		if x.SessionID == s.ID {
-			mine = append(mine, x)
+// failStreak is how many of session sid's last moves in es (oldest first) failed in a row,
+// and when the last of them did: a move that worked ends the streak.
+func failStreak(es []mover.LogEntry, sid string) (n int, last time.Time) {
+	for _, x := range es {
+		switch {
+		case x.SessionID != sid:
+		case x.Error == "":
+			n, last = 0, time.Time{}
+		default:
+			n, last = n+1, x.At
 		}
 	}
+	return n, last
+}
+
+// failBar is how long n failures in a row keep a session off every account (0: not at all).
+func failBar(n int) time.Duration {
+	if n < 2 {
+		return 0
+	}
+	d := failedBar
+	for ; n > 2 && d < failBarMax; n-- {
+		d *= 2
+	}
+	return min(d, failBarMax)
+}
+
+// barFailed bars the accounts session s just failed to move to: without it the next pass would
+// stop and restart it again. es is the move log, the failed moves too.
+func (w *moveWorld) barFailed(s *mover.Session, es []mover.LogEntry, now time.Time) {
 	bar := func(key, why string) {
 		if _, ok := s.Barred[key]; ok || key == s.Account {
 			return
@@ -782,12 +808,15 @@ func (w *moveWorld) barFailed(s *mover.Session, failed []mover.LogEntry) {
 		}
 		w.failedTo[s.ID][key] = true
 	}
-	for _, x := range mine {
-		bar(x.To, "its move there failed at "+x.At.Local().Format("15:04")+" (tried again after an hour, or by hand with --force)")
+	for _, x := range es {
+		if x.SessionID == s.ID && x.Error != "" && now.Sub(x.At) < failedBar {
+			bar(x.To, "its move there failed at "+x.At.Local().Format("15:04")+" (tried again after an hour, or by hand with --force)")
+		}
 	}
-	if len(mine) >= 2 {
+	n, last := failStreak(es, s.ID)
+	if until := last.Add(failBar(n)); n >= 2 && now.Before(until) {
 		for key := range w.targets {
-			bar(key, "two of its moves failed in the last hour (tried again later, or by hand with --force)")
+			bar(key, fmt.Sprintf("its last %d moves failed (tried again after %s, or by hand with --force)", n, until.Local().Format("15:04")))
 		}
 	}
 }
@@ -1463,6 +1492,9 @@ func (w *moveWorld) carryOut(e moveEnv, cfg config.Config, st mover.State, l mov
 		entry.Error = err.Error()
 		_ = st.Append(entry)
 		w.reportMove(e, cfg, entry, l, t, mv)
+		if auto {
+			w.failAlert(e, cfg, st, l)
+		}
 		return laneNotice{}, fmt.Errorf("move %s: %w", short(l.SessionID), err)
 	}
 	if pinned {
