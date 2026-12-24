@@ -21,7 +21,48 @@ type Session struct {
 	Inputs     []state.Input
 	ContextPct *float64
 	contextAt  time.Time
+	// What add keeps of the inputs so far: the newest hook event's time and the complete
+	// lists that have counted as a miss since it or since a list that had the session.
+	lastHook time.Time
+	misses   int
 }
+
+// add appends in, a hook or a list input newer than every input so far, unless it cannot
+// change what state.Fold makes of the session (TestAddKeepsTheFold). It reports whether a
+// later list without the session could still change that.
+//
+// Every list of a slot says something about every session ever seen there, so a week of
+// five-minute lists is millions of inputs, nearly all of them no news:
+//   - a list without the session does nothing when it is incomplete or within
+//     state.MinMissAge of the last event, and nothing after state.GoneMisses counting ones
+//     (states.md 5);
+//   - of lists that have it, one like the two before only moves LastListedAt, so it takes the
+//     place of the one before it.
+func (s *Session) add(in state.Input) (mayMiss bool) {
+	l := in.List
+	switch {
+	case l == nil:
+		s.lastHook, s.misses = in.TS, 0
+	case !l.Listed:
+		if !l.Complete || (!s.lastHook.IsZero() && in.TS.Sub(s.lastHook) < state.MinMissAge) {
+			return s.misses < state.GoneMisses
+		}
+		if s.misses >= state.GoneMisses {
+			return false
+		}
+		s.misses++
+	default:
+		s.misses = 0
+		if n := len(s.Inputs); n >= 2 && sameListing(s.Inputs[n-1].List, l) && sameListing(s.Inputs[n-2].List, l) {
+			s.Inputs[n-1] = in
+			return true
+		}
+	}
+	s.Inputs = append(s.Inputs, in)
+	return s.misses < state.GoneMisses
+}
+
+func sameListing(a, b *state.ListObs) bool { return a != nil && *a == *b }
 
 // Adapt turns outbox records into one state.Input stream per session. It is the only place
 // that knows both record and hub/state (hub/state itself never imports record).
@@ -53,13 +94,21 @@ func Adapt(recs []*record.Record) map[string]*Session {
 	})
 
 	sessions := map[string]*Session{}
-	bySlot := map[string][]string{} // slot -> session ids, in order of first sight
+	// bySlot: the sessions of each slot that a list without them can still change.
+	bySlot := map[string]map[string]*Session{}
+	watch := func(s *Session) {
+		m := bySlot[s.Slot]
+		if m == nil {
+			m = map[string]*Session{}
+			bySlot[s.Slot] = m
+		}
+		m[s.ID] = s
+	}
 	get := func(id, slot string, seat *record.Seat) *Session {
 		s, ok := sessions[id]
 		if !ok {
 			s = &Session{ID: id, Slot: slot}
 			sessions[id] = s
-			bySlot[slot] = append(bySlot[slot], id)
 		}
 		if s.Seat == nil && seat != nil {
 			s.Seat = seat // the first record that names a seat decides (identity.md 5.3)
@@ -75,14 +124,7 @@ func Adapt(recs []*record.Record) map[string]*Session {
 		if slot == "" || s.Slot == slot {
 			return
 		}
-		old := bySlot[s.Slot]
-		for i, id := range old {
-			if id == s.ID {
-				bySlot[s.Slot] = append(old[:i:i], old[i+1:]...)
-				break
-			}
-		}
-		bySlot[slot] = append(bySlot[slot], s.ID)
+		delete(bySlot[s.Slot], s.ID)
 		s.MovedFrom, s.Slot = s.Slot, slot
 		if seat != nil {
 			s.Seat = seat
@@ -113,7 +155,8 @@ func Adapt(recs []*record.Record) map[string]*Session {
 			if p.Cwd != "" {
 				s.Cwd = p.Cwd
 			}
-			s.Inputs = append(s.Inputs, in)
+			s.add(in)
+			watch(s)
 
 		case record.KindLimitSample:
 			var p struct {
@@ -164,11 +207,21 @@ func Adapt(recs []*record.Record) map[string]*Session {
 					s.Cwd = in[id].cwd
 				}
 			}
-			for _, id := range bySlot[r.Slot] {
-				l, ok := in[id]
-				s := sessions[id]
-				s.Inputs = append(s.Inputs, state.Input{ID: r.ID, TS: it.ts,
-					List: &state.ListObs{Complete: p.Complete, Listed: ok, Status: l.status}})
+			// The sessions in the list first: they are watched again from here.
+			for _, id := range order {
+				x := sessions[id]
+				if x.Slot != r.Slot {
+					continue // an incomplete list of another slot says nothing about it
+				}
+				x.add(state.Input{ID: r.ID, TS: it.ts, List: &state.ListObs{Complete: p.Complete, Listed: true, Status: in[id].status}})
+				watch(x)
+			}
+			// One ListObs serves every session the list leaves out.
+			miss := &state.ListObs{Complete: p.Complete}
+			for id, x := range bySlot[r.Slot] {
+				if _, ok := in[id]; !ok && !x.add(state.Input{ID: r.ID, TS: it.ts, List: miss}) {
+					delete(bySlot[r.Slot], id)
+				}
 			}
 		}
 	}
