@@ -44,9 +44,9 @@ func TestCodexRunRecordsAJob(t *testing.T) {
 	if !strings.Contains(errs, "(1 turns, 125 tokens, about 3% of the 5-hour quota)") || !strings.Contains(errs, "wy job ") {
 		t.Fatalf("stderr %q", errs)
 	}
-	// The prompt goes on stdin; no flag that was not asked for reaches codex.
+	// The prompt goes on stdin; the sandbox is pinned to read-only and no other flag is added.
 	l := readLog(t, log)
-	for _, want := range []string{"arg:exec\narg:--json\narg:-\nstdin:-fix the bug\n"} {
+	for _, want := range []string{"arg:exec\narg:--sandbox\narg:read-only\narg:--json\narg:-\nstdin:-fix the bug\n"} {
 		if !strings.Contains(l, want) {
 			t.Fatalf("codex got %q, want %q in it", l, want)
 		}
@@ -84,6 +84,24 @@ func TestCodexRunResume(t *testing.T) {
 		"arg:--skip-git-repo-check\narg:--dangerously-bypass-approvals-and-sandbox\narg:th-1\narg:-\n"
 	if l := readLog(t, log); !strings.Contains(l, want) {
 		t.Fatalf("codex got %q, want %q", l, want)
+	}
+}
+
+// Left to itself codex takes config.toml's sandbox, workspace-write in a project it trusts,
+// or the resumed thread's saved one: wy says read-only unless asked otherwise.
+func TestCodexRunArgsSandbox(t *testing.T) {
+	for _, c := range []struct {
+		o    codexRunOptions
+		want string
+	}{
+		{codexRunOptions{}, "exec --sandbox read-only --json -"},
+		{codexRunOptions{resume: "th-1"}, "exec --sandbox read-only resume --json th-1 -"},
+		{codexRunOptions{sandbox: "workspace-write"}, "exec --sandbox workspace-write --json -"},
+		{codexRunOptions{yolo: true}, "exec --json --dangerously-bypass-approvals-and-sandbox -"},
+	} {
+		if got := strings.Join(codexRunArgs(c.o), " "); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.o, got, c.want)
+		}
 	}
 }
 
@@ -129,7 +147,7 @@ func TestCodexAccountAdd(t *testing.T) {
 	if code, _, errs := wyRun("codex", "run", "--account", "work", "x"); code != 0 {
 		t.Fatalf("run: %d %s", code, errs)
 	}
-	if l := readLog(t, log); !strings.Contains(l, "call:exec --json - home:"+dir) {
+	if l := readLog(t, log); !strings.Contains(l, "call:exec --sandbox read-only --json - home:"+dir) {
 		t.Fatalf("calls %q", l)
 	}
 }

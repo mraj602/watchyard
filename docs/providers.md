@@ -141,9 +141,12 @@ records it and prints `CODEX_HOME=<dir> codex login` for you to run. The default
 [--skip-git-repo-check] [--resume ID] [--timeout 30m] [--task-kind K] [--source lane|bench]
 [--job-ref R] [--bench-task T] [--json] <prompt | ->`
 
-runs `codex exec [--sandbox MODE] [resume] --json [flags] [ID] -` with the prompt on stdin.
-No flag is added that you did not ask for, so codex's defaults apply: a read-only sandbox and
-a git repository is required. `--yolo` is `--dangerously-bypass-approvals-and-sandbox`.
+runs `codex exec --sandbox MODE [resume] --json [flags] [ID] -` with the prompt on stdin.
+Without `--sandbox` or `--yolo`, `--sandbox read-only` is passed, on a resumed thread too. Left
+to itself codex would take `sandbox_mode` from `config.toml`, else `workspace-write` in a project
+it has a trust decision for, and a resumed thread would keep the sandbox it was saved with. No
+other flag is added that you did not ask for; codex requires a git repository. `--yolo` is
+`--dangerously-bypass-approvals-and-sandbox`.
 `--effort` needs a codex that has the flag (0.150.0 does not, 0.180.0 does).
 
 It prints the last agent message and, on stderr, the thread id, tokens, quota and job id.

@@ -26,9 +26,9 @@ const codexUsage = `usage: wy codex run [--account K] [--dir D] [--model M] [--e
 
 Runs OpenAI's Codex CLI headlessly (codex exec --json, the prompt on its stdin), prints its
 last message and records the job (tokens, the 5-hour plan quota it used, how long it took)
-in <state>/jobs. "-" reads the prompt from stdin. Codex's own defaults apply: a read-only
-sandbox, and a git repository is required. --sandbox workspace-write lets it edit, --yolo
-drops the sandbox and approvals (--dangerously-bypass-approvals-and-sandbox). See
+in <state>/jobs. "-" reads the prompt from stdin. The run is read-only unless you say
+otherwise, a resumed one too, and codex requires a git repository. --sandbox
+workspace-write lets it edit, --yolo drops the sandbox and approvals (--dangerously-bypass-approvals-and-sandbox). See
 docs/providers.md, Codex.
 
        wy codex account add <key> [--home DIR]   a further account (its own CODEX_HOME);
@@ -64,8 +64,15 @@ type codexRunOptions struct {
 
 // codexRunArgs is the argument list of one headless codex run. The prompt is read from
 // stdin ("-"). --sandbox belongs to exec and goes before `resume`.
+//
+// Without --sandbox or --yolo the run is pinned to read-only: left to itself codex takes
+// config.toml's sandbox_mode, else workspace-write in a project it has a trust decision for,
+// and a resumed thread keeps the sandbox it was saved with.
 func codexRunArgs(o codexRunOptions) []string {
 	a := []string{"exec"}
+	if o.sandbox == "" && !o.yolo {
+		o.sandbox = "read-only"
+	}
 	if o.sandbox != "" {
 		a = append(a, "--sandbox", o.sandbox)
 	}
@@ -115,7 +122,7 @@ func runCodexRun(args []string, stdout, stderr io.Writer) error {
 	fs.StringVar(&dir, "dir", "", "working directory")
 	fs.StringVar(&x.model, "model", "", "model (default: codex's own config)")
 	fs.StringVar(&x.effort, "effort", "", "reasoning effort (needs a codex that has --effort)")
-	fs.StringVar(&x.sandbox, "sandbox", "", "read-only (codex's default), workspace-write or danger-full-access")
+	fs.StringVar(&x.sandbox, "sandbox", "", "read-only (the default), workspace-write or danger-full-access")
 	fs.BoolVar(&x.yolo, "yolo", false, "no sandbox, no approvals (--dangerously-bypass-approvals-and-sandbox)")
 	fs.BoolVar(&x.skipGit, "skip-git-repo-check", false, "run outside a git repository")
 	fs.StringVar(&x.resume, "resume", "", "continue a codex thread id")
