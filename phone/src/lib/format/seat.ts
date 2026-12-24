@@ -26,7 +26,33 @@ export function orderSeats<T extends Pick<Seat, 'order'>>(seats: T[]): T[] {
 
 export type SeatIndex = Map<string, { seat: Seat; colour: string }>;
 
+// As the board (webui/static/components/seat.js): when two accounts would read alike ("alex.kim"
+// and "alexkim"), each gets its email domain too. seatIndex() remembers them, so seatName() gives
+// every screen the same name; an entry whose base name no longer matches is ignored.
+let alike = new Map<string, { base: string; name: string }>();
+
+type Named = Pick<Seat, 'label' | 'email' | 'id'>;
+const baseName = (seat: Named): string => seat.label || (seat.email ? seat.email.split('@')[0]! : '') || seat.id;
+
+function tellApart(seats: Seat[]): typeof alike {
+  const groups = new Map<string, Seat[]>();
+  for (const s of seats) {
+    const k = baseName(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+    groups.set(k, [...(groups.get(k) ?? []), s]);
+  }
+  const out: typeof alike = new Map();
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    for (const s of list) {
+      const domain = s.email?.split('@')[1]?.split('.')[0];
+      if (domain) out.set(s.id, { base: baseName(s), name: `${baseName(s)} · ${domain}` });
+    }
+  }
+  return out;
+}
+
 export function seatIndex(seats: Seat[]): SeatIndex {
+  alike = tellApart(seats);
   const map: SeatIndex = new Map();
   orderSeats(seats).forEach((s, i) => map.set(s.id, { seat: s, colour: validColour(s.colour) ?? FALLBACK[i % FALLBACK.length]! }));
   return map;
@@ -42,8 +68,10 @@ export function planLabel(plan: string | null | undefined): string {
   return PLANS[plan.toLowerCase()] ?? humanKey(plan);
 }
 
-export function seatName(seat: Pick<Seat, 'label' | 'email' | 'id'>): string {
-  return seat.label || (seat.email ? seat.email.split('@')[0] : '') || seat.id;
+export function seatName(seat: Named): string {
+  const base = baseName(seat);
+  const known = alike.get(seat.id);
+  return known?.base === base ? known.name : base;
 }
 
 export function sessionSeat(s: Session, index: SeatIndex): { colour: string; label: string } {
@@ -51,6 +79,6 @@ export function sessionSeat(s: Session, index: SeatIndex): { colour: string; lab
   const known = index.get(s.seat);
   return {
     colour: validColour(s.seat_colour) ?? known?.colour ?? NEUTRAL,
-    label: s.seat_label || (known && seatName(known.seat)) || 'Account',
+    label: (known && seatName(known.seat)) || s.seat_label || 'Account',
   };
 }
