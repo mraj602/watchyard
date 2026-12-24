@@ -6,6 +6,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`wy account next --provider grok|agy --account <name>` ignored `--account`** unless it had
+  `--exec`: every account of the provider was listed. It now shows that account only, and an
+  unknown name is exit 2.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.
