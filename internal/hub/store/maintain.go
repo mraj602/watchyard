@@ -129,7 +129,7 @@ func (s *Store) Prune(ctx context.Context, before time.Time, dryRun bool) (Prune
 	if !dryRun {
 		// Give the space back to the file system; outside the transaction.
 		s.mu.Lock()
-		_, _ = s.w.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
+		s.truncateWAL(ctx)
 		s.mu.Unlock()
 	}
 	return res, nil

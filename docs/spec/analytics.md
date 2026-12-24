@@ -59,7 +59,8 @@ same figures. `wy hub prune` removes token rows and keeps their sums, so the rep
 show pruned days.
 
 **Pruning and retention.** `wy hub prune` deletes raw rows in small transactions, so ingest goes
-on beside it; `token_row` is cut at a 15-minute boundary, and a reply whose row was pruned is not
+on beside it (truncating the WAL afterwards waits at most 200 ms for
+readers); `token_row` is cut at a 15-minute boundary, and a reply whose row was pruned is not
 counted again when it is sent again. The hub deletes nothing by itself unless `wy hub retention
 <age>` (30d or more) is set; it then prunes to that age once a day. `off` turns it off. Copies the
 hub made before a migration (`hub.db.pre-v*.bak`) are listed by `wy hub prune` and never removed.

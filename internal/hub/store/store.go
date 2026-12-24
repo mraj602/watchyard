@@ -25,6 +25,7 @@ type Store struct {
 	r    *sql.DB // read pool, query_only
 	mu   sync.Mutex
 	now  func() time.Time
+	busy time.Duration // the writer's busy timeout
 }
 
 // Options tune Open. The zero value is fine.
@@ -103,7 +104,7 @@ func Open(ctx context.Context, path string, opt Options) (*Store, error) {
 		w.Close()
 		return nil, fmt.Errorf("store: open %s: %w", path, err)
 	}
-	s := &Store{path: path, w: w, now: opt.Now}
+	s := &Store{path: path, w: w, now: opt.Now, busy: opt.BusyTimeout}
 	if err := s.migrate(ctx, opt); err != nil {
 		w.Close()
 		return nil, err
@@ -130,9 +131,33 @@ func (s *Store) Close() error {
 	if s.r != nil {
 		errs = append(errs, s.r.Close())
 	}
-	_, _ = s.w.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+	s.truncateWAL(context.Background())
 	errs = append(errs, s.w.Close())
 	return errors.Join(errs...)
+}
+
+// checkpointWait is how long truncating the WAL waits for readers.
+const checkpointWait = 200 * time.Millisecond
+
+// truncateWAL checkpoints the WAL and, when no reader is in the way, truncates it. It holds
+// the database's write lock while it waits for readers, so it waits only checkpointWait, not
+// the busy timeout: a WAL left as it is gets reused, and truncated another time. The caller
+// holds s.mu.
+func (s *Store) truncateWAL(ctx context.Context) {
+	c, err := s.w.Conn(ctx)
+	if err != nil {
+		return
+	}
+	defer c.Close()
+	busy := func(ctx context.Context, d time.Duration) error {
+		_, err := c.ExecContext(ctx, fmt.Sprintf("PRAGMA busy_timeout = %d", d.Milliseconds()))
+		return err
+	}
+	if busy(ctx, checkpointWait) != nil {
+		return
+	}
+	defer func() { _ = busy(context.Background(), s.busy) }()
+	_, _ = c.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
 }
 
 // R is the read pool. Statements on it cannot write (query_only).
