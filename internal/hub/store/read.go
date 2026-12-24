@@ -486,8 +486,16 @@ func (s *Store) SessionTimeline(ctx context.Context, id string) ([]TimelineItem,
 		trans = append(trans, t)
 	}
 	rows.Close()
-	rows, err = s.r.QueryContext(ctx, `SELECT coalesce(model, ''), sum(input), sum(output), sum(cache_read), sum(cache_5m), sum(cache_1h), count(*)
-		FROM token_row WHERE session_id = ? GROUP BY coalesce(model, '')`, id)
+	// The rollup keeps the sums of pruned rows, so the totals match the reports; until every
+	// old row is summed (nothing is pruned before that) they come from token_row. One
+	// statement, so both arms see the same snapshot.
+	rows, err = s.r.QueryContext(ctx, `SELECT model, sum(input), sum(output), sum(cache_read), sum(cache_5m), sum(cache_1h), sum(replies) FROM (
+		SELECT model, input, output, cache_read, cache_5m, cache_1h, replies FROM token_rollup
+			WHERE session_id = ?1 AND (SELECT done FROM token_rollup_state)
+		UNION ALL
+		SELECT coalesce(model, ''), input, output, cache_read, cache_5m, cache_1h, 1 FROM token_row
+			WHERE session_id = ?1 AND NOT (SELECT done FROM token_rollup_state))
+		GROUP BY model`, id)
 	if err != nil {
 		return nil, nil, nil, err
 	}
