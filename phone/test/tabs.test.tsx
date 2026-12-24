@@ -266,6 +266,15 @@ describe('screens', () => {
     expect(screen.queryByText('Which account?')).toBeNull();
   });
 
+  it('Accounts: no claude.ai tab is offered for a Grok or Antigravity account', async () => {
+    const base = twoSeatData().accounts[0]!;
+    const h = makeHarness({ data: { accounts: [{ ...base, id: B, provider: 'grok' }] } });
+    await render(<AccountsScreen />, { wrapper: h.Wrapper });
+    await fireEvent.press(await screen.findByTestId('provider-tab-grok'));
+    await act(async () => undefined);
+    expect(screen.queryByTestId('add-account')).toBeNull();
+  });
+
   it('Accounts: the sheet says so when every seat has a tab', async () => {
     tabsState.profiles = [A, B];
     await show(<AccountsScreen />);

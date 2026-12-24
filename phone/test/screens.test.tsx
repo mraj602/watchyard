@@ -716,3 +716,16 @@ describe('provider accounts read as on the board', () => {
     expect(screen.getByTestId('nobar-gr')).toHaveTextContent('limit information not available; try running it to see');
   });
 });
+
+describe('Session of another provider', () => {
+  it('an Antigravity session with a link does not talk about the Claude app', async () => {
+    const data = freshData();
+    const seat = data.overview!.seats[0]!;
+    const overview = { ...data.overview!, seats: [{ ...seat, provider: 'agy' }] };
+    const s = { ...structuredClone(fx.session), seat: seat.id, remote_url: 'https://antigravity.google.com/r/x' } as unknown as Session;
+    const client = fakeClient({ session: jest.fn(async () => ({ ...s, timeline: [] })) });
+    await show(<SessionScreen id={s.id} />, { client, data: { overview, sessions: [s] } });
+    expect(await screen.findByTestId(`open-${s.id}`)).toBeTruthy();
+    expect(screen.queryByText(/Claude app is signed in|claude\.ai tab/)).toBeNull();
+  });
+});

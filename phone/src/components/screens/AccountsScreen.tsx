@@ -77,7 +77,7 @@ export default function AccountsScreen({ seat: focus }: { seat?: string }) {
     <Page
       title="Accounts"
       toast={toast.node}
-      right={tabs ? <AddAccount seats={seats} profiles={profiles} /> : undefined}
+      right={tabs && active === 'claude' ? <AddAccount seats={seats} profiles={profiles} /> : undefined}
     >
       <ProviderTabs tabs={ptabs} active={active} onSelect={setPicked} />
       {seats.length > 1 ? (
