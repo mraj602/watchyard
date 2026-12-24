@@ -855,7 +855,15 @@ async function analyticsChecks(page, sizeName, who) {
   await visit(page, sizeName, `${who}-analytics`, '#/more/analytics', '[data-key=ana-bars] .ana-bar');
   const bars = () => page.$$eval('[data-key=ana-bars] .ana-bar', (e) => e.length);
   if ((await bars()) !== 30) fail(t(`expected 30 bars, got ${await bars()}`));
-  if (!/\$\d/.test(await txt('.ana-tiles'))) fail(t('no dollar total in the tiles'));
+  if (!/\$\d/.test(await txt('.ana-body .ana-tiles'))) fail(t('no dollar total in the tiles'));
+  // "This week" (analytics.md 7): totals and changes at once, the breakdown on demand.
+  await page.waitForSelector('[data-key=ana-week]', { timeout: 4000 }).catch(() => fail(t('no "This week" card')));
+  if (!/\$120\.00.*Project watchyard: up \$40\.00/s.test(await txt('[data-key=ana-week]'))) fail(t(`the week reads "${await txt('[data-key=ana-week]')}"`));
+  await page.click('[data-key=ana-week-more]');
+  await page.waitForSelector('[data-key=ana-week-details]', { timeout: 4000 }).catch(() => fail(t('the week has no details')));
+  if (!/work, 7-day.*78% used, 22% unused/s.test(await txt('[data-key=ana-week-details]'))) fail(t('the week has no weekly limit'));
+  await shot(page, `${sizeName}-${who}-analytics-week`);
+  await page.click('[data-key=ana-week-more]');
   for (const h of ['Cost per day', 'By model', 'By project', 'When you work', 'Limit hits']) {
     if (!(await page.$$eval('section h2', (hs, want) => hs.some((x) => x.textContent === want), h))) fail(t(`no "${h}" section`));
   }

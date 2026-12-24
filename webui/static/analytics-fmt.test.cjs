@@ -91,3 +91,26 @@ test('projects: subagent folders fold into one row, top 10 then the rest', () =>
   assert.equal(A.cacheSum({ cache_5m: 1, cache_1h: 2, cache_read: 3, input: 9 }), 6);
   assert.equal(A.tokens(1234.6), '1.2k');
 });
+
+test('this week: changes, comparison, rows and limit lines', () => {
+  assert.equal(A.change(15, 10), '+50%');
+  assert.equal(A.change(5, 10), '-50%');
+  assert.equal(A.change(1, 0), 'new');
+  assert.equal(A.change(0, 1), 'none now');
+  assert.equal(A.change(0, 0), 'same');
+  assert.match(A.compareText({ compare: 'none' }), /no data from before/);
+  assert.match(A.compareText({ compare: 'partial' }), /only part/);
+  assert.match(A.compareText({ compare: 'full', previous: { from: '2026-10-02', to: '2026-10-08' } }), /2 Oct to 8 Oct/);
+  const row = { tokens: 1500, replies: 4, unpriced_replies: 0, api_usd: 15, prev_api_usd: 10 };
+  assert.equal(A.rowText(row, false), '1.5k tokens · $15.00 est.');
+  assert.equal(A.rowText(row, true), '1.5k tokens · $15.00 est. · cost +50% on $10.00');
+  assert.equal(A.rowText({ ...row, unpriced_replies: 4, api_usd: 0 }, false), '1.5k tokens · unpriced');
+  const at = (s) => s;
+  assert.deepEqual(j(A.limitLines({
+    current: { used_pct: 42, read_at: 'r', resets_at: 'n' },
+    resets: [{ resets_at: 'a', used_pct: 78, unused_pct: 22, stale: false }, { resets_at: 'b', used_pct: 12, unused_pct: 88, stale: true, read_at: 'c' },
+      { resets_at: 'd', used_pct: null, unused_pct: null }],
+  }, at)), ['42% used so far (read r), resets n', 'reset a, 78% used, 22% unused',
+    'reset b, at least 12% used and at most 88% unused (last reading c)', 'reset d, use not known']);
+  assert.equal(A.hourRange(23), '23:00-00:00');
+});

@@ -780,7 +780,7 @@ paths:
     get:
       tags: [read]
       operationId: analytics
-      summary: Tokens, API-equivalent cost, models, projects, heatmap, sessions, limit windows and hits
+      summary: Tokens, API-equivalent cost, models, projects, heatmap, sessions, limit windows, hits and the weekly or monthly summary
       description: |
         The hub's analytics reports (analytics.md). Token reports sum `token_row` and
         price it at API list prices (`api_usd`: a yardstick, not a bill). A day is a day of the
@@ -790,7 +790,11 @@ paths:
         - name: report
           in: path
           required: true
-          schema: {type: string, enum: [daily, models, projects, heatmap, sessions, limits, hits]}
+          schema: {type: string, enum: [daily, models, projects, heatmap, sessions, limits, hits, summary]}
+        - name: period
+          in: query
+          description: "`summary` only: the last 7 or 30 days against the ones before (analytics.md 7). from, to and days do not apply."
+          schema: {type: string, enum: [week, month], default: week}
         - name: from
           in: query
           description: First day, `YYYY-MM-DD`, hub time zone. Default `days` - 1 days before `to`.
@@ -3081,7 +3085,7 @@ components:
       type: object
       required: [report, from, to, tz, seat]
       properties:
-        report: {type: string, enum: [daily, models, projects, heatmap, sessions, limits, hits]}
+        report: {type: string, enum: [daily, models, projects, heatmap, sessions, limits, hits, summary]}
         from: {type: string, format: date, description: First day of the range, hub time zone.}
         to: {type: string, format: date, description: Last day, inclusive.}
         tz: {type: string, description: "The zone days and hours are in (IANA name): the `tz` parameter, else the hub's time zone."}
@@ -3259,6 +3263,101 @@ components:
                   status: {type: [string, "null"]}
                   resets_at: {type: [string, "null"], format: date-time}
                   wait_s: {type: [integer, "null"], description: Seconds from the hit to the reset.}
+
+    AnalyticsSummaryRow:
+      type: object
+      required: [id, name, tokens, replies, api_usd, unpriced_replies, prev_tokens, prev_replies, prev_api_usd]
+      properties:
+        id: {type: string, description: 'Seat id, project path or model id; "+other" for the row that adds up the rest; "" when unknown or for the total.'}
+        name: {type: string}
+        tokens: {type: integer}
+        replies: {type: integer}
+        api_usd: {type: number, description: Estimate at API list prices.}
+        unpriced_replies: {type: integer}
+        prev_tokens: {type: integer}
+        prev_replies: {type: integer}
+        prev_api_usd: {type: number}
+
+    AnalyticsSummary:
+      allOf:
+        - {$ref: "#/components/schemas/AnalyticsHead"}
+        - type: object
+          required: [period, through, previous, data_since, compare, totals, accounts, projects, models, limits, hits, busiest_hours, changes]
+          properties:
+            period: {type: string, enum: [week, month]}
+            through: {type: string, format: date-time, description: End of the current period, the next quarter hour.}
+            previous:
+              type: object
+              required: [from, to, through]
+              properties:
+                from: {type: string, format: date}
+                to: {type: string, format: date}
+                through: {type: string, format: date-time}
+            data_since: {type: [string, "null"], format: date-time, description: The hub's first reply.}
+            compare: {type: string, enum: [full, partial, none], description: How much of the previous period the hub has data for.}
+            totals: {$ref: "#/components/schemas/AnalyticsSummaryRow"}
+            accounts: {type: array, items: {$ref: "#/components/schemas/AnalyticsSummaryRow"}}
+            projects: {type: array, items: {$ref: "#/components/schemas/AnalyticsSummaryRow"}}
+            models: {type: array, items: {$ref: "#/components/schemas/AnalyticsSummaryRow"}}
+            limits:
+              type: array
+              description: One per seat and 7-day window key.
+              items:
+                type: object
+                required: [seat, seat_name, key, label, current, resets]
+                properties:
+                  seat: {type: string}
+                  seat_name: {type: string}
+                  key: {type: string}
+                  label: {type: string}
+                  current:
+                    type: [object, "null"]
+                    properties:
+                      used_pct: {type: [number, "null"]}
+                      resets_at: {type: string, format: date-time}
+                      read_at: {type: string, format: date-time}
+                  resets:
+                    type: array
+                    items:
+                      type: object
+                      required: [resets_at, used_pct, unused_pct, read_at, stale]
+                      properties:
+                        resets_at: {type: string, format: date-time}
+                        used_pct: {type: [number, "null"], description: The last reading before the reset.}
+                        unused_pct: {type: [number, "null"]}
+                        read_at: {type: string, format: date-time}
+                        stale: {type: boolean, description: "That reading is more than 1 h older than the reset."}
+            hits:
+              type: object
+              required: [count, previous_count, latest]
+              properties:
+                count: {type: integer}
+                previous_count: {type: integer}
+                latest:
+                  type: array
+                  description: The newest 10, newest first; the items of AnalyticsHits.
+                  items: {type: object}
+            busiest_hours:
+              type: array
+              items:
+                type: object
+                required: [hour, replies, api_usd]
+                properties:
+                  hour: {type: integer, minimum: 0, maximum: 23}
+                  replies: {type: integer}
+                  api_usd: {type: number}
+            changes:
+              type: array
+              maxItems: 3
+              items:
+                type: object
+                required: [kind, name, api_usd, prev_api_usd, text]
+                properties:
+                  kind: {type: string, enum: [account, project, model, total]}
+                  name: {type: string}
+                  api_usd: {type: number}
+                  prev_api_usd: {type: number}
+                  text: {type: string}
 
     # ---------------------------------------------------------------- stream events
 

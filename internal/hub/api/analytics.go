@@ -161,10 +161,21 @@ const (
 func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 	report := r.PathValue("report")
 	switch report {
-	case "daily", "models", "projects", "heatmap", "sessions", "limits", "hits":
+	case "daily", "models", "projects", "heatmap", "sessions", "limits", "hits", "summary":
 	default:
 		auth.WriteError(w, http.StatusNotFound, "not_found", "unknown report "+strconv.Quote(report))
 		return
+	}
+	period := r.URL.Query().Get("period")
+	if report == "summary" {
+		switch period {
+		case "":
+			period = "week"
+		case "week", "month":
+		default:
+			auth.WriteError(w, http.StatusBadRequest, "bad_request", "period must be week or month")
+			return
+		}
 	}
 	wait, stopWait := context.WithTimeout(r.Context(), analyticsWait)
 	select {
@@ -219,6 +230,8 @@ func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 		out, err = s.anaLimits(r, head, f)
 	case "hits":
 		out, err = s.anaHits(r, head, f)
+	case "summary":
+		out, err = s.anaSummary(ctx, head, rg, period)
 	}
 	if err != nil {
 		auth.WriteError(w, http.StatusServiceUnavailable, "unavailable", "database unavailable")
@@ -530,7 +543,18 @@ func (s *Server) anaLimits(r *http.Request, head anaHead, f store.AnalyticsFilte
 // anaHits lists limit hits, one per seat, type and reset time (several sessions of one
 // seat hit the same window).
 func (s *Server) anaHits(r *http.Request, head anaHead, f store.AnalyticsFilter) (any, error) {
-	ctx := r.Context()
+	list, err := s.limitHits(r.Context(), f)
+	if err != nil {
+		return nil, err
+	}
+	return struct {
+		anaHead
+		Hits []anaHit `json:"hits"`
+	}{head, list}, nil
+}
+
+// limitHits is the hits report's list, oldest first.
+func (s *Server) limitHits(ctx context.Context, f store.AnalyticsFilter) ([]anaHit, error) {
 	rows, err := s.store.LimitHitsBetween(ctx, f)
 	if err != nil {
 		return nil, err
@@ -557,8 +581,5 @@ func (s *Server) anaHits(r *http.Request, head anaHead, f store.AnalyticsFilter)
 		}
 		list = append(list, x)
 	}
-	return struct {
-		anaHead
-		Hits []anaHit `json:"hits"`
-	}{head, list}, nil
+	return list, nil
 }
