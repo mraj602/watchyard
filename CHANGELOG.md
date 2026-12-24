@@ -6,6 +6,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Data a machine sent before the hub was updated now shows up**: account picks, moves, job
+  results, provider limits and machine details that an older hub had only stored are applied
+  once after the update.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

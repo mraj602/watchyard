@@ -23,6 +23,7 @@ type typer struct {
 	sp   int
 	now  int64    // hub time of the batch (ms)
 	logs []string // lines to log after the commit
+	late bool     // the records are old stored ones (TypeStoredStep): newer ones may be typed
 }
 
 // typeOne types one record inside a savepoint and marks the record row. A failure is not

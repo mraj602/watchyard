@@ -53,9 +53,12 @@ func (t *typer) providerUsage(c *ctx) error {
 	if err != nil {
 		return err
 	}
-	looked, err := t.tx.SeatSlotLook(c.seat, p.Label, strings.ToLower(p.Colour))
-	if err != nil {
-		return err
+	var looked bool
+	// A record typed late must not put an older label back over a newer record's.
+	if changed || !t.late {
+		if looked, err = t.tx.SeatSlotLook(c.seat, p.Label, strings.ToLower(p.Colour)); err != nil {
+			return err
+		}
 	}
 	if changed || looked {
 		t.ch.Seats[c.seat] = true
