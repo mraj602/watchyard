@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -101,15 +102,18 @@ func ReadOutbox(outboxDir string, since time.Time, meter bool) (Outbox, error) {
 		in, out, c5, c1, cr int64
 	}
 	tokens := map[string]*counts{}
+	br := bufio.NewReaderSize(nil, record.MaxEncodedBytes+1)
 	for _, n := range names {
 		f, err := os.Open(filepath.Join(outboxDir, n))
 		if err != nil {
 			continue // a spill file drained while we listed
 		}
-		sc := bufio.NewScanner(f)
-		sc.Buffer(make([]byte, 64<<10), record.MaxEncodedBytes+1)
-		for sc.Scan() {
-			line := sc.Bytes()
+		br.Reset(f)
+		for {
+			line, ok := nextLine(br)
+			if !ok {
+				break
+			}
 			head := line
 			if len(head) > 300 {
 				head = head[:300]
@@ -204,6 +208,28 @@ func ReadOutbox(outboxDir string, since time.Time, meter bool) (Outbox, error) {
 		return out.Tokens[i].Session < out.Tokens[j].Session
 	})
 	return out, nil
+}
+
+// nextLine is the next line of br, without its newline; an unterminated last line counts.
+// A line longer than br's buffer is longer than any record (record.MaxEncodedBytes): it is
+// skipped, and the lines after it are read. false at the end of the file or a read error.
+func nextLine(br *bufio.Reader) ([]byte, bool) {
+	for {
+		line, err := br.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			for errors.Is(err, bufio.ErrBufferFull) {
+				_, err = br.ReadSlice('\n')
+			}
+			if err != nil {
+				return nil, false
+			}
+			continue
+		}
+		if err == nil {
+			return line[:len(line)-1], true
+		}
+		return line, err == io.EOF && len(line) > 0
+	}
 }
 
 func derivedPct(r record.Record, key string) *float64 {
