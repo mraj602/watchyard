@@ -312,8 +312,8 @@ function accountDetail(seat, colour, now, live, name, detailId) {
     hasModes(seat) ? modeSection(seat) : null,
     h('section', { class: 'acct-sec' }, h('h3', {}, 'Details'),
       h('dl', { class: 'kv' }, rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
-      extra ? h('details', { class: 'extra', open: true }, h('summary', {}, 'Extra usage'), extra) : null,
-      spend ? h('details', { class: 'extra' }, h('summary', {}, 'Spend'), spend) : null,
+      extra ? h('details', { class: 'extra', open: true, 'data-key': `extra-${seat.id}`, 'data-open-default': true }, h('summary', {}, 'Extra usage'), extra) : null,
+      spend ? h('details', { class: 'extra', 'data-key': `spend-${seat.id}` }, h('summary', {}, 'Spend'), spend) : null,
       seat.web_raw_at ? h('p', { class: 'muted small' }, `claude.ai usage read ${agoLabel(seat.web_raw_at, now)}`) : null,
       pid === 'claude' ? relationBox(seat, now) : null));
 }

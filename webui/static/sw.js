@@ -25,6 +25,7 @@ const ASSETS = [
   'components/analytics-fmt.js',
   'components/cards.js',
   'components/dom.js',
+  'components/focus.js',
   'components/live.js',
   'components/machines-fmt.js',
   'components/nav.js',
