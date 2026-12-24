@@ -45,6 +45,7 @@ const bannersEl = document.getElementById('banners');
 
 let authed = false;
 let lastRouteKey = '';
+let lastView = null; // the view on screen, told when the reader leaves it
 let lastNeeds = null;
 let ownerSignedIn = false; // an owner link just worked: land on Now with a toast
 
@@ -127,6 +128,8 @@ async function render() {
     const ctx = { store, route, now: Date.now(), onLoggedIn, onLogout: doLogout, rerender: render };
 
     if (changed) lastRouteKey = key;
+    if (changed && lastView && lastView !== view && lastView.leave) lastView.leave();
+    lastView = view;
     if (changed && view.load) view.load(ctx);
 
     if (PUBLIC_VIEWS.has(route.view)) {
