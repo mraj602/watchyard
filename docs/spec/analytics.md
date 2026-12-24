@@ -56,7 +56,8 @@ first and last reply time. Every write of a token row updates it in the same tra
 rows already stored when a hub upgrades are summed after it starts, in small resumable batches
 that leave ingest its turn; until they all are, the reports read `token_row`. Both give the
 same figures. `wy hub prune` removes token rows and keeps their sums, so the reports still
-show pruned days.
+show pruned days. A session's own token totals (`GET /v1/sessions/{id}`) are read from the same
+sums, so they do not shrink after a prune either.
 
 **Pruning and retention.** `wy hub prune` deletes raw rows in small transactions, so ingest goes
 on beside it; `token_row` is cut at a 15-minute boundary, and a reply whose row was pruned is not
