@@ -65,3 +65,29 @@ func TestRefoldKeepsPrunedPast(t *testing.T) {
 		t.Errorf("the history session's start moved to %s", time.UnixMilli(int64(n)))
 	}
 }
+
+// Token rows sent again after a prune do not turn a session whose hook events are gone
+// into an imported one.
+func TestRefoldAfterPruneAndResendKeepsLiveSession(t *testing.T) {
+	const id = "eeeeeeee-0000-4000-8000-000000000041"
+	f := newFixture(t)
+	m := "m_" + record.NewID(t0)
+	d := f.device("laptop", m)
+	old := t0.Add(-40 * 24 * time.Hour)
+	f.now = old
+	f.ingest(d, hook(t, m, old, `{"session_id":"`+id+`","cwd":"/w","hook_event_name":"UserPromptSubmit"}`),
+		hook(t, m, old.Add(time.Minute), `{"session_id":"`+id+`","cwd":"/w","hook_event_name":"SessionEnd","reason":"logout"}`),
+		tokenRows(t, m, old, []record.TokenRow{row("msg_r1", id, old, "~/x")}, id))
+	if _, err := f.st.Prune(context.Background(), t0.Add(-30*24*time.Hour), false); err != nil {
+		t.Fatal(err)
+	}
+	f.now = t0
+	f.ingest(d, tokenRows(t, m, t0, []record.TokenRow{row("msg_r1", id, old, "~/x")}, id))
+	rep, err := ingest.Refold(context.Background(), f.st, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := f.session(id); rep.Changed != 0 || v.Detail == nil || *v.Detail != "logout" {
+		t.Fatalf("refold changed a pruned session: %+v, detail %v", rep, v.Detail)
+	}
+}

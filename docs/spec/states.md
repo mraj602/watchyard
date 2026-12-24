@@ -325,7 +325,9 @@ session is rebuilt as history from all its `token_rows` records; `started_at` be
 earliest of its first hook event, its first row and (listed sessions) the stored start;
 for a history session it is its first row, or null. It runs in one write transaction, so it
 is safe while the hub runs (ingest waits for it), and running it twice changes nothing.
-`--dry-run` reports the counts and writes nothing. It repairs hubs that typed history
+A session whose hook events and lists `wy hub prune` removed keeps its stored state,
+also when its `token_rows` were sent again since: once seen live, it is never rebuilt as
+history. `--dry-run` reports the counts and writes nothing. It repairs hubs that typed history
 before these rules (all imported sessions `done`, `started_at` = the scan time, no project).
 
 ### 5.2 Background sessions Claude Code retired for idleness (`wy status`)

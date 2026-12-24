@@ -118,9 +118,16 @@ func refoldOne(tx *store.Tx, id string, e extent, rep *RefoldReport) error {
 			live = true
 		}
 	}
-	// Nothing left to fold from (the records were pruned): keep what is stored.
-	if !live && e.rec == "" && hadFold {
-		rep.History++
+	// Nothing left to fold from (the records were pruned): keep what is stored. A fold that
+	// saw a hook event or a listing came from records that are gone now, so token_rows sent
+	// again since must not make it history.
+	seen := hadFold && (before.LastEventAt != 0 || before.LastListedAt != 0)
+	if !live && hadFold && (seen || e.rec == "") {
+		if seen {
+			rep.Live++
+		} else {
+			rep.History++
+		}
 		rep.ByState[before.State]++
 		return nil
 	}
