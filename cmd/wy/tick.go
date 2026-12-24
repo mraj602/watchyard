@@ -103,7 +103,9 @@ func runTick(args []string, stdout, stderr io.Writer) error {
 		fa = append(fa, "--quiet")
 	}
 	keep("flush", runFlush(fa, out, errw))
-	// Smart Account Switch (setup.md 8.6): one pass every moveEvery while it is on.
+	// Smart Account Switch (setup.md 8.6): one pass every moveEvery while it is on. While it is
+	// off the step hooks start nothing.
+	keep("step hooks", mover.NewState(d.State.Path).SetStepsOff(!cfg.Account.SmartSwitch))
 	if cfg.Account.SmartSwitch && detach.Debounce(filepath.Join(d.State.Path, "move.stamp"), moveEvery, time.Now()) {
 		keep("smart account switch", tickMove(out, errw))
 	}

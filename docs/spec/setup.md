@@ -2507,7 +2507,13 @@ about the feature is added to any other session's SessionStart text.
 The plugin's step hooks (`wy hook --step` on `PreToolUse`, `PostToolUse` and
 `PostToolUseFailure`, every tool; states.md 2) record each call's start and end in
 `<state>/move/steps/<session>/<tool_use_id>` (`wy tick` removes them 24 h later); a call started with `run_in_background` is not a
-step (its shell keeps running after a move). Before it stops a mid-turn session, the pass waits
+step (its shell keeps running after a move). While `account.smart_switch` is off, `wy tick`
+keeps `<state>/move/steps-off` (not written while a move holds its session's lock, and written
+with the recorded steps removed), and the plugin's step hooks then exit in the shell without
+starting `wy`: a process start is nearly all their cost (measured: 31 ms wall and 19 ms CPU per
+hook, 1.1 ms with the guard). A `wy move` by hand then knows no steps, so it does not wait and
+its note says the last step may not have finished. The guard looks only in the default and
+`XDG_STATE_HOME` state folders; with `WY_STATE_DIR` or `WY_HOME` set, `wy` runs. Before it stops a mid-turn session, the pass waits
 until no step is running, up to `move_step_wait_min` (default 3 min) or until one minute before
 the projected hit, whichever is sooner, then stops it at once. The waits of one pass run side by
 side and the moves follow one at a time, each as soon as its session is between steps; a pass

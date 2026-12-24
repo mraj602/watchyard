@@ -58,7 +58,8 @@ that record nothing: `wy hook --title <Event>` (terminal.md T6) and, on SessionS
 `wy hook --peers-context SessionStart` (peers.md 2.5). And async entries for the Smart
 Account Switch that change no state: `wy hook --step` on `PreToolUse`, `PostToolUse` and
 `PostToolUseFailure` for every tool records when each tool call starts and ends, so a mid-turn
-move waits until the session is between steps (setup.md 8.6).
+move waits until the session is between steps (setup.md 8.6). With the switch off they start
+no `wy` (setup.md 8.6, Between steps).
 
 | Event | Matcher | Why |
 | --- | --- | --- |

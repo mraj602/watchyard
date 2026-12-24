@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/mraj602/watchyard/internal/mover"
 )
 
 var titleEvents = map[string]bool{"SessionStart": true, "UserPromptSubmit": true, "PermissionRequest": true,
@@ -46,7 +48,7 @@ func TestPluginHooksJSON(t *testing.T) {
 		if ev == "PreToolUse" || ev == "PostToolUse" || ev == "PostToolUseFailure" {
 			sg := groups[len(groups)-1]
 			if len(sg.Hooks) != 1 || sg.Matcher != "*" || !sg.Hooks[0].Async ||
-				sg.Hooks[0].Command != "command -v wy >/dev/null 2>&1 && wy hook --step "+ev+" || true" {
+				sg.Hooks[0].Command != stepsOffGuard+"command -v wy >/dev/null 2>&1 && wy hook --step "+ev+" || true" {
 				t.Errorf("%s step entry: %+v", ev, sg)
 			}
 			if ev != "PreToolUse" {
@@ -134,4 +136,45 @@ func runShell(t *testing.T, env []string, script string) (stdout, stderr string)
 		t.Fatalf("sh: %v", err)
 	}
 	return o.String(), e.String()
+}
+
+// stepsOffGuard starts the step hooks: no wy while <state>/move/steps-off is there.
+const stepsOffGuard = `[ -z "$WY_STATE_DIR$WY_HOME" ] && [ -e "${XDG_STATE_HOME:-$HOME/.local/state}/watchyard/move/steps-off" ] && exit 0; `
+
+// The guard finds the marker SetStepsOff writes, and runs wy without it or when the state
+// folder is somewhere it cannot tell.
+func TestStepHookGuard(t *testing.T) {
+	home, bin := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "wy"), []byte("#!/bin/sh\necho ran\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(home, ".local", "state", "watchyard")
+	run := func(env ...string) string {
+		cmd := exec.Command("sh", "-c", stepsOffGuard+"command -v wy >/dev/null 2>&1 && wy hook --step PreToolUse || true")
+		cmd.Env = append([]string{"HOME=" + home, "PATH=" + bin + ":/usr/bin:/bin"}, env...)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	st := mover.NewState(state)
+	if run() != "ran" {
+		t.Fatal("no marker: wy not run")
+	}
+	if err := st.SetStepsOff(true); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(); got != "" {
+		t.Fatalf("switch off: wy ran (%q)", got)
+	}
+	if run("WY_STATE_DIR="+t.TempDir()) != "ran" || run("XDG_STATE_HOME="+t.TempDir()) != "ran" {
+		t.Fatal("another state folder: wy not run")
+	}
+	if err := st.SetStepsOff(false); err != nil {
+		t.Fatal(err)
+	}
+	if run() != "ran" {
+		t.Fatal("switch on again: wy not run")
+	}
 }

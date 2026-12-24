@@ -3,6 +3,7 @@ package mover
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,6 +54,35 @@ func (s State) RecordStep(sessionID, toolUseID, event, tool, cmd string, at time
 	defer f.Close()
 	_, err = f.Write(append(b, '\n'))
 	return err
+}
+
+// SetStepsOff writes (off) or removes the marker <state>/move/steps-off: while it is there the
+// plugin's step hooks start no wy. It is not written while a move holds its session's lock (it
+// may be waiting for a step to end). Writing it drops the recorded steps: they would go stale.
+func (s State) SetStepsOff(off bool) error {
+	p := s.path("steps-off")
+	if !off {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if _, err := os.Stat(p); err == nil {
+		return nil
+	}
+	es, _ := os.ReadDir(s.path("locks"))
+	for _, e := range es {
+		if s.Moving(strings.TrimSuffix(e.Name(), ".lock")) {
+			return nil
+		}
+	}
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(p, nil, 0o600); err != nil {
+		return err
+	}
+	return os.RemoveAll(s.path("steps"))
 }
 
 // Step is what the mover knows about a session's tool calls now.
