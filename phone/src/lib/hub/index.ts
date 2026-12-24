@@ -29,7 +29,7 @@ import type {
   UsageRelation,
 } from '../../contract/api';
 import type { FitDoc } from '../format/providers';
-import { HEALTH_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from '../../contract/constants';
+import { ANALYTICS_TIMEOUT_MS, HEALTH_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from '../../contract/constants';
 import type { Clock, FetchLike, RequestInitLike, ResponseLike } from '../../contract/platform';
 import type { PendingRevoke, SecureHub } from '../secure';
 
@@ -125,8 +125,8 @@ export interface HubClient {
   trustedSenders(): Promise<{ senders: TrustedSender[] }>;
   /** POST /v1/peers/trusted/revoke (peers.md 4.1a): narrows, so the paired phone may; 404 when the hub has no record (the error carries the hub's message in `hubMessage`). */
   revokeTrustedSender(machine: string): Promise<TrustedSender>;
-  /** GET /v1/analytics/{report} (analytics.md): tokens, API-equivalent cost, models, projects, heatmap, sessions, limit windows and hits. */
-  analytics<R extends keyof AnalyticsReplies>(report: R, q?: AnalyticsQuery): Promise<AnalyticsReplies[R]>;
+  /** GET /v1/analytics/{report} (analytics.md): tokens, API-equivalent cost, models, projects, heatmap, sessions, limit windows and hits. Waits ANALYTICS_TIMEOUT_MS; `signal` cancels it. */
+  analytics<R extends keyof AnalyticsReplies>(report: R, q?: AnalyticsQuery, signal?: AbortSignal): Promise<AnalyticsReplies[R]>;
   /** GET /v1/fit (providers.md): pass rate, n, median cost and minutes per provider, model and task kind. */
   fit(q?: { window?: string; provider?: string; task_kind?: string }): Promise<FitDoc>;
   /** PATCH /v1/accounts/{seat}: label, colour, order, hidden or picker mode; owner only (403 for a phone without an owner session). */
@@ -144,6 +144,8 @@ interface Call {
   body?: unknown;
   auth?: string;
   timeoutMs: number;
+  /** The caller's own cancel. */
+  signal?: AbortSignal;
   /** Origin the answer must come from (a redirect elsewhere is refused). */
   origin: string;
 }
@@ -220,6 +222,9 @@ async function send(fetch: FetchLike, clock: Clock, c: Call): Promise<ResponseLi
     ctl.abort();
   }, c.timeoutMs);
   init.signal = ctl.signal;
+  const cancel = () => ctl.abort();
+  if (c.signal?.aborted) cancel();
+  c.signal?.addEventListener('abort', cancel);
   try {
     const res = await fetch(`${c.origin}${c.path}`, init);
     if (isRedirect(res)) throw new HubError(label, res.status, 'redirect', `${what}: refused a redirect (${res.status})`);
@@ -231,6 +236,7 @@ async function send(fetch: FetchLike, clock: Clock, c: Call): Promise<ResponseLi
     throw new HubError(label, null, 'network', `${what}: network error`);
   } finally {
     clock.clearTimeout(timer);
+    c.signal?.removeEventListener('abort', cancel);
   }
 }
 
@@ -259,10 +265,10 @@ export function createHubClient(deps: HubClientDeps): HubClient {
   const origin = normalizeOrigin(deps.origin);
   let unauthorized = false;
 
-  async function call<T>(method: string, path: string, body?: unknown, label?: string, keepNotFound = false): Promise<T> {
+  async function call<T>(method: string, path: string, body?: unknown, label?: string, keepNotFound = false, wait: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<T> {
     const lab = label ?? path.split('?')[0] ?? path;
     const what = `${method} ${lab}`;
-    const res = await send(fetch, clock, { method, path, label: lab, body, auth: token, timeoutMs: REQUEST_TIMEOUT_MS, origin });
+    const res = await send(fetch, clock, { method, path, label: lab, body, auth: token, timeoutMs: wait.timeoutMs ?? REQUEST_TIMEOUT_MS, signal: wait.signal, origin });
     if (res.status === 401) {
       if (!unauthorized) {
         unauthorized = true;
@@ -332,7 +338,8 @@ export function createHubClient(deps: HubClientDeps): HubClient {
     peerMessages: (q = {}) => call<{ messages: PeerMessage[] }>('GET', `/v1/peers/messages${query({ limit: q.limit })}`),
     relation: (seat) => call<UsageRelation>('GET', `/v1/accounts/${seg(seat)}/relation`),
     fit: (q = {}) => call<FitDoc>('GET', `/v1/fit${query({ window: q.window, provider: q.provider, task_kind: q.task_kind })}`),
-    analytics: (report, q = {}) => call<AnalyticsReplies[typeof report]>('GET', `/v1/analytics/${seg(report)}${query({ days: q.days, seat: q.seat })}`),
+    analytics: (report, q = {}, signal) =>
+      call<AnalyticsReplies[typeof report]>('GET', `/v1/analytics/${seg(report)}${query({ days: q.days, seat: q.seat })}`, undefined, undefined, false, { timeoutMs: ANALYTICS_TIMEOUT_MS, signal }),
   };
 }
 

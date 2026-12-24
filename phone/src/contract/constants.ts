@@ -83,6 +83,11 @@ export const POLL_MS = 15_000;
 
 /** Hub request timeout, and the /health probe's (P3). */
 export const REQUEST_TIMEOUT_MS = 10_000;
+/**
+ * An analytics report: a long range on a busy hub waits up to 120 s for its turn and works up to
+ * 45 s (analytics.md 2), so it gets the board's 3 minutes, not REQUEST_TIMEOUT_MS.
+ */
+export const ANALYTICS_TIMEOUT_MS = 180_000;
 export const HEALTH_TIMEOUT_MS = 1_500;
 /**
  * Pairing's /health probe: the first contact with a hub, often on a cold or busy phone, where a

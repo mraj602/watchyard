@@ -2,14 +2,15 @@
 // account or all: totals, daily cost bars, by model, by project and limit hits. Read-only. The
 // dollar figure is what the same tokens cost at API list prices, a yardstick, not a bill. Also
 // the weekday by hour heatmap, the dearest sessions and the limit windows (peak and final %).
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import type { AnalyticsReplies } from '../../contract/api';
 import { barPercents, cacheHit, dateTime, heatLevel, hitText, pct, plural, projectName, seatName, shortDay, tokens, tokenSum, usd, WEEKDAYS } from '../../lib/format';
+import { errorText, HubError } from '../../lib/hub';
 import FitSection from '../FitSection';
 import { useHubApi } from '../hub-api';
 import { useTheme } from '../theme';
-import { Calm, Card, Chip, Muted, Page, Section } from '../ui';
+import { Btn, Calm, Card, Chip, Muted, Page, Section } from '../ui';
 
 const RANGES = [7, 30, 90] as const;
 
@@ -25,6 +26,8 @@ interface Data {
 
 const TOP_SESSIONS = 5;
 const RECENT_WINDOWS = 8;
+/** After this long, say the hub is still working (as the board does). */
+const SLOW_MS = 5000;
 const HEAT_OPACITY = [0, 0.25, 0.45, 0.7, 1];
 
 /** Weekday rows by 24 hour cells, shaded against the busiest hour. */
@@ -114,51 +117,93 @@ export default function AnalyticsScreen() {
   const client = api.client;
   const [days, setDays] = useState<number>(30);
   const [seat, setSeat] = useState('');
-  const [data, setData] = useState<Data | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Each choice (and each Retry) is one load, numbered by `key`; it runs until `done` has that
+  // number. Not named by the choice: going back to an earlier one is a new load.
+  const [key, setKey] = useState(0);
+  const [done, setDone] = useState<{ key: number; error: string | null } | null>(null);
+  const [slowKey, setSlowKey] = useState(-1);
+  const [data, setData] = useState<(Data & { days: number; seat: string }) | null>(null);
+  const run = useRef<AbortController | null>(null);
+  const loading = !!client && done?.key !== key;
+  const error = done?.key === key ? done.error : null;
 
   useEffect(() => {
     if (!client) return;
-    let live = true;
+    const ctl = new AbortController();
+    run.current = ctl;
     const q = { days, seat: seat || undefined };
-    void Promise.all([client.analytics('daily', q), client.analytics('models', q), client.analytics('projects', q), client.analytics('hits', q), client.analytics('heatmap', q), client.analytics('sessions', q), client.analytics('limits', q)])
+    const get = <R extends keyof AnalyticsReplies>(r: R) => client.analytics(r, q, ctl.signal);
+    const slow = setTimeout(() => setSlowKey(key), SLOW_MS);
+    void Promise.all([get('daily'), get('models'), get('projects'), get('hits'), get('heatmap'), get('sessions'), get('limits')])
       .then(([daily, models, projects, hits, heatmap, sessions, limits]) => {
-        if (!live) return;
-        setData({ daily, models, projects, hits, heatmap, sessions, limits });
-        setError(null);
+        if (ctl.signal.aborted) return; // cancelled, or a newer choice is on its way
+        setData({ daily, models, projects, hits, heatmap, sessions, limits, days, seat });
+        setDone({ key, error: null });
       })
       .catch((e: unknown) => {
-        if (live) setError(e instanceof Error ? e.message : 'Could not load analytics');
-      });
+        if (ctl.signal.aborted) return;
+        ctl.abort(); // one report failed: stop asking for the others
+        const late = e instanceof HubError && e.code === 'timeout';
+        setDone({ key, error: late ? 'The hub did not answer in 3 minutes.' : errorText(e, 'Could not load analytics') });
+      })
+      .finally(() => clearTimeout(slow));
     return () => {
-      live = false;
+      clearTimeout(slow);
+      ctl.abort();
     };
-  }, [client, days, seat]);
+  }, [client, days, seat, key]);
+
+  /** A tapped chip: the one already chosen asks nothing. */
+  const choose = (nextDays: number, nextSeat: string) => {
+    if (nextDays === days && nextSeat === seat) return;
+    setDays(nextDays);
+    setSeat(nextSeat);
+    setKey((n) => n + 1);
+  };
+
+  const cancel = () => {
+    run.current?.abort();
+    setDone({ key, error: 'Cancelled.' });
+  };
 
   const seats = (api.data.overview?.seats ?? []).filter((s) => !s.hidden);
   const filters = (
     <View style={{ gap: 8 }}>
       <View style={{ flexDirection: 'row' }}>
         {RANGES.map((n) => (
-          <Chip key={n} testID={`range-${n}`} label={`${n} days`} on={days === n} onPress={() => setDays(n)} />
+          <Chip key={n} testID={`range-${n}`} label={`${n} days`} on={days === n} onPress={() => choose(n, seat)} />
         ))}
       </View>
       {/* Wrapped, not a sideways scroll: the last accounts were cut off with no hint there were more. */}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-        <Chip testID="seat-all" label="All accounts" on={seat === ''} onPress={() => setSeat('')} />
+        <Chip testID="seat-all" label="All accounts" on={seat === ''} onPress={() => choose(days, '')} />
         {seats.map((s) => (
-          <Chip key={s.id} testID={`seat-${s.id}`} label={seatName(s)} on={seat === s.id} onPress={() => setSeat(s.id)} />
+          <Chip key={s.id} testID={`seat-${s.id}`} label={seatName(s)} on={seat === s.id} onPress={() => choose(days, s.id)} />
         ))}
-        <Chip testID="seat-unattributed" label="Unattributed" on={seat === 'unattributed'} onPress={() => setSeat('unattributed')} />
+        <Chip testID="seat-unattributed" label="Unattributed" on={seat === 'unattributed'} onPress={() => choose(days, 'unattributed')} />
       </View>
     </View>
   );
+
+  const stale = data && (data.days !== days || data.seat !== seat);
+  const status = loading ? (
+    <View testID="ana-loading" style={{ gap: 6 }}>
+      <Calm>{slowKey === key ? 'The hub is still working on this report. Long ranges can take a minute or two.' : 'Loading…'}</Calm>
+      <Btn testID="ana-cancel" label="Cancel" onPress={cancel} />
+    </View>
+  ) : error ? (
+    <View testID="ana-error" style={{ gap: 6 }}>
+      <Calm>{error}</Calm>
+      {stale ? <Muted>{`The figures below are still the ${data.days}-day report${data.seat === seat ? '' : ' for the earlier account choice'}.`}</Muted> : null}
+      <Btn testID="ana-retry" label="Retry" onPress={() => setKey((n) => n + 1)} />
+    </View>
+  ) : null;
 
   if (!data) {
     return (
       <Page back title="Analytics">
         {filters}
-        <Calm>{error ?? (api.data.offline ? 'Offline.' : 'Loading…')}</Calm>
+        {status ?? <Calm>{api.data.offline ? 'Offline.' : 'Loading…'}</Calm>}
       </Page>
     );
   }
@@ -170,7 +215,7 @@ export default function AnalyticsScreen() {
   return (
     <Page back title="Analytics" meta={`${shortDay(daily.from)} to ${shortDay(daily.to)} · ${daily.tz}`}>
       {filters}
-      {error ? <Muted>{error}</Muted> : null}
+      {status}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         <Tile testID="total-usd" label="API-equivalent cost" value={usd(tot.api_usd)} sub={tot.unpriced_replies ? `${plural(tot.unpriced_replies, 'reply', 'replies')} not priced` : undefined} />
         <Tile testID="total-tokens" label="Tokens" value={tokens(tokenSum(tot))} sub={`${tokens(tot.input)} in · ${tokens(tot.output)} out`} />

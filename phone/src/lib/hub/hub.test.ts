@@ -135,6 +135,21 @@ describe('HubClient requests', () => {
     expect(clock.pending()).toBe(0);
   });
 
+  it('gives an analytics report 3 minutes, and its signal cancels it', async () => {
+    const clock = manualClock();
+    const slow = client(hangingFetch(), undefined, clock).analytics('daily').catch((e) => e);
+    await clock.advance(179_999);
+    expect(clock.pending()).toBe(1);
+    await clock.advance(2);
+    expect((await slow).code).toBe('timeout');
+
+    const ctl = new AbortController();
+    const cancelled = client(hangingFetch(), undefined, clock).analytics('daily', {}, ctl.signal).catch((e) => e);
+    ctl.abort();
+    expect((await cancelled).code).toBe('network');
+    expect(clock.pending()).toBe(0);
+  });
+
   it('clears its timer after a normal answer', async () => {
     const clock = manualClock();
     await client(fakeFetch(() => response(200, {})), undefined, clock).me();

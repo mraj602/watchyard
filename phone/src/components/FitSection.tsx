@@ -3,6 +3,7 @@
 // under min_samples shows no rate and is greyed; n is on every row. No ranking words.
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
+import { errorText } from '../lib/hub';
 import { fitKinds, fitRows, providerName, type FitDoc } from '../lib/format/providers';
 import { useHubApi } from './hub-api';
 import { useTheme } from './theme';
@@ -26,7 +27,7 @@ export default function FitSection() {
         setError(null);
       },
       (e: unknown) => {
-        if (live) setError(e instanceof Error ? e.message : 'Could not load fit');
+        if (live) setError(errorText(e, 'Could not load fit'));
       },
     );
     return () => {
@@ -60,7 +61,7 @@ export default function FitSection() {
           ))}
         </Card>
       ) : (
-        <Muted>{doc ? 'No finished jobs in this window.' : 'Loading…'}</Muted>
+        <Muted>{doc ? 'No finished jobs in this window.' : error ? '' : 'Loading…'}</Muted>
       )}
       <Muted>{`A pass rate shows once a row has ${doc?.min_samples ?? 5} jobs. Fewer, and only n is shown.`}</Muted>
     </Section>
