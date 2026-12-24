@@ -135,6 +135,13 @@ export function create(deps) {
   let lastNeedsYou = '';
   let machineName = String(deps.hostname ?? '');
 
+  // Pairing is gone: the tray, the badge and the Hub tab must not keep the old count.
+  function clearNeedsYou() {
+    if (!lastNeedsYou) return;
+    lastNeedsYou = '';
+    bus.emit('needs_you', { count: 0, sessions: [] });
+  }
+
   const emitHub = () => bus.emit('hub', { ...state });
   const set = (patch) => {
     // When the hub is reached, or lost, it was last seen now.
@@ -373,7 +380,7 @@ export function create(deps) {
     state.needs_you = 0;
     state.removed = false;
     state.board_blocked = false;
-    lastNeedsYou = '';
+    clearNeedsYou();
     unreachableStreak = 0;
   }
 
@@ -406,7 +413,8 @@ export function create(deps) {
     hubView.suppress(true); // the board would show its own login page: the shell's state panel shows instead
     await tokens.clear();
     await hubView.signOut();
-    set({ paired: false, status: 'needs_pairing', owner: false, removed: true });
+    set({ paired: false, status: 'needs_pairing', owner: false, removed: true, needs_you: 0 });
+    clearNeedsYou();
   }
 
   // ---- stream and overview
@@ -469,9 +477,11 @@ export function create(deps) {
       refetchAfter = true;
       return inflight;
     }
+    const gen = authGen;
     inflight = (async () => {
       try {
         const [ov, acc] = await Promise.all([client.get('/v1/overview'), client.get('/v1/accounts')]);
+        if (gen !== authGen) return; // unpaired or paired again meanwhile: this answer is the old pairing's
         for (const r of [ov, acc]) {
           if (r.status === 401) return handleUnauthorized(r.status);
         }
@@ -735,6 +745,7 @@ export function create(deps) {
       mode = null;
     }
     set({ paired: false, owner: false, removed: false, board_blocked: false, needs_you: 0 });
+    clearNeedsYou();
     await refreshInfo();
     return warning ? { ok: true, revoked, warning } : { ok: true, revoked };
   }
