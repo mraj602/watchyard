@@ -211,6 +211,20 @@ describe('poller', () => {
     t.poller.stop();
   });
 
+  it('asks for as many sessions as the board (the hub maximum)', async () => {
+    const urls: string[] = [];
+    const t = setup({
+      handler: (url) => {
+        urls.push(url);
+        return response(200, url.includes('/v1/overview') ? overview : url.includes('sessions') ? { sessions } : url.includes('alerts') ? { alerts } : { accounts });
+      },
+    });
+    t.poller.start();
+    await flush();
+    expect(urls.find((u) => u.includes('/v1/sessions'))).toContain('include_ended=true&days=2&limit=500');
+    t.poller.stop();
+  });
+
   it('kick refreshes now, shares an in-flight refresh, and restarts the 15 s wait', async () => {
     const t = setup();
     t.poller.start();
