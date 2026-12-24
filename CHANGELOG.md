@@ -6,6 +6,11 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `wy account --help`, `wy outbox --help` and `wy direct-push --help` print their usage and exit 0.
+  They said "unknown subcommand" and exited 2.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.
