@@ -17,6 +17,7 @@
   --accent-ink: #17191B;
 
   --needs: #C2410C;
+  --on-needs: #FFFFFF;
   --needs-ink: #9A3412;
   --needs-bg: #FBE9DF;
   --working: #2563EB;
@@ -57,6 +58,7 @@
     --link: #E8B04B;
 
     --needs: #F08A57;
+    --on-needs: #17191B;
     --needs-ink: #F4A27A;
     --needs-bg: #3A2216;
     --working: #5B8DF0;

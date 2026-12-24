@@ -35,7 +35,7 @@ button { cursor: pointer; }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--muted); }
 .dot-off { opacity: 0.4; }
 .count {
-  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--needs); color: #fff;
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--needs); color: var(--on-needs);
   font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center;
 }
 .icon-btn {
