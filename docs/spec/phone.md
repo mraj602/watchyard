@@ -227,7 +227,7 @@ Accounts, More**:
 | --- | --- | --- |
 | `/` (tab Now) | `#/` | Needs-you inbox with swipe Seen / Snooze (`POST /v1/alerts/{id}/seen`, `/snooze`; Seen on every row, also a skipped alert, and `POST /v1/sessions/{id}/seen` for a row with no alert; Snooze only while the alert can push, push.md 4), alert status words, rings per account, running count per machine |
 | `/sessions?filter=&by=` | `#/sessions` | Grouped list with a search box (pwa.md 3.0b) and filter chips |
-| `/sessions/[id]?alert=` | `#/sessions/<id>` | State history, last message, **Open in Claude** (`remote_url` in the seat's claude.ai tab on Android, P17; elsewhere with the wrong-account note), **Copy resume command**, Snooze |
+| `/sessions/[id]?alert=` | `#/sessions/<id>` | State history, last message, **Open in Claude** (`remote_url` in the seat's claude.ai tab on Android, P17; elsewhere with the wrong-account note, for a Claude account only), **Copy resume command**, Snooze |
 | `/accounts?seat=` | `#/accounts` | One compact row per account that opens in place (P17.8), "most room", **Count down on Lock Screen** (iOS, P12) |
 | `/more` | `#/more` | Alerts, Machines, Peers, Settings |
 | `/more/alerts` | `#/more/alerts` | Rule switches as `prefs.mute` (`PATCH /v1/devices/self`), recent pushes (`GET /v1/alerts?limit=50`, filtered on the phone to open alerts (`pending`, `fired`, `snoozed`) plus anything fired or created in the last 48 hours) |
@@ -245,7 +245,8 @@ serves it, `/v1/peers/messages` through the hub client (`matrix`, `editMatrix`, 
 /v1/peers/pause`; one tap pauses; turning it off is disabled with a note, because resuming widens
 and a phone is never an owner session); the matrix as a grid of senders (rows) and receivers
 (columns) with the version, signer and `max_turns` in the header; the audit list (what, who, a
-metadata line, age) and the message list when served. **A tapped cell can only narrow**: both
+metadata line, age) and the message list when served. Rows and columns are Claude accounts only
+(a Grok or Antigravity account cannot be a peer, peers.md 3.1). **A tapped cell can only narrow**: both
 ways offers one way either way or none, one way offers none, none offers nothing; each is a
 `PUT /v1/peers/matrix` `edit` with `base_version` and `deny` entries only, never `allow`
 (`narrowings` in `src/lib/format/peers.ts`). Allowing a pair, same account on and resume are on
@@ -525,7 +526,7 @@ then gets the 401 that shows Pair, P3).
 - **Android** (`react-native-android-widget`), six widgets, all resizable except the ring (`resizeMode: horizontal|vertical`),
   `updatePeriodMillis: 1800000` (the library's minimum). They replace the earlier `WyNeedsYou`
   (2×2) and `WyAccounts` (4×2); iOS keeps `NeedsYouSmall` and `AccountsMedium`.
-  - `WyLimits` (target 4×3): every visible account (up to 8) in Accounts order, each as its
+  - `WyLimits` (target 4×3): every visible Claude account (up to 8; the snapshot leaves Grok and Antigravity accounts out, which have no 5 h or 7 d window) in Accounts order, each as its
     colour, the tighter of 5 h and 7 d (`tighterWindow`, a tie shows 7 d) as a bar and %, and
     that window's reset as a clock time ("5 h · 17:00"). An account with no reading, or a
     window whose reset has passed, reads 0% ("idle" / "reset"). It draws as many rows as the
@@ -1067,7 +1068,8 @@ never by email.
 
 Calm and compact: seven accounts fit on one screen.
 
-- **Header:** "Accounts" with **+ Add account** (gold outline, P17.3, tabs only) at the right;
+- **Header:** "Accounts" with **+ Add account** (gold outline, P17.3, tabs only; not on the Grok and Antigravity tabs, which have no claude.ai
+  login) at the right;
   under it **Expand all** / **Collapse all** (text button, from two accounts up).
 - **Most room right now:** "Most room right now: claude-2 (5 h 0% · 7 d 3%)", the board's and
   the hub's rule. Among visible accounts the *effective use* of a window is 0 when its
@@ -1083,7 +1085,11 @@ Calm and compact: seven accounts fit on one screen.
   15:48", "resets Sun 09:00"; "reset at Sat 10:10" once that time has passed, never "resets now";
   "not started" for an idle window, which shows 0 %). No reading: "no data". The words are
   `resetWords` in `lib/format/windows.ts` (with `windowPhase` and `shownUse`); the Now rings use
-  the same phases ("not started", "reset 10:10").
+  the same phases ("not started", "reset 10:10"). A Grok or Antigravity account has no 5 h
+  window: its ring and row show its most used window, the ring naming the provider and window
+  ("agy · Gemini 5h"). With no real limit window both read "limit information not available;
+  try running it to see" (the ring shortens it to "limit info not available"), as on the board
+  (providers.md, Board).
 - **One status line, only when something needs attention**, the first of: the phone tab is
   signed in as another account (**claude-6**, or an account no seat has) > near its limit (a
   runaway 5 h pace or 5 h at 90% or more: "Near the 5-hour limit: full by 15:48"; 7 d at 90% or

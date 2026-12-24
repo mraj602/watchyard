@@ -5,7 +5,8 @@ import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useHubApi } from './hub-api';
 import { DARK, SPACE, useTheme } from './theme';
-import { clock, pct, seatName, shownUse, stateInfo, windowPhase, type StateInfo } from '../lib/format';
+import { clock, pct, seatName, shownUse, stateInfo, tighterAny, windowLabel, windowPhase, type StateInfo } from '../lib/format';
+import { LIMIT_UNKNOWN, LIMIT_UNKNOWN_SHORT, providerName, providerOf, providerShort } from '../lib/format/providers';
 import type { Seat, Session, Window } from '../contract/api';
 
 // ---- page ---------------------------------------------------------------------------------
@@ -245,25 +246,32 @@ export function KV({ k, v }: { k: string; v: ReactNode }) {
 /** One account's 5-hour window: a ring-style badge with the percentage and the reset time. */
 export function Ring({ seat, colour, now, onPress }: { seat: Seat; colour: string; now: number; onPress?: () => void }) {
   const t = useTheme();
-  const w: Window | undefined = (seat.windows ?? []).find((x) => x.key === 'five_hour');
+  // Claude's ring is the 5-hour window; another provider's is its most used one (the board's
+  // rings.js), and it is named, as their keys differ.
+  const pid = providerOf(seat);
+  const claude = pid === 'claude';
+  const w: Window | undefined = claude ? (seat.windows ?? []).find((x) => x.key === 'five_hour') : tighterAny(seat, now)?.w;
   const used = shownUse(w, now);
+  const unknown = !claude && used == null;
+  const win = claude || !w || used == null ? null : windowLabel(w);
   const hot = used != null && used >= 90;
   const phase = w && used != null ? windowPhase(w, now) : null;
   const name = seatName(seat);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${name}, ${used == null ? 'no data' : pct(used) + ' of the 5-hour window'}`}
+      accessibilityLabel={`${name}${claude ? '' : `, ${providerName(pid)}`}, ${used != null ? `${pct(used)} of the ${win ?? '5-hour'} window` : unknown ? LIMIT_UNKNOWN : 'no data'}`}
       onPress={onPress}
       style={s.ring}
     >
       <View style={[s.ringCircle, { borderColor: used == null ? t.track : colour }]}>
         <Text style={{ color: hot ? t.bad : t.text, fontWeight: '700' }}>{used == null ? '–' : String(Math.round(used))}</Text>
       </View>
-      <View style={{ width: 44, marginTop: 4 }}><Meter value={used} colour={colour} label={`${name} 5-hour`} /></View>
+      <View style={{ width: 44, marginTop: 4 }}><Meter value={used} colour={colour} label={`${name} ${win ?? (claude ? '5-hour' : 'limit')}`} /></View>
       <Text numberOfLines={1} style={[s.small, { color: t.text, marginTop: 2 }]}>{name}</Text>
+      {claude ? null : <Text numberOfLines={1} style={[s.tiny, { color: t.muted }]}>{[providerShort(pid), win].filter(Boolean).join(' · ')}</Text>}
       <Text style={[s.tiny, { color: hot ? t.bad : t.muted }]}>
-        {phase === 'idle' ? 'not started' : w?.resets_at ? `${phase === 'reset' ? 'reset ' : ''}${clock(w.resets_at, now)}` : ''}
+        {unknown ? LIMIT_UNKNOWN_SHORT : phase === 'idle' ? 'not started' : w?.resets_at ? `${phase === 'reset' ? 'reset ' : ''}${clock(w.resets_at, now)}` : ''}
       </Text>
     </Pressable>
   );

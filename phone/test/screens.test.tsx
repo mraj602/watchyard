@@ -15,7 +15,7 @@ import SessionsScreen from '../src/components/screens/SessionsScreen';
 import SettingsScreen from '../src/components/screens/SettingsScreen';
 import { clock, isLive, mostRoom } from '../src/lib/format';
 import { HubError } from '../src/lib/hub';
-import type { Seat, Session } from '../src/contract/api';
+import type { Seat, Session, Window } from '../src/contract/api';
 import { NOW, fakeClient, freshData, fx, makeHarness, routerMock } from './screen-harness';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -51,7 +51,7 @@ describe('Now', () => {
     expect(ids).toEqual(fx.overview.needs_you.map((s) => s.id));
     expect(screen.getByText('Needs you · 3')).toBeTruthy();
     // A ring per visible account, machines with their state.
-    expect(screen.getAllByLabelText(/of the 5-hour window|no data/).length).toBe(fx.overview.seats.filter((s) => !s.hidden).length);
+    expect(screen.getAllByLabelText(/of the .+ window|no data|limit information/).length).toBe(fx.overview.seats.filter((s) => !s.hidden).length);
     expect(screen.getByText('laptop')).toBeTruthy();
     expect(screen.getByText('9 sessions running')).toBeTruthy();
   });
@@ -688,5 +688,44 @@ describe('Peers', () => {
       await fireEvent.press(screen.getByTestId('tag-api-holder-c41e-1'));
       expect(routerMock.router.push).toHaveBeenCalledWith('/sessions/c41e-1');
     });
+  });
+});
+
+describe('provider accounts read as on the board', () => {
+  const later = () => new Date(NOW + 3_600_000).toISOString();
+  const seat = (id: string, provider: string, windows: Window[]): Seat => ({ id, account: id, org: provider, label: id, provider, windows });
+  const seats = [
+    seat('gem', 'agy', [{ key: 'agy.gemini.5h', used_pct: 42, resets_at: later() }, { key: 'agy.gemini.weekly', used_pct: 7, resets_at: later() }]),
+    seat('gr', 'grok', [{ key: 'grok.local.5h', resets_at: null, estimate: true, spend_usd: 1.5 }]),
+    seat('new', 'newco', []),
+  ];
+
+  it('Now rings show the most used window by name, or that limits are not available', async () => {
+    const h = makeHarness({ data: { overview: { ...freshData().overview!, seats } } });
+    await render(<NowScreen />, { wrapper: h.Wrapper });
+    expect(screen.getByLabelText('gem, Antigravity, 42% of the Gemini 5h window')).toBeTruthy();
+    expect(screen.getByText('agy · Gemini 5h')).toBeTruthy();
+    expect(screen.getByLabelText('gr, Grok, limit information not available; try running it to see')).toBeTruthy();
+    expect(screen.getByLabelText(/^new, newco, limit information not available/)).toBeTruthy();
+  });
+
+  it('an Accounts row with no real limit window says so', async () => {
+    const h = makeHarness({ data: { accounts: seats } });
+    await render(<AccountsScreen />, { wrapper: h.Wrapper });
+    await fireEvent.press(screen.getByTestId('provider-tab-grok'));
+    expect(screen.getByTestId('nobar-gr')).toHaveTextContent('limit information not available; try running it to see');
+  });
+});
+
+describe('Session of another provider', () => {
+  it('an Antigravity session with a link does not talk about the Claude app', async () => {
+    const data = freshData();
+    const seat = data.overview!.seats[0]!;
+    const overview = { ...data.overview!, seats: [{ ...seat, provider: 'agy' }] };
+    const s = { ...structuredClone(fx.session), seat: seat.id, remote_url: 'https://antigravity.google.com/r/x' } as unknown as Session;
+    const client = fakeClient({ session: jest.fn(async () => ({ ...s, timeline: [] })) });
+    await show(<SessionScreen id={s.id} />, { client, data: { overview, sessions: [s] } });
+    expect(await screen.findByTestId(`open-${s.id}`)).toBeTruthy();
+    expect(screen.queryByText(/Claude app is signed in|claude\.ai tab/)).toBeNull();
   });
 });

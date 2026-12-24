@@ -1,5 +1,5 @@
 import type { PeerSession, TrustedSender } from '../../contract/api';
-import { blockAllEdit, blockedAll, detailText, eventLabel, revokeConfirm, tagGroups, trustedSenderLines, turnsLabel, NO_LIMIT_HELP, NO_TAGS, NO_TRUSTED, REVOKE_NOT_FOUND, TRUSTED_UNREPORTED } from './peers';
+import { blockAllEdit, blockedAll, peerAccounts, detailText, eventLabel, revokeConfirm, tagGroups, trustedSenderLines, turnsLabel, NO_LIMIT_HELP, NO_TAGS, NO_TRUSTED, REVOKE_NOT_FOUND, TRUSTED_UNREPORTED } from './peers';
 
 describe('Block all (the phone only narrows)', () => {
   it('denies every pair and turns same account off', () => {
@@ -134,4 +134,10 @@ describe('trust audit events', () => {
     expect(eventLabel('trust_off')).toBe('Doorbell turned off as a trusted sender at a machine');
     expect(eventLabel('trust_revoke')).toBe('Doorbell revoked as a trusted sender');
   });
+});
+
+test('a Grok or Antigravity account is not a row of the matrix (peers.md 3.1)', () => {
+  const seat = (account: string, provider?: string) => ({ account, label: account, email: '', hidden: false, provider });
+  const rows = peerAccounts([seat('a'), seat('b', 'claude'), seat('g', 'grok'), seat('y', 'agy'), seat('n', 'newco')], { accounts: {}, allow: [] });
+  expect(rows.map((r) => r.account)).toEqual(['a', 'b']);
 });

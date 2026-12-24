@@ -59,6 +59,16 @@ describe('buildSnapshot', () => {
     expect(snap.seats[3]?.label).toHaveLength(SNAPSHOT_LABEL_MAX);
   });
 
+  it('leaves out Grok and Antigravity accounts, which have no 5 h or 7 d window', () => {
+    const seat = (id: string, order: number, provider?: string): Seat => ({
+      id, account: id, org: 'o', label: id, order, provider, windows: [{ key: provider === 'agy' ? 'agy.gemini.5h' : 'five_hour', used_pct: 10, resets_at: iso(NOW + H) }],
+    });
+    // Ahead of the Claude seats and enough to fill the 8 places.
+    const others = Array.from({ length: 8 }, (_, i) => seat(`g${i}`, i, i % 2 ? 'agy' : 'grok'));
+    const snap = buildSnapshot(overview, [...others, seat('c1', 20), seat('c2', 21, 'claude')], NOW, prefs);
+    expect(snap.seats.map((s) => s.id)).toEqual(['c1', 'c2']);
+  });
+
   it('private mode drops top and nothing else', () => {
     const pub = buildSnapshot(overview, accounts, NOW, prefs);
     const priv = buildSnapshot(overview, accounts, NOW, { ...prefs, private: true });

@@ -6,6 +6,18 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Phone Peers: no rows for Grok and Antigravity accounts**, which cannot be peers (as on the board).
+- **Phone widgets list Claude accounts only**: Grok and Antigravity accounts showed as 0 %,
+  not started, and could push Claude accounts off the list.
+- **Phone Now rings and Accounts rows for Grok and Antigravity**: a ring shows the account's most
+  used limit by name instead of a blank 5-hour ring, and an account with no limit reading says
+  so, as on the board.
+- **Phone: no claude.ai wording for other providers**: the Grok and Antigravity account tabs no
+  longer offer "+ Add account" (a claude.ai tab), and an Antigravity session no longer says how
+  the Claude app is signed in.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

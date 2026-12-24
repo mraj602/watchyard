@@ -33,7 +33,7 @@ export default function NowScreen() {
   return (
     <Page title="Now" logo={<Mark size={26} />} toast={toast.node}>
       {seats.length ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityLabel="5-hour limit per account">
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityLabel="Usage per account">
           {seats.map((s) => (
             <Ring key={s.id} seat={s} colour={idx.get(s.id)?.colour ?? '#8A9098'} now={api.now} onPress={() => go.accounts(s.id)} />
           ))}

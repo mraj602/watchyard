@@ -11,6 +11,7 @@ import { useHubApi } from '../hub-api';
 import { LinkButtons } from '../needs-card';
 import { useTabsSupported } from '../tabs';
 import { openTarget } from '../../lib/tabs';
+import { providerOf } from '../../lib/format/providers';
 import { useTheme } from '../theme';
 import { Btn, Calm, Card, Dot, KV, Muted, Page, Section, StateTag, useToast, useToneColour } from '../ui';
 
@@ -84,7 +85,8 @@ export default function SessionScreen({ id, alert: alertParam }: { id: string; a
   const tl = s.timeline ?? [];
   const events = showAll ? tl : transitions(tl);
   const text = s.question || s.last_message;
-  const url = httpsUrl(s.remote_url);
+  // The note is about claude.ai: an Antigravity session's link opens in the browser.
+  const url = providerOf(s.seat ? idx.get(s.seat)?.seat : undefined) === 'claude' ? httpsUrl(s.remote_url) : null;
 
   const facts: [string, string | null | undefined][] = [
     ['Machine', s.machine_name],
