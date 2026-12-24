@@ -154,3 +154,14 @@ func TestTextOtherPlans(t *testing.T) {
 		t.Errorf("count line:\n%s", txt)
 	}
 }
+
+// A folder that is not logged in prints in the same columns as any other: with no logged-in
+// folder to set the widths, the cells once ran into each other.
+func TestNotLoggedInFolderColumns(t *testing.T) {
+	st := model.State{Folders: []model.Folder{{Folder: "~/.claude", Dir: "/home/u/.claude"}}}
+	got := render.Text(render.Input{Mode: model.ModeDryRun, Primary: "~/.claude", State: &st, Plan: model.Plan{}})
+	const want = "  ? ~/.claude   claude   not logged in    launcher: none\n"
+	if !strings.Contains(got, want) {
+		t.Fatalf("want %q in:\n%s", want, got)
+	}
+}
