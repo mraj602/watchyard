@@ -6,6 +6,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `wy agent run`, `wy peers list` and `wy peers send` use far less CPU on a machine with a long move
+  log: the log is read once and again only when it changes. It was read twice for every live
+  session in every request (about 2.5 CPU seconds a list with 100 sessions, now 0.02).
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

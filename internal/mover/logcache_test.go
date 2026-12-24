@@ -58,3 +58,46 @@ func TestLogCacheFollowsTheLog(t *testing.T) {
 	}
 	same("after a removal")
 }
+
+// A read that fails for a moment (too many open files, say) is not remembered as an empty log.
+func TestLogCacheTriesAFailedReadAgain(t *testing.T) {
+	s := State{Dir: t.TempDir()}
+	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	add := func(from, to string) {
+		t.Helper()
+		at = at.Add(time.Minute)
+		if err := s.Append(LogEntry{At: at, SessionID: "a", FromDir: from, ToDir: to}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mode := func(m os.FileMode) {
+		t.Helper()
+		if err := os.Chmod(s.path("moves.jsonl"), m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("/one", "/two")
+	mode(0)
+	if f, err := os.Open(s.path("moves.jsonl")); err == nil {
+		f.Close()
+		t.Skip("this user reads a file of mode 0")
+	}
+	c := NewLogCache(s)
+	if got := c.PastSlots("a", time.Time{}); got != nil {
+		t.Fatalf("PastSlots of an unreadable log = %v", got)
+	}
+	mode(0o600)
+	if got := c.PastSlots("a", time.Time{}); !reflect.DeepEqual(got, []string{"/one"}) {
+		t.Fatalf("PastSlots once it can be read = %v", got)
+	}
+	// Once read, the log is still known while its new lines cannot be read.
+	add("/two", "/three")
+	mode(0)
+	if got := c.PastSlots("a", time.Time{}); !reflect.DeepEqual(got, []string{"/one"}) {
+		t.Fatalf("PastSlots during a later failure = %v", got)
+	}
+	mode(0o600)
+	if got := c.PastSlots("a", time.Time{}); !reflect.DeepEqual(got, []string{"/two", "/one"}) {
+		t.Fatalf("PastSlots after it = %v", got)
+	}
+}

@@ -280,6 +280,12 @@ func (s State) LogAll(since time.Time) []LogEntry {
 		return nil
 	}
 	defer f.Close()
+	out, _ := readLog(f, since)
+	return out
+}
+
+// readLog is LogAll over an open log, with the error that ended the read early.
+func readLog(f *os.File, since time.Time) ([]LogEntry, error) {
 	var out []LogEntry
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
@@ -289,7 +295,7 @@ func (s State) LogAll(since time.Time) []LogEntry {
 			out = append(out, e)
 		}
 	}
-	return out
+	return out, sc.Err()
 }
 
 // Chain is the session's moves since since as a path of slot folders, oldest first: the
@@ -385,15 +391,37 @@ func (c *LogCache) PastIDs(sessionID string, since time.Time) []string {
 func (c *LogCache) moves() []LogEntry {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// Looked at before the read, so a line appended during it is read next time.
-	fi, err := os.Stat(c.state.path("moves.jsonl"))
-	if err != nil {
+	p := c.state.path("moves.jsonl")
+	fi, err := os.Stat(p)
+	if errors.Is(err, os.ErrNotExist) {
 		c.file, c.es = nil, nil
 		return nil
 	}
-	if c.file == nil || !os.SameFile(c.file, fi) || c.file.Size() != fi.Size() || !c.file.ModTime().Equal(fi.ModTime()) {
-		c.file, c.es = fi, c.state.Log(time.Time{})
+	if err != nil || c.file != nil && os.SameFile(c.file, fi) && c.file.Size() == fi.Size() && c.file.ModTime().Equal(fi.ModTime()) {
+		return c.es
 	}
+	// A log that cannot be read now (too many open files) leaves the last one read, and the
+	// next call tries again.
+	f, err := os.Open(p)
+	if err != nil {
+		return c.es
+	}
+	defer f.Close()
+	// The file as opened, looked at before the read: a line appended during it is read next time.
+	if fi, err = f.Stat(); err != nil {
+		return c.es
+	}
+	all, err := readLog(f, time.Time{})
+	if err != nil && !errors.Is(err, bufio.ErrTooLong) {
+		return c.es
+	}
+	es := make([]LogEntry, 0, len(all))
+	for _, e := range all {
+		if e.Error == "" {
+			es = append(es, e)
+		}
+	}
+	c.file, c.es = fi, es
 	return c.es
 }
 
