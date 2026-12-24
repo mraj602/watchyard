@@ -1252,8 +1252,10 @@ not delivered twice; its stored result is sent again (the first one may not have
 hub). The frame is left unacked (the hub replays it) only when the result could not be sent,
 or when `seen.json` could not be written for a message that was **not** delivered (a replay
 cannot duplicate it). If the message was delivered and `seen.json` cannot be written, the agent
-logs it, reports the result and acks anyway: a replay would deliver it twice, and the only cost
-of acking is that a replay after a lost ack goes undetected. Every other outcome is final.
+logs it, reports the result and acks anyway: a replay would deliver it twice. The ack itself
+can be lost (the link's own state is on the same disk), so the agent also keeps the id in
+memory and answers a replay from that; only a replay after a restart of the agent goes
+undetected. Every other outcome is final.
 
 ### 8.5 Writing to the inbox
 

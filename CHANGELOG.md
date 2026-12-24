@@ -6,6 +6,11 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Peers: a full disk no longer delivers one message again and again.** When the receiving
+  agent cannot record a delivery, it remembers it while it runs (peers.md 8.4).
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.
