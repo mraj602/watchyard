@@ -357,7 +357,13 @@ another session's alias. Several matches in a step (an alias two sessions share,
 A session id also reaches a session that had it before: when Claude Code resumed a session
 under a new id during a move (the move log's `resumed_as`, setup.md 8.6), its own machine
 takes the old id, or a prefix of it, as naming the new one (after the current ids of the same
-step). The hub does not know these ids, so this holds on the session's own machine only.
+step). Other machines learn them from the hub: the move's `switch_move` record carries
+`resumed_as` (record.md 4.13), and for moves of the last 7 days the directory lists the new
+session with the old ids (`past_ids`), taken only for sessions of the machine that sent the
+record. The old session's handle under the account it left is an alias of the new one, in
+`moved_from`. The record goes out with the machine's next flush, so until then another machine
+still hears `target_gone`. A message already queued for the old id is delivered to the new
+session by the receiving machine, from its own move log.
 
 When nothing matches, the refusal says what is known, in this order:
 

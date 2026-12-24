@@ -73,6 +73,40 @@ func (s *Store) pastSeats(ctx context.Context, ps []PeerSession) error {
 	return rows.Err()
 }
 
+// PeerFork is the session id a session had before a move resumed it under a new one, with
+// the account it ran under then.
+type PeerFork struct {
+	ID, Machine, Account, Label string
+}
+
+// PeerForks maps each new session id to the one before it, from the switch_move records
+// since sinceMS that carry resumed_as (record.md 4.13). The old session must be one of the
+// sending machine's own.
+func (s *Store) PeerForks(ctx context.Context, sinceMS int64) (map[string]PeerFork, error) {
+	rows, err := s.r.QueryContext(ctx, `SELECT json_extract(r.body, '$.payload.resumed_as'), o.id, o.machine_id,
+		coalesce(se.account_uuid, ''), coalesce(se.label, '')
+		FROM record r JOIN session o ON o.id = json_extract(r.body, '$.payload.session_id') AND o.machine_id = r.machine_id
+		LEFT JOIN seat se ON se.id = o.seat_id
+		WHERE r.kind = 'switch_move' AND r.ts >= ? AND json_extract(r.body, '$.payload.resumed_as') IS NOT NULL
+		ORDER BY r.ts`, sinceMS)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]PeerFork{}
+	for rows.Next() {
+		var id string
+		var f PeerFork
+		if err := rows.Scan(&id, &f.ID, &f.Machine, &f.Account, &f.Label); err != nil {
+			return nil, err
+		}
+		if id != f.ID {
+			out[id] = f
+		}
+	}
+	return out, rows.Err()
+}
+
 const peerSessionSelect = `SELECT s.id, coalesce(s.name, ''), coalesce(s.project, ''), coalesce(s.cwd, ''),
 	coalesce(se.account_uuid, ''), coalesce(se.label, ''), coalesce(s.machine_id, ''), coalesce(m.name, ''),
 	coalesce(sl.folder, ''), coalesce(st.state, ''),

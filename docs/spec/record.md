@@ -655,6 +655,7 @@ untyped. A move of a session that another machine runs is stored with `typed = 0
 | `cap5`, `cap7` | number | no | The caps those projections were held to (less the pin reserve). |
 | `burn5` | number | no | The account's 5-hour points per hour. |
 | `cross_org` | boolean | no | True when the destination is another organisation. |
+| `resumed_as` | string | no | At most 100 characters: the session id Claude Code resumed it under when that is not `session_id` (a fork). The hub's peers directory then lets the old id name the new session (peers.md 3.3). |
 | `error` | string | no | At most 1000 bytes: why the move failed, without the command line to run by hand and without what the launch printed (`wy move --list` on the machine shows both: they can hold prompts and tokens). Absent when the session was resumed on the new account. |
 
 ### 4.14 `provider_usage`

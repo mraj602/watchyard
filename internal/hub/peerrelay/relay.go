@@ -193,6 +193,10 @@ func (r *Relay) wireSessions(ctx context.Context, ss []store.PeerSession) ([]pee
 	if err != nil {
 		return nil, err
 	}
+	forks, err := r.Store.PeerForks(ctx, r.Now().Add(-DirectoryWindow).UnixMilli())
+	if err != nil {
+		return nil, err
+	}
 	out := make([]peers.WireSession, 0, len(ss))
 	count := map[string]int{}
 	for _, s := range ss {
@@ -232,6 +236,22 @@ func (r *Relay) wireSessions(ctx context.Context, ss []store.PeerSession) ([]pee
 					w.Aliases = append(w.Aliases, old)
 					w.MovedFrom = append(w.MovedFrom, old)
 				}
+			}
+		}
+		// A move that resumed it under a new session id (a fork) left the old id behind, on
+		// the same machine: the old id and the old handle name this session (peers.md 3.3).
+		seen := map[string]bool{s.ID: true}
+		for cur := s.ID; ; {
+			f, ok := forks[cur]
+			if !ok || f.Machine != s.MachineID || seen[f.ID] {
+				break
+			}
+			seen[f.ID], cur = true, f.ID
+			w.PastIDs = append(w.PastIDs, f.ID)
+			old := peers.MakeHandle(w.Name, peers.CanonicalLabel(f.Label, f.Account), machine)
+			if f.Account != "" && f.Account != s.Account && !strings.EqualFold(old, w.Handle) && !slices.Contains(w.MovedFrom, old) {
+				w.Aliases = append(w.Aliases, old)
+				w.MovedFrom = append(w.MovedFrom, old)
 			}
 		}
 		if d, ok := agents[s.MachineID]; ok {
