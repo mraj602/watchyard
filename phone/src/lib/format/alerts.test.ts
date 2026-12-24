@@ -67,3 +67,9 @@ describe('seenTarget and canSnoozeRow (push.md 4)', () => {
     expect(seenTarget({ id: 's1', needs_you: false, alert: null })).toBeNull();
   });
 });
+
+test("the Alerts screen has the board's Drain group", () => {
+  const g = RULE_GROUPS.find((x) => x.id === 'drain');
+  expect(g?.label).toBe('Drain started, ended or pulled early');
+  expect(g?.triggers).toEqual(['drain_started', 'drain_ended', 'drain_pulled']);
+});
