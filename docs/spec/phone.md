@@ -277,7 +277,8 @@ matches only that exact tag.
 
 Owner-only PWA screens (Devices, Add phone, rule editing) are not in the app. Analytics (More, Analytics; `GET /v1/analytics/{report}`, analytics.md) is: a range (7, 30, 90 days), a seat filter, totals, daily cost bars, a compact weekday by hour heatmap, models, projects, the five dearest sessions, limit windows (peak and final percent as bars) and limit hits.
 Wording, ages and state words come from `src/lib/format` and match `webui/static/format.js`
-on a shared table.
+on a shared table. Account names are the board's: the label, else the email before the @, with
+the email's domain added when two accounts would read alike.
 
 ## P5. Data refresh
 

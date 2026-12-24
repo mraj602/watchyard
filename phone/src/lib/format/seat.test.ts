@@ -1,5 +1,5 @@
 import type { Seat } from '../../contract/api';
-import { orderSeats, seatIndex } from './seat';
+import { orderSeats, seatIndex, seatName } from './seat';
 
 const seat = (id: string, order?: number): Seat => ({ id, account: `a-${id}`, org: 'o', order }) as Seat;
 
@@ -35,5 +35,20 @@ describe('seatIndex', () => {
     const idx = seatIndex([seat('b', 1), seat('a', 0)]);
     expect(idx.get('a')?.colour).toBe('#0E7C76');
     expect(idx.get('b')?.colour).toBe('#6A4FD6');
+  });
+});
+
+describe('accounts that read alike', () => {
+  const seat = (id: string, email: string, label: string | null = null) => ({ id, email, label }) as unknown as Seat;
+
+  it('get their email domain, on every later seatName call, and lose it when renamed', () => {
+    const a = seat('s1', 'alex.kim@acme.com');
+    const b = seat('s2', 'alexkim@home.org');
+    const c = seat('s3', 'sam@acme.com');
+    seatIndex([a, b, c]);
+    expect([a, b, c].map(seatName)).toEqual(['alex.kim · acme', 'alexkim · home', 'sam']);
+    expect(seatName({ ...a, label: 'work' })).toBe('work');
+    seatIndex([a, c]);
+    expect(seatName(a)).toBe('alex.kim');
   });
 });
