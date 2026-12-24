@@ -6,6 +6,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Several lanes running past a 5-hour reset were each checked alone,** so together they could
+  take the account over its cap before the reset. `wy account next` now adds up the lanes
+  already running that outlive it.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.
