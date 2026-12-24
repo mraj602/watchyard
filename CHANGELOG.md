@@ -6,6 +6,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Releasing: `scripts/release/changelog.py` builds a release's changelog section, and the GitHub
+  release notes are that section with its highlights instead of the generated list
+  (docs/RELEASING.md).
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

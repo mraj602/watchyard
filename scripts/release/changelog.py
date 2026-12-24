@@ -110,7 +110,7 @@ def key(entry):
 
 def rebuild(current, base, version, date):
     """The new CHANGELOG.md text, and messages about what was moved."""
-    preamble, sections, _ = split(current)
+    preamble, sections, links = split(current)
     _, base_sections, base_links = split(base)
     released = [(n, l) for n, l in base_sections if n != "Unreleased"]
     released_names = [n for n, _ in released]
@@ -137,6 +137,8 @@ def rebuild(current, base, version, date):
                           "by hand:\n  %s" % (name, "\n  ".join(lost)))
         for category, entry in entries:
             k = key(entry)
+            if k in out_entries and name not in released_names:
+                notes.append("left out, a released section has the same entry: %.70s" % entry[0])
             if k in out_entries or k in seen:
                 continue
             if category not in CATEGORIES:
@@ -162,14 +164,17 @@ def rebuild(current, base, version, date):
     for _, lines in released:
         out += [""] + trim(lines)
 
-    links = [l for l in base_links if LINK.match(l).group(1) not in ("Unreleased", version)]
+    kept = [l for l in base_links if LINK.match(l).group(1) not in ("Unreleased", version)]
     previous = released_names[0] if released_names else None
     new_links = ["[Unreleased]: %s/compare/v%s...HEAD" % (REPO, version)]
     if previous:
         new_links.append("[%s]: %s/compare/v%s...v%s" % (version, REPO, previous, version))
     else:
         new_links.append("[%s]: %s/releases/tag/v%s" % (version, REPO, version))
-    out += [""] + new_links + links
+    # Link definitions that entries use, not only the versions' compare links.
+    known = {"Unreleased", version} | {LINK.match(l).group(1) for l in kept} | {n for n, _ in sections}
+    own = [l for l in dict.fromkeys(links) if LINK.match(l).group(1) not in known]
+    out += [""] + new_links + kept + own
     return "\n".join(out) + "\n", notes
 
 
@@ -197,6 +202,9 @@ def unwrap(lines):
 def release_notes(changelog, version):
     _, sections, _ = split(changelog)
     found = dict(sections)
+    for name in (version, version.split("-")[0]):
+        if [n for n, _ in sections].count(name) > 1:
+            raise Problem("CHANGELOG.md has more than one section [%s]: join them" % name)
     # A pre-release (1.5.0-rc.1) without its own section uses the version's.
     lines = found.get(version) or found.get(version.split("-")[0])
     if lines is None or not trim(lines[1:]):

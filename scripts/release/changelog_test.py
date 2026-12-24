@@ -125,6 +125,20 @@ Highlights of the next one.
         with self.assertRaisesRegex(changelog.Problem, "use one of"):
             self.build(current=MERGED.replace("### Changed", "### Misc"))
 
+    def test_link_definitions_are_kept(self):
+        text, _ = self.build(current=MERGED + "[guide]: https://example.org/guide\n")
+        self.assertTrue(text.endswith("/releases/tag/v1.0.0\n[guide]: https://example.org/guide\n"), text)
+
+    def test_entry_worded_like_a_released_one_is_named(self):
+        text, notes = self.build(current=MERGED.replace("- New fix.\n", "- New fix.\n- Old fix.\n", 1))
+        self.assertEqual(text.count("- Old fix."), 1)
+        self.assertIn("left out, a released section has the same entry: - Old fix.", notes)
+
+    def test_notes_refuse_a_version_with_two_sections(self):
+        twice = BASE.replace("## [1.1.0]", "## [1.1.0] - 2026-02-01\n\n### Added\n\n- First.\n\n## [1.1.0]", 1)
+        with self.assertRaisesRegex(changelog.Problem, "more than one section"):
+            changelog.release_notes(twice, "1.1.0")
+
     def test_notes(self):
         text, _ = self.build()
         notes = changelog.release_notes(text, "1.2.0")
