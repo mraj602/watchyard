@@ -16,7 +16,7 @@ import { isIOS, isMobile, ntfyLink, installHint } from '../platform.js';
 import { day, clock, agoLabel, humanKey, plural, deviceLabel } from '../format.js';
 import { notifNote, ownerHow } from '../components/notif-note.js';
 
-const st = { self: null, push: null, config: null, hub: null, devices: null, test: null, ntfy: null, busy: false, updateNote: '', error: null };
+const st = { self: null, push: null, config: null, hub: null, devices: null, test: null, ntfy: null, busy: false, updateNote: '', error: null, draft: {}, adding: false };
 const again = () => window.dispatchEvent(new Event('wy-rerender'));
 
 const mobile = () => isMobile(navigator.userAgent, navigator.maxTouchPoints, navigator.platform);
@@ -25,6 +25,7 @@ const thisOne = () => notifNote({ app: inApp(), mobile: mobile() }).who;
 export async function load({ onLogout }) {
   st.onLogout = onLogout;
   st.error = null;
+  st.draft = {}; // what is typed in the ntfy form: kept through redraws, not across visits
   const jobs = [
     getSelf().then((d) => { st.self = d; }),
     pushStatus().then((p) => { st.push = p; }),
@@ -166,28 +167,30 @@ function ntfy() {
   if (!canPush() || inApp() || !st.self) return null;
   const targets = (st.self.targets || []).filter((t) => t.kind === 'ntfy');
   const server = st.config && st.config.ntfy_default_server || 'https://ntfy.sh';
-  let srv = server, topic = '', token = '';
+  const typed = (k) => (e) => { st.draft[k] = e.target.value; };
+  const value = (k) => (st.draft[k] || '').trim();
   const form = h('form', {
     class: 'panel pad-s col',
     onsubmit: async (e) => {
       e.preventDefault();
-      const b = form.querySelector('button[type=submit]');
-      b.disabled = true;
+      if (st.adding) return;
+      st.adding = true;
+      again();
       try {
-        const body = { kind: 'ntfy', server: srv };
-        if (topic) body.topic = topic;
-        if (token) body.token = token;
+        const body = { kind: 'ntfy', server: st.draft.server === undefined ? server : value('server') };
+        if (value('topic')) body.topic = value('topic');
+        if (value('token')) body.token = value('token');
         st.ntfy = await addTarget(body);
+        st.draft = {};
         st.self = await getSelf();
-        again();
-      } catch (ex) { toast(ex.message); } finally { b.disabled = false; }
+      } catch (ex) { toast(ex.message); } finally { st.adding = false; again(); }
     },
   },
     h('p', { class: 'muted small' }, 'ntfy is an optional extra: a separate app that can receive notifications where this browser cannot. Leave the topic empty to get a random one.'),
-    h('label', { class: 'field col-field' }, 'Server', h('input', { type: 'text', value: srv, 'data-key': 'ntfy-server', autocomplete: 'off', oninput: (e) => { srv = e.target.value.trim(); } })),
-    h('label', { class: 'field col-field' }, 'Topic (optional)', h('input', { type: 'text', value: '', 'data-key': 'ntfy-topic', autocomplete: 'off', spellcheck: 'false', oninput: (e) => { topic = e.target.value.trim(); } })),
-    h('label', { class: 'field col-field' }, 'Access token (optional)', h('input', { type: 'password', value: '', 'data-key': 'ntfy-token', autocomplete: 'off', oninput: (e) => { token = e.target.value.trim(); } })),
-    h('button', { type: 'submit', class: 'btn', 'data-key': 'ntfy-add' }, 'Add ntfy topic'));
+    h('label', { class: 'field col-field' }, 'Server', h('input', { type: 'text', value: st.draft.server ?? server, 'data-key': 'ntfy-server', autocomplete: 'off', oninput: typed('server') })),
+    h('label', { class: 'field col-field' }, 'Topic (optional)', h('input', { type: 'text', value: st.draft.topic || '', 'data-key': 'ntfy-topic', autocomplete: 'off', spellcheck: 'false', oninput: typed('topic') })),
+    h('label', { class: 'field col-field' }, 'Access token (optional)', h('input', { type: 'password', value: st.draft.token || '', 'data-key': 'ntfy-token', autocomplete: 'off', oninput: typed('token') })),
+    h('button', { type: 'submit', class: 'btn', 'data-key': 'ntfy-add', disabled: st.adding }, 'Add ntfy topic'));
   const how = (t) => h('p', { class: 'small' }, 'Subscribe in the ntfy app: server ', h('code', {}, t.server || server), ', topic ', h('code', {}, t.topic || ''),
     t.server && t.topic ? h('span', {}, ' · ', h('a', { href: ntfyLink(t.server, t.topic) }, 'open in ntfy')) : null);
   return h('div', { class: 'sub-block' }, h('h3', {}, 'ntfy'),
@@ -307,7 +310,22 @@ function deviceBlock() {
         }, 'Unpair this phone') : h('button', { type: 'button', class: 'btn', 'data-key': 'signout', onclick: () => st.onLogout() }, 'Sign out'))));
 }
 
+// A redraw rebuilds the ntfy form, and a rebuilt field that is focused again has its caret at
+// the start: what is typed next would land in front. render() reads it, after() puts it back.
+let caret = null;
+function readCaret() {
+  const a = document.activeElement;
+  const key = a && a.dataset && a.dataset.key;
+  caret = /^ntfy-(server|topic|token)$/.test(key || '') ? { key, from: a.selectionStart, to: a.selectionEnd } : null;
+}
+
+export function after() {
+  const a = document.activeElement;
+  if (caret && a && a.dataset && a.dataset.key === caret.key) a.setSelectionRange(caret.from, caret.to);
+}
+
 export function render({ store: s }) {
+  readCaret();
   const owner = isOwner();
   const node = h('div', { class: 'page' },
     h('header', { class: 'page-head col' }, h('h1', {}, inApp() ? 'Hub settings' : 'Settings'), moreTabs('settings', { owner })),

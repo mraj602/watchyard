@@ -399,6 +399,24 @@ async function ownerFlow(sizeName, w, hgt) {
   if (!/signed in as the owner/.test(await page.evaluate(() => (document.getElementById('toasts') || {}).textContent || ''))) fail(page.tag('owner sign-in showed no toast'));
   if (/s=/.test(await page.evaluate(() => location.hash))) fail(page.tag('owner secret left in the address'));
   await visit(page, sizeName, 'o-settings', '#/more/settings', '[data-key=hub-address]');
+  // What is typed in the ntfy form stays through a redraw.
+  await page.evaluate(() => { location.hash = '#/more/settings'; });
+  await page.waitForSelector('[data-key=ntfy-topic]');
+  const topic = await page.$eval('[data-key=ntfy-topic]', (e) => {
+    e.value = 'half-typed';
+    e.dispatchEvent(new Event('input', { bubbles: true }));
+    window.dispatchEvent(new Event('wy-rerender'));
+    return document.querySelector('[data-key=ntfy-topic]').value;
+  });
+  if (topic !== 'half-typed') fail(page.tag(`ntfy topic is "${topic}" after a redraw`));
+  // The caret stays too: the rest of a word typed across a redraw goes after its start.
+  await page.$eval('details[data-key=advanced]', (d) => { d.open = true; });
+  await page.focus('[data-key=ntfy-token]');
+  await page.keyboard.type('half-');
+  await page.evaluate(() => window.dispatchEvent(new Event('wy-rerender')));
+  await page.keyboard.type('typed');
+  const token = await page.$eval('[data-key=ntfy-token]', (e) => e.value);
+  if (token !== 'half-typed') fail(page.tag(`ntfy token is "${token}" when typed across a redraw`));
   await visit(page, sizeName, 'o-alerts', '#/more/alerts', '[data-key=rule-asked]');
   await visit(page, sizeName, 'o-devices', '#/more/devices', '.dev-list');
   await accountsFlow(page, sizeName);
