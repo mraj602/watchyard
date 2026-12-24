@@ -43,6 +43,18 @@ func (c Change) Apply(doc []byte) []byte {
 	return append(out, doc[c.End:]...)
 }
 
+var bom = []byte{0xef, 0xbb, 0xbf}
+
+// Body is doc as Claude Code reads a settings file: without a byte order mark, and with a
+// blank document standing for an empty object.
+func Body(doc []byte) []byte {
+	doc = bytes.TrimPrefix(doc, bom)
+	if len(bytes.TrimSpace(doc)) == 0 {
+		return []byte("{}")
+	}
+	return doc
+}
+
 // ParsePointer splits an RFC 6901 pointer ("/a/b~1c") into its unescaped tokens. The empty
 // pointer (the whole document) is refused: wy never replaces a whole file.
 func ParsePointer(p string) ([]string, error) {
@@ -302,8 +314,28 @@ func buildNested(toks []string, value []byte) []byte {
 	return append(out, '}')
 }
 
-// PlanSet computes the splice that sets pointer to value.
+// PlanSet computes the splice that sets pointer to value. A byte order mark stays where it
+// is; a blank document is written as a new object.
 func PlanSet(doc []byte, pointer string, value []byte) (Change, error) {
+	off := 0
+	if bytes.HasPrefix(doc, bom) {
+		off = len(bom)
+	}
+	ch, err := planSet(Body(doc), pointer, value)
+	if err != nil || !ch.Changed {
+		return ch, err
+	}
+	if len(bytes.TrimSpace(doc[off:])) == 0 {
+		// The splice was planned on "{}": write its result over the blank text.
+		out := ch.Apply([]byte("{}"))
+		ch.Start, ch.End, ch.Repl = off, len(doc), append(out, '\n')
+		return ch, nil
+	}
+	ch.Start, ch.End = ch.Start+off, ch.End+off
+	return ch, nil
+}
+
+func planSet(doc []byte, pointer string, value []byte) (Change, error) {
 	toks, err := ParsePointer(pointer)
 	if err != nil {
 		return Change{}, err
@@ -402,6 +434,18 @@ func insertEntry(doc []byte, c container, key, val []byte, unit string, multi bo
 // PlanDelete computes the splice that removes pointer. A missing key is not an error: the
 // change has Changed == false (and BeforePresent == false).
 func PlanDelete(doc []byte, pointer string) (Change, error) {
+	off := 0
+	if bytes.HasPrefix(doc, bom) {
+		off = len(bom)
+	}
+	ch, err := planDelete(Body(doc), pointer)
+	if ch.Changed {
+		ch.Start, ch.End = ch.Start+off, ch.End+off
+	}
+	return ch, err
+}
+
+func planDelete(doc []byte, pointer string) (Change, error) {
 	toks, err := ParsePointer(pointer)
 	if err != nil {
 		return Change{}, err

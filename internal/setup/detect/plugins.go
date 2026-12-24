@@ -1,7 +1,11 @@
 package detect
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/mraj602/watchyard/internal/jsonedit"
 	"io"
 	"os"
 	"path/filepath"
@@ -26,7 +30,14 @@ func (x *detector) readJSONFile(path string, v any) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(b, v)
+	b = jsonedit.Body(b)
+	err = json.Unmarshal(b, v)
+	var syn *json.SyntaxError
+	if errors.As(err, &syn) {
+		at := min(int(syn.Offset), len(b))
+		return fmt.Errorf("line %d: %w", 1+bytes.Count(b[:at], []byte("\n")), err)
+	}
+	return err
 }
 
 // detectPlugins is step 1.4: settings targets, plugin roots, duplicates.
@@ -164,7 +175,20 @@ func (x *detector) parseSettings(t *model.SettingsTarget) {
 			} `json:"hooks"`
 		} `json:"hooks"`
 	}
-	if err := x.readJSONFile(t.Path, &doc); err != nil {
+	var raw json.RawMessage
+	err := x.readJSONFile(t.Path, &raw)
+	if err == nil && !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+		err = errors.New("not a JSON object")
+	}
+	if err != nil {
+		if !errors.Is(err, os.ErrPermission) {
+			t.ParseError = err.Error()
+		}
+	} else {
+		// A key of an unexpected type is only a warning: the file can still be edited.
+		err = json.Unmarshal(raw, &doc)
+	}
+	if err != nil {
 		x.warn = append(x.warn, x.tilde(t.Path)+" could not be parsed: "+err.Error())
 		return
 	}

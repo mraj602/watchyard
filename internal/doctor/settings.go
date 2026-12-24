@@ -3,6 +3,7 @@ package doctor
 import (
 	"encoding/json"
 	"errors"
+	"github.com/mraj602/watchyard/internal/jsonedit"
 	"io"
 	"io/fs"
 	"os"
@@ -63,7 +64,7 @@ func readSettings(fsys identity.FS, path string) (settings, error) {
 		StatusLine     json.RawMessage            `json:"statusLine"`
 		EnabledPlugins map[string]json.RawMessage `json:"enabledPlugins"`
 	}
-	if err := json.Unmarshal(data, &doc); err != nil {
+	if err := json.Unmarshal(jsonedit.Body(data), &doc); err != nil {
 		return s, errors.New("settings.json is not valid JSON: " + err.Error())
 	}
 	s.hooks = map[string][]string{}

@@ -329,3 +329,24 @@ func TestUninstallAfterSetupAndTick(t *testing.T) {
 		}
 	}
 }
+
+// A settings.json Claude Code cannot parse stops setup before anything changes, with the file
+// and line named (setup.md 4, exit 3). It was once found half way and rolled back.
+func TestSetupRefusesBrokenSettings(t *testing.T) {
+	h := detecttest.Laptop(t)
+	s := newSetupHome(t, h)
+	const broken = "{\n  // mine\n  \"model\": \"x\"\n}\n"
+	if err := os.WriteFile(h.Abs(".claude/settings.json"), []byte(broken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, errOut, code := s.wy(t, "", "setup", "--yes", "--no-timer", "--hub", "later")
+	if code != 3 || !strings.Contains(errOut, "~/.claude/settings.json is not valid JSON (line 2") {
+		t.Fatalf("exit %d\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+	}
+	if b, _ := os.ReadFile(h.Abs(".claude/settings.json")); string(b) != broken {
+		t.Errorf("settings changed: %s", b)
+	}
+	if strings.Contains(out, "rolled back") || strings.Contains(out, "Backup ") {
+		t.Errorf("setup started applying:\n%s", out)
+	}
+}

@@ -549,7 +549,9 @@ editor (5.4 step 3–5, without the lock or session checks):
 Everything else in `settings.json` (`enabledPlugins`, `extraKnownMarketplaces`) is written by
 `claude plugin ...`, never by `wy`. A settings file is edited at its resolved target (all
 link levels followed); the temp file is created in the target's folder, so the rename
-replaces the target and every link to it keeps working.
+replaces the target and every link to it keeps working. A settings file that is empty (or only
+white space) counts as `{}`, and a byte order mark is read past and kept, as Claude Code
+reads them.
 
 ### 5.6 New folders (`wy account add`, `--add`)
 
@@ -632,6 +634,10 @@ run, and restoring it would undo a login refresh.
    local steps are done and undoable).
 6. Logins (interactive only), one folder at a time.
 7. `wy doctor`, summary, mark the set `applied`, update the ledger.
+
+A `settings.json` that is not a JSON object (comments and trailing commas included: Claude Code
+refuses them too) and that the plan would edit, itself or through `claude plugin ...`, is a `!`
+line of the plan with the file and line. Applying such a plan changes nothing and exits 3.
 
 ### 6.3 Output formats
 

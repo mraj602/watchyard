@@ -173,9 +173,11 @@ type Tailscale struct {
 
 // SettingsTarget is one real settings.json after following links (shared by several folders).
 type SettingsTarget struct {
-	Path              string          `json:"path"`    // resolved, absolute
-	Folders           []string        `json:"folders"` // folders using it, "~" form
-	Exists            bool            `json:"exists"`
+	Path    string   `json:"path"`    // resolved, absolute
+	Folders []string `json:"folders"` // folders using it, "~" form
+	Exists  bool     `json:"exists"`
+	// ParseError is why Claude Code cannot read the file (not a JSON object), "" when it can.
+	ParseError        string          `json:"parse_error,omitempty"`
 	EnabledPlugins    map[string]bool `json:"enabled_plugins,omitempty"`
 	ExtraMarketplaces []string        `json:"extra_marketplaces,omitempty"` // names
 	EnvKeys           []string        `json:"env_keys,omitempty"`           // keys only, never values

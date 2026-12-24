@@ -6,6 +6,14 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `wy setup` no longer rolls back on an empty `settings.json`, or one saved with a byte order mark.
+  Claude Code reads both.
+- `wy setup` with a `settings.json` that is not valid JSON (a comment, a trailing comma) now says so
+  in the plan, with the line, and exits 3 before changing anything. It used to fail half way and roll
+  back.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

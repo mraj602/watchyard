@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -134,7 +135,28 @@ func PlanWith(st model.State, c model.Choices, opt Options) (model.Plan, error) 
 			return model.Plan{}, err
 		}
 	}
-	return p.finish(), nil
+	out := p.finish()
+	out.Warnings = append(out.Warnings, BrokenSettings(st, out)...)
+	return out, nil
+}
+
+// BrokenSettings is one line per settings.json that plan pl would edit (itself, or through a
+// claude command) and that is not a JSON object. Such a plan must not be applied.
+func BrokenSettings(st model.State, pl model.Plan) []string {
+	var out []string
+	for _, t := range st.SettingsTargets {
+		if t.ParseError == "" {
+			continue
+		}
+		for _, a := range pl.Actions {
+			if a.File == t.Path || slices.Contains(a.Touches, t.Path) {
+				out = append(out, fmt.Sprintf("%s is not valid JSON (%s); Claude Code cannot read it either: fix it, then run wy setup again",
+					identity.Tilde(cleanPath(st.Home), t.Path), t.ParseError))
+				break
+			}
+		}
+	}
+	return out
 }
 
 func (p *planner) tilde(path string) string { return identity.Tilde(p.home, path) }

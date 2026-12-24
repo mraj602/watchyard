@@ -275,3 +275,32 @@ func FuzzGenerated(f *testing.F) {
 		checkSetDelete(t, doc, ptr, []byte(randValue(r, 1, "", pretty)))
 	})
 }
+
+// Claude Code reads an empty settings file, or one saved with a byte order mark, so wy edits
+// them too (setup.md 5.5).
+func TestBlankAndBOMDocuments(t *testing.T) {
+	const v = `{"type":"command"}`
+	for _, in := range []string{"", " \n", "\ufeff", "\ufeff{}", "\ufeff{\"model\":\"x\"}\n"} {
+		out, ch, err := Set([]byte(in), "/statusLine", []byte(v))
+		if err != nil || !ch.Changed {
+			t.Fatalf("%q: changed=%v err=%v", in, ch.Changed, err)
+		}
+		if got := strings.HasPrefix(string(out), "\ufeff"); got != strings.HasPrefix(in, "\ufeff") {
+			t.Errorf("%q: byte order mark not kept as it was: %q", in, out)
+		}
+		if got, ok, err := Get(out, "/statusLine/type"); err != nil || !ok || string(got) != `"command"` {
+			t.Errorf("%q -> %q: read back %q %v %v", in, out, got, ok, err)
+		}
+		if err := Verify([]byte(in), out, []Op{{Pointer: "/statusLine", Value: []byte(v)}}); err != nil {
+			t.Errorf("%q: %v", in, err)
+		}
+		if strings.Contains(in, "model") {
+			if _, ok, _ := Get(out, "/model"); !ok {
+				t.Errorf("%q: other key lost: %q", in, out)
+			}
+		}
+		if _, ch, err := Delete([]byte(in), "/statusLine"); err != nil || ch.Changed {
+			t.Errorf("%q: delete of a missing key: %v %v", in, ch.Changed, err)
+		}
+	}
+}
