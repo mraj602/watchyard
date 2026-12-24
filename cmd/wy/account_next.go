@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/mraj602/watchyard/internal/board"
+	"github.com/mraj602/watchyard/internal/claudeusage"
 	"github.com/mraj602/watchyard/internal/client"
 	"github.com/mraj602/watchyard/internal/config"
 	"github.com/mraj602/watchyard/internal/detach"
@@ -93,6 +94,9 @@ type nextEnv struct {
 	// runBg runs a `claude --bg` of --exec to its end and returns what it printed; nil means
 	// a child process whose output also goes to stdout and stderr.
 	runBg func(path string, argv, env []string) (string, error)
+	// usage asks claude for the usage of the login in folder dir ("": the default folder);
+	// nil means claude -p "/usage" (refreshUsage).
+	usage func(ctx context.Context, dir string) (claudeusage.Usage, error)
 }
 
 // callerSession is the id of the Claude Code session this process runs inside ("" when none).
@@ -474,6 +478,9 @@ func accountNext(e nextEnv, args []string) error {
 		warns = append(warns, fmt.Sprintf("lease ledger: %d unreadable lines skipped", skipped))
 	}
 	res.Warnings = append(warns, res.Warnings...)
+	if lanes && !*noReserve && cfg.Next.RefreshStale {
+		refreshStale(e, res.Ranked)
+	}
 
 	var advice *picker.Advice
 	if *taskKind != "" {
@@ -723,20 +730,7 @@ func mirrorLeases(e nextEnv, cfg config.Config, machine string, res picker.Resul
 		wrote = true
 	}
 	if (wrote || more) && cfg.Hub.URL != "" && detach.Debounce(filepath.Join(ob.Dir, "flush.stamp"), nextFlushEvery, time.Now()) {
-		spawn := e.spawn
-		if spawn == nil {
-			spawn = func(args []string) error {
-				if e.getenv("WY_NO_SPAWN") == "1" {
-					return nil
-				}
-				exe, err := os.Executable()
-				if err != nil {
-					return err
-				}
-				return detach.Start(exe, args, nil)
-			}
-		}
-		if err := spawn([]string{"flush", "--quiet"}); err != nil {
+		if err := e.start([]string{"flush", "--quiet"}); err != nil {
 			problems = append(problems, "background flush: "+err.Error())
 		}
 	}

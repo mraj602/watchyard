@@ -79,3 +79,13 @@ func TestSessionsDiscovery(t *testing.T) {
 		t.Errorf("bg: %+v", l)
 	}
 }
+
+// wy's own `claude -p "/usage"` is not a session of the switch.
+func TestUsageReadIsNotASession(t *testing.T) {
+	if !usageRead([]string{"/usr/bin/claude", "-p", "/usage", "--output-format", "json"}) {
+		t.Error("the usage read is not recognised")
+	}
+	if usageRead([]string{"claude", "-p", "explain /usage"}) || usageRead(nil) {
+		t.Error("a session is taken for a usage read")
+	}
+}

@@ -235,6 +235,9 @@ Example (Stop, last messages allowed):
 
 ### 4.2 `limit_sample`
 
+Also written by `wy account refresh` (setup.md 8.5, Refresh a stale reading), whose payload
+holds only `rate_limits` (no `session_id`).
+
 Written by `wy statusline` when the 5-hour or 7-day value changes, at most once a minute per
 session, and always on the first status-line run of a session. A value that reaches 80, 95 or
 100 percent from below the last written one is written at once, inside the minute too, so
