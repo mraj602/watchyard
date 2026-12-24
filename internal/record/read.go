@@ -32,9 +32,30 @@ func Read(line []byte, r *Record) error {
 	if err := json.Unmarshal(line, &a); err != nil {
 		return err
 	}
+	a.set(r)
+	return nil
+}
+
+func (a *readRecord) set(r *Record) {
 	*r = Record{V: a.V, ID: a.ID, Kind: a.Kind, TS: a.TS, Machine: a.Machine, Slot: a.Slot, Seat: (*Seat)(a.Seat),
 		Term: (*Term)(a.Term), Client: a.Client, Redacted: a.Redacted, Derived: a.Derived, Payload: a.Payload}
-	return nil
+}
+
+// ReadTokenRows is Read for a token_rows record, the payload's rows decoded in the same pass
+// (r.Payload is left empty): most of a week of outbox is these, and parsing each payload again
+// costs as much as parsing its line.
+func ReadTokenRows(line []byte, r *Record) ([]ReadTokenRow, error) {
+	var a struct {
+		readRecord
+		Payload struct {
+			Rows []ReadTokenRow `json:"rows"`
+		} `json:"payload"`
+	}
+	if err := json.Unmarshal(line, &a); err != nil {
+		return nil, err
+	}
+	a.set(r)
+	return a.Payload.Rows, nil
 }
 
 // ReadTokenRow is TokenRow as a reader decodes it: in one pass, without the unknown fields.

@@ -61,3 +61,39 @@ func TestReadRecordMatches(t *testing.T) {
 		}
 	}
 }
+
+// ReadTokenRows gives what Read and then the payload's own decoding give.
+func TestReadTokenRowsMatches(t *testing.T) {
+	for _, line := range []string{
+		`{"v":1,"id":"a","kind":"token_rows","ts":"2026-12-01T00:00:00Z","slot":"~/.claude","payload":{"rows":[{"key":"k","ts":"t","session_id":"s","input":1,"output":2,"cache_read":3,"agent_id":"g","later":1}],"limit_hits":[{}]}}`,
+		`{"id":"a","payload":{}}`,
+		`{"id":"a","payload":{"rows":null}}`,
+		`{"id":"a","payload":null}`,
+		`{"id":"a","payload":{"rows":[{"input":"1"}]}}`,
+		`{"id":"a","payload":{"rows":{}}}`,
+		`{"id":"a","payload":[]}`,
+		`{"v":"1","payload":{}}`,
+		`{"id":"a"`,
+	} {
+		var want, got Record
+		var p struct {
+			Rows []ReadTokenRow `json:"rows"`
+		}
+		werr := Read([]byte(line), &want)
+		if werr == nil {
+			werr = json.Unmarshal(want.Payload, &p)
+		}
+		rows, gerr := ReadTokenRows([]byte(line), &got)
+		if (werr == nil) != (gerr == nil) {
+			t.Errorf("%s: want error %v, got %v", line, werr, gerr)
+			continue
+		}
+		if werr != nil {
+			continue
+		}
+		want.Payload = nil
+		if !reflect.DeepEqual(got, want) || !reflect.DeepEqual(rows, p.Rows) {
+			t.Errorf("%s:\n got %+v %+v\nwant %+v %+v", line, got, rows, want, p.Rows)
+		}
+	}
+}
