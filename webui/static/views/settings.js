@@ -310,7 +310,22 @@ function deviceBlock() {
         }, 'Unpair this phone') : h('button', { type: 'button', class: 'btn', 'data-key': 'signout', onclick: () => st.onLogout() }, 'Sign out'))));
 }
 
+// A redraw rebuilds the ntfy form, and a rebuilt field that is focused again has its caret at
+// the start: what is typed next would land in front. render() reads it, after() puts it back.
+let caret = null;
+function readCaret() {
+  const a = document.activeElement;
+  const key = a && a.dataset && a.dataset.key;
+  caret = /^ntfy-(server|topic|token)$/.test(key || '') ? { key, from: a.selectionStart, to: a.selectionEnd } : null;
+}
+
+export function after() {
+  const a = document.activeElement;
+  if (caret && a && a.dataset && a.dataset.key === caret.key) a.setSelectionRange(caret.from, caret.to);
+}
+
 export function render({ store: s }) {
+  readCaret();
   const owner = isOwner();
   const node = h('div', { class: 'page' },
     h('header', { class: 'page-head col' }, h('h1', {}, inApp() ? 'Hub settings' : 'Settings'), moreTabs('settings', { owner })),

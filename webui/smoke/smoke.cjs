@@ -409,6 +409,14 @@ async function ownerFlow(sizeName, w, hgt) {
     return document.querySelector('[data-key=ntfy-topic]').value;
   });
   if (topic !== 'half-typed') fail(page.tag(`ntfy topic is "${topic}" after a redraw`));
+  // The caret stays too: the rest of a word typed across a redraw goes after its start.
+  await page.$eval('details[data-key=advanced]', (d) => { d.open = true; });
+  await page.focus('[data-key=ntfy-token]');
+  await page.keyboard.type('half-');
+  await page.evaluate(() => window.dispatchEvent(new Event('wy-rerender')));
+  await page.keyboard.type('typed');
+  const token = await page.$eval('[data-key=ntfy-token]', (e) => e.value);
+  if (token !== 'half-typed') fail(page.tag(`ntfy token is "${token}" when typed across a redraw`));
   await visit(page, sizeName, 'o-alerts', '#/more/alerts', '[data-key=rule-asked]');
   await visit(page, sizeName, 'o-devices', '#/more/devices', '.dev-list');
   await accountsFlow(page, sizeName);
