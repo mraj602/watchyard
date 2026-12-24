@@ -177,17 +177,18 @@ func (x *detector) parseSettings(t *model.SettingsTarget) {
 	}
 	var raw json.RawMessage
 	err := x.readJSONFile(t.Path, &raw)
-	if err == nil {
-		if trimmed := bytes.TrimSpace(raw); len(trimmed) == 0 || trimmed[0] != '{' {
-			err = errors.New("not a JSON object")
-		} else {
-			err = json.Unmarshal(raw, &doc)
-		}
+	if err == nil && !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+		err = errors.New("not a JSON object")
 	}
 	if err != nil {
 		if !errors.Is(err, os.ErrPermission) {
 			t.ParseError = err.Error()
 		}
+	} else {
+		// A key of an unexpected type is only a warning: the file can still be edited.
+		err = json.Unmarshal(raw, &doc)
+	}
+	if err != nil {
 		x.warn = append(x.warn, x.tilde(t.Path)+" could not be parsed: "+err.Error())
 		return
 	}
