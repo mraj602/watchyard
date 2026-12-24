@@ -14,9 +14,15 @@ echo x >> "$CALLS"
 [ "$(wc -l < "$CALLS")" -gt "$FAILS" ]
 NPM
 chmod +x "$tmp/npm"
+# Never the real one: on a Mac it would detach a Watchyard volume the user has mounted.
+mkdir "$tmp/bin"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/hdiutil"
+chmod +x "$tmp/bin/hdiutil"
+export PATH="$tmp/bin:$PATH"
 
 check() { # os, failing calls, want success (yes|no), want calls
   : > "$tmp/calls"
+  mkdir -p "$tmp/app/dist" && touch "$tmp/app/dist/left"
   got=yes
   RUNNER_OS="$1" FAILS="$2" CALLS="$tmp/calls" NPM="$tmp/npm" PACKAGE_RETRY_WAIT=0 \
     bash "$tmp/scripts/ci/package-app.sh" 2>/dev/null || got=no
@@ -27,7 +33,9 @@ check() { # os, failing calls, want success (yes|no), want calls
   fi
 }
 check macOS 0 yes 1
+[ -e "$tmp/app/dist/left" ] || { echo "FAIL: dist removed without a retry"; exit 1; }
 check macOS 1 yes 2
+[ ! -e "$tmp/app/dist/left" ] || { echo "FAIL: the retry kept the failed try's dist"; exit 1; }
 check macOS 2 no 2
 check Linux 1 no 1
 check Windows 0 yes 1
