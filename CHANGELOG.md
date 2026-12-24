@@ -6,6 +6,13 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `wy account next` with `--provider` passed an account's label (`agy`, `grok`) to `--account`,
+  so `--exec` on the default account failed with "no such account" and the printed run command
+  did not work. It also looked up past jobs under the label, so the default agy account's 5-hour
+  cap ignored the size of one more job.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

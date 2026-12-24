@@ -32,7 +32,8 @@ func providerCaps(p Policy) (cap5, cap7 float64) {
 
 // ProviderPick is the account chosen for a grok or agy job and why.
 type ProviderPick struct {
-	Account string
+	Account string // the label
+	Key     string // what the provider's --account takes
 	Why     string
 }
 
@@ -50,7 +51,7 @@ func PickProviderAccount(alts []Alternative, provider, named string, now time.Ti
 	}
 	if named != "" {
 		for _, a := range mine {
-			if a.Account != named {
+			if a.Account != named && a.Key != named {
 				continue
 			}
 			switch {
@@ -59,7 +60,7 @@ func PickProviderAccount(alts []Alternative, provider, named string, now time.Ti
 			case !a.Usable:
 				return ProviderPick{}, fmt.Errorf("%s/%s is not usable now: %s", provider, named, a.NotUsable)
 			}
-			return ProviderPick{Account: named, Why: "named"}, nil
+			return ProviderPick{Account: a.Account, Key: a.Key, Why: "named"}, nil
 		}
 		return ProviderPick{}, fmt.Errorf("no signed-in %s account %q", provider, named)
 	}
@@ -103,5 +104,5 @@ func PickProviderAccount(alts []Alternative, provider, named string, now time.Ti
 	if len(cands) == 1 && tier(p) == 1 {
 		reason = "the only usable account"
 	}
-	return ProviderPick{Account: p.Account, Why: reason}, nil
+	return ProviderPick{Account: p.Account, Key: p.Key, Why: reason}, nil
 }
