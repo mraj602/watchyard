@@ -16,7 +16,7 @@ import {
   effectiveView, windowRows, readingStatus, lastReadTitle, hubBanner, hubUsable, hubSummary, hubChip, ownerPill, fitTabs, progressText,
   SHARE_SWITCHES, foldersOf, isPrimary, switchState, shareSpec, loginCommand, COLOUR_RE, PAIR_CODE_RE,
   INSECURE_TEXT, insecureAddress, fingerprintGroups, fingerprintCommand,
-  warnsOnSelect,
+  warnsOnSelect, muteQueue, focusStep,
 } from './view.js';
 import { updateText } from '../shared/version.js';
 
@@ -165,16 +165,20 @@ export function start({ wy, root }) {
     if (last[name] === key) return;
     last[name] = key;
     const a = document.activeElement;
-    const fk = a && a.dataset ? a.dataset.fk : null;
+    // A control that is disabled while its call runs cannot take the focus back at once:
+    // remember it, and give it the focus in the redraw that enables it again.
+    const fk = a && a !== document.body ? a.dataset?.fk : ui.lostFocus;
     const sel = a && typeof a.selectionStart === 'number' ? [a.selectionStart, a.selectionEnd] : null;
     const top = host === content ? content.scrollTop : 0;
     const inner = build();
     if (host === bar) host.replaceChildren(...inner.filter(Boolean));
     else host.replaceChildren(inner);
     if (host === content) content.scrollTop = top;
-    if (fk && a && !a.isConnected) {
+    if (fk && (!a || a === document.body || !a.isConnected)) {
       const n = root.querySelector(`[data-fk="${CSS.escape(fk)}"]`);
-      if (n) {
+      const step = focusStep(n, ui.busy.size > 0);
+      ui.lostFocus = step === 'wait' ? fk : null;
+      if (step === 'focus') {
         n.focus({ preventScroll: true });
         if (sel && n.setSelectionRange) {
           try { n.setSelectionRange(sel[0], sel[1]); } catch { /* not a text input */ }
@@ -348,9 +352,13 @@ export function start({ wy, root }) {
   async function moveTab(id, delta) {
     const next = movedIds(state.tabs.map((t) => t.id), id, delta);
     if (!next) return;
+    const onTab = document.activeElement?.getAttribute('role') === 'tab';
     await act('reorder', () => wy.reorderTabs({ ids: next }));
-    const n = root.querySelector(`[data-fk="${CSS.escape(`tab-${id}`)}"]`) || root.querySelector(`[data-fk="${CSS.escape(`move-${id}`)}"]`);
-    if (n) n.focus();
+    // Alt+arrow on a tab stays on the tab. An arrow button in App settings keeps the focus, or
+    // hands it to the other arrow once the tab is at that end.
+    const keys = onTab ? [`tab-${id}`] : delta < 0 ? [`move-${id}`, `moveb-${id}`] : [`moveb-${id}`, `move-${id}`];
+    const n = keys.map((k) => root.querySelector(`[data-fk="${CSS.escape(k)}"]`)).find((el) => el && !el.disabled);
+    if (n) { ui.lostFocus = null; n.focus(); }
   }
 
   function openSettings(section) {
@@ -952,15 +960,22 @@ export function start({ wy, root }) {
           sw('set-keep_running', 'Keep running in the tray when the window is closed', s.keep_running, settingSwitch('keep_running')))),
       h('p', { class: 'hint small', text: 'Turn a kind of notification off on this computer.' }),
       h('div', { class: 'card card-pad' }, h('div', { class: 'switches', fk: 'notify-cats' }, CATEGORIES.map((c) => {
-        const muted = s.mute_categories || [];
-        const on = !muted.includes(c.id);
-        return sw(`cat-${c.id}`, c.label, on, () => setMuted(on ? [...muted, c.id] : muted.filter((x) => x !== c.id)), { disabled: !s.notifications, hint: c.sub });
+        const on = !mutes.muted().includes(c.id);
+        return sw(`cat-${c.id}`, c.label, on, () => mutes.set(c.id, on), { disabled: !s.notifications, hint: c.sub });
       }))));
   }
 
-  const setMuted = (mute_categories) => act('set-mute_categories', async () => {
-    const r = await wy.setSettings({ mute_categories });
-    if (r && typeof r === 'object') state = { ...state, settings: { ...state.settings, ...r } };
+  const mutes = muteQueue({
+    saved: () => state.settings.mute_categories,
+    changed: () => { ui.v++; render(); },
+    save: async (mute_categories) => {
+      try {
+        const r = await wy.setSettings({ mute_categories });
+        if (r && typeof r === 'object') state = { ...state, settings: { ...state.settings, ...r } };
+      } catch (e) {
+        toast('error', errText(e));
+      }
+    },
   });
 
   // -- start at login
@@ -1282,6 +1297,10 @@ export function start({ wy, root }) {
 
   // ---- keyboard
 
+  // The person went somewhere else: a focus still to be given back is dropped.
+  const forgetLostFocus = () => { ui.lostFocus = null; };
+  document.addEventListener('pointerdown', forgetLostFocus, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Tab') forgetLostFocus(); }, true);
   document.addEventListener('keydown', (e) => {
     if (ui.dialog) return;
     const mod = e.ctrlKey || e.metaKey;
