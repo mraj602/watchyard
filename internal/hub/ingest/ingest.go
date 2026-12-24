@@ -278,6 +278,15 @@ func (g *Ingester) IngestWith(ctx context.Context, dev store.Device, body []byte
 			inserted++
 			reply.Accepted = append(reply.Accepted, p.rec.ID)
 			newest = max(newest, p.ts)
+			// Before typing, which may refold the session from the lists, and whether or not
+			// the record types: a refold reads it either way.
+			if p.rec.Kind == record.KindSessionList {
+				if complete, items, ok := parseList(p.raw); ok {
+					if err := tx.PutListed(p.rec.ID, complete, items); err != nil {
+						return err
+					}
+				}
+			}
 			if err := t.typeOne(&p.rec, p.tsT, dev.Name); err != nil {
 				return err
 			}

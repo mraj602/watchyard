@@ -437,7 +437,7 @@ func serve(args []string, stdout, stderr io.Writer) error {
 	}
 	go func() { defer close(cdone); calibrate.Loop(mctx, st, clk.Now, notify, logger.Printf) }()
 	rdone := make(chan struct{})
-	go func() { defer close(rdone); buildRollup(mctx, st, logger) }()
+	go func() { defer close(rdone); buildRollup(mctx, st, logger); buildListed(mctx, st, logger) }()
 	errc := make(chan error, 1)
 	go func() { errc <- hs.Serve(ln) }()
 	var serveErr error
@@ -611,6 +611,33 @@ func buildRollup(ctx context.Context, st *store.Store, logger *log.Logger) {
 		case done:
 			logger.Printf("analytics: token rollup is complete")
 			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+// listedBatch is how many older session_list records one write transaction adds to
+// session_listed.
+const listedBatch = 200
+
+// buildListed fills session_listed from the session_list records a migration found, in small
+// transactions with room between them, like buildRollup. Until it is done a refold reads the
+// records. A hub stopped half way goes on from there.
+func buildListed(ctx context.Context, st *store.Store, logger *log.Logger) {
+	for {
+		start := time.Now()
+		done, err := ingest.ListedStep(ctx, st, listedBatch)
+		if ctx.Err() != nil || (done && err == nil) {
+			return
+		}
+		wait := max(4*time.Since(start), 200*time.Millisecond)
+		if err != nil {
+			logger.Printf("session lists: %v", err)
+			wait = time.Minute
 		}
 		select {
 		case <-ctx.Done():
