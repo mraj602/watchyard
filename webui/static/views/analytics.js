@@ -266,8 +266,9 @@ export function render({ store }) {
     h('div', { class: 'chips ana-controls' },
       RANGES.map((n) => h('button', { type: 'button', class: 'chip-btn', 'aria-pressed': String(st.days === n), 'data-key': `ana-days-${n}`, onclick: () => pick(n, st.seat) }, `${n} days`)),
       seatSel),
-    thisWeek(),
+    // Right under the chips and the account picker: their loading, failure and Retry line.
     status(),
+    thisWeek(),
     !d ? null : h('div', { class: st.loading ? 'ana-body is-loading' : 'ana-body' },
       totals(d.daily),
       section('Cost per day', bars(d.daily)),

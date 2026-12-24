@@ -6,6 +6,13 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`wy report` and a "This week" card** (#15): the last 7 days (or 30, `--month`) against the
+  ones before, in plain words: tokens and estimated cost per account, project and model, weekly
+  limits used and left unused at reset, limit hits, the busiest hours and the three biggest
+  changes. `--json` and `--md`. Made on the hub from data it already has; update the hub first.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

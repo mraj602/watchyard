@@ -890,6 +890,8 @@ async function analyticsChecks(page, sizeName, who) {
   await page.click('[data-key=ana-days-90]');
   await page.waitForSelector('[data-key=ana-retry]', { timeout: 4000 }).catch(() => fail(t('a failed report offers no Retry')));
   if (!/busy with other reports.*still the 7-day report/.test(await txt('[data-key=ana-error]'))) fail(t(`failure says "${await txt('[data-key=ana-error]')}"`));
+  // The range's own failure reads next to its chips, not under the week.
+  if (!(await page.$('[data-key=ana-error] ~ section [data-key=ana-week]'))) fail(t('the failure is not above the week'));
   await fake('hang');
   await page.click('[data-key=ana-retry]');
   await page.waitForSelector('[data-key=ana-cancel]', { timeout: 4000 }).catch(() => fail(t('a loading report offers no Cancel')));
