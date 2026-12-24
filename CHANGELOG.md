@@ -13,6 +13,9 @@ All notable changes to Watchyard are recorded here. The format follows
 - `wy setup` with a `settings.json` that is not valid JSON (a comment, a trailing comma) now says so
   in the plan, with the line, and exits 3 before changing anything. It used to fail half way and roll
   back.
+- A damaged setup ledger now stops `wy setup` and `wy uninstall` before anything changes, naming the
+  file. `wy setup` applied part of its plan and then failed, and `wy doctor` wrongly said a rerun
+  would rewrite it.
 
 ## [1.4.0] - 2026-12-22
 

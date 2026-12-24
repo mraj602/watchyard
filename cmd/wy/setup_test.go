@@ -350,3 +350,25 @@ func TestSetupRefusesBrokenSettings(t *testing.T) {
 		t.Errorf("setup started applying:\n%s", out)
 	}
 }
+
+// A damaged ledger stops setup and uninstall before anything changes (setup.md 9.3), naming
+// the file. Setup once applied half of the plan and failed on a precondition.
+func TestSetupRefusesDamagedLedger(t *testing.T) {
+	h := detecttest.Laptop(t)
+	s := newSetupHome(t, h)
+	led := filepath.Join(s.wyHome, "state", "setup", "ledger.json")
+	if err := os.MkdirAll(filepath.Dir(led), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(led, []byte(`{"v":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := testtree.Take(t, h.Root, snapOpts)
+	for _, args := range [][]string{{"setup", "--yes", "--no-timer", "--hub", "later"}, {"uninstall", "--yes"}} {
+		out, errOut, code := s.wy(t, "", args...)
+		if code != 1 || !strings.Contains(errOut, led+" is damaged") {
+			t.Fatalf("%v: exit %d\nstdout:\n%s\nstderr:\n%s", args, code, out, errOut)
+		}
+	}
+	testtree.Equal(t, before, testtree.Take(t, h.Root, snapOpts))
+}
