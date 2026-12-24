@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mraj602/watchyard/internal/atomicfile"
@@ -49,6 +50,51 @@ type Thread struct {
 	// LastFrom is the session that sent the newest message ("" in a file from before it was
 	// kept): the other session owes the next one (AwaitingReply).
 	LastFrom string `json:"last_from,omitempty"`
+	// Handles are the handles the two sessions were known by in this thread, by session id:
+	// a handle can pass to another session later (peers.md 3.3).
+	Handles map[string]string `json:"handles,omitempty"`
+}
+
+// know records the handle a session was addressed or signed by.
+func (t *Thread) know(session, handle string) {
+	if handle == "" {
+		return
+	}
+	if t.Handles == nil {
+		t.Handles = map[string]string{}
+	}
+	t.Handles[session] = handle
+}
+
+// meant is the session that me last knew under handle, in any thread still kept.
+func (s *ThreadSet) meant(me, handle string) (string, bool) {
+	var id string
+	var at time.Time
+	for _, t := range s.Threads {
+		if t.A != me && t.B != me {
+			continue
+		}
+		for sid, h := range t.Handles {
+			if sid != me && strings.EqualFold(h, handle) && (id == "" || t.LastAt.After(at)) {
+				id, at = sid, t.LastAt
+			}
+		}
+	}
+	return id, id != ""
+}
+
+// forget drops what me knew under handle.
+func (s *ThreadSet) forget(me, handle string) {
+	for _, t := range s.Threads {
+		if t.A != me && t.B != me {
+			continue
+		}
+		for sid, h := range t.Handles {
+			if sid != me && strings.EqualFold(h, handle) {
+				delete(t.Handles, sid)
+			}
+		}
+	}
 }
 
 var threadIDRE = regexp.MustCompile(`^t_[0-9a-f]{16}$`)
