@@ -156,7 +156,8 @@ other flag is added that you did not ask for; codex requires a git repository. `
 
 It prints the last agent message and, on stderr, the thread id, tokens, quota and job id.
 `--json` prints `{"response", "run": {"thread_id", "turns", "usage", "failed", "error"},
-"job"}`. Exit 1 when codex exits non-zero, a turn fails or none completes; 3 without codex.
+"job"}`. At `--timeout` codex gets SIGTERM, then is killed after 5 seconds; a run cut off that way
+records no job. Exit 1 when codex exits non-zero, a turn fails or none completes; 3 without codex.
 
 Every run that printed events is recorded as a job:
 

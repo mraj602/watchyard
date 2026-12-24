@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/mraj602/watchyard/internal/codexcli"
@@ -198,7 +199,16 @@ func runCodexRun(args []string, stdout, stderr io.Writer) error {
 	cmd.Stdin = strings.NewReader(prompt)
 	cmd.Stdout = &out
 	cmd.Stderr = stderr
-	cmd.WaitDelay = 2 * time.Second
+	// SIGTERM first: an npm install of codex is a node launcher that may run the real binary
+	// as its child, and a kill would end the launcher and leave codex working. SIGTERM is
+	// passed on. WaitDelay kills what has not ended.
+	cmd.Cancel = func() error {
+		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			return cmd.Process.Kill() // Windows has no SIGTERM
+		}
+		return nil
+	}
+	cmd.WaitDelay = 5 * time.Second
 	start := time.Now()
 	runErr := cmd.Run()
 	wall := time.Since(start)

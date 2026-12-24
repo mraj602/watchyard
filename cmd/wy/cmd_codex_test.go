@@ -105,6 +105,20 @@ func TestCodexRunArgsSandbox(t *testing.T) {
 	}
 }
 
+// A timeout asks codex to stop (SIGTERM, which its launcher passes on) before killing it.
+func TestCodexRunTimeoutTerminates(t *testing.T) {
+	jobTest(t)
+	log := fakeCodex(t)
+	t.Setenv("FAKE_CODEX_HANG", "1")
+	code, _, errs := wyRun("codex", "run", "--timeout", "2s", "x")
+	if code != 1 || !strings.Contains(errs, "timed out") {
+		t.Fatalf("timeout: %d %q", code, errs)
+	}
+	if l := readLog(t, log); !strings.Contains(l, "exec got SIGTERM") {
+		t.Fatalf("codex was not asked to stop: %q", l)
+	}
+}
+
 func TestCodexRunFailures(t *testing.T) {
 	d, _ := jobTest(t)
 	fakeCodex(t)

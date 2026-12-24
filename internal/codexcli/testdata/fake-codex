@@ -40,6 +40,12 @@ exec)
     for a in "$@"; do echo "arg:$a" >>"$FAKE_CODEX_LOG"; done
     echo "stdin:$(cat)" >>"$FAKE_CODEX_LOG"
   else cat >/dev/null; fi
+  if [ -n "$FAKE_CODEX_HANG" ]; then # a launcher that passes SIGTERM on, like codex.js
+    sleep 30 >/dev/null 2>&1 &
+    child=$!
+    trap 'kill $child; echo "exec got SIGTERM" >>"$FAKE_CODEX_LOG"; exit 143' TERM
+    wait $child
+  fi
   f=${FAKE_CODEX_EXEC:-exec.jsonl}
   cat "$d/$f"
   [ "$f" = exec-failed.jsonl ] && exit 1
