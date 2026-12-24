@@ -2604,7 +2604,8 @@ the limit hits (sessions stopped by a `StopFailure` `rate_limit` hook event), ea
 projected weekly room at its reset, the minutes each protected account was projected over its
 cap, and the moves that may not have been needed (the plan used the readings over the meter, or
 the source was back under its cap within 15 minutes with its burn not lower). The last three come
-from `<state>/move/passes.jsonl`, one line per auto pass (trimmed to 3 days); without it the
+from `<state>/move/passes.jsonl`, one line per auto pass (kept for 3 days: a pass trims the file
+when its oldest line is over 3 days and 6 hours old, not every time); without it the
 digest says so. `wy tick` pushes the digest once a day from 09:00 local (missed: until 12:00),
 when `account.move_digest` (default `on`) is on and the switch is on or moved something in the
 last 24 hours, the same way as the moves: a `switch_notice` record for a `switch_digest` alert,
