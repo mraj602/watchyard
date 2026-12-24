@@ -332,8 +332,14 @@ func (w *writer) accounts(in Input) {
 		return
 	}
 	wf, wl, ws := 0, 0, 0
-	for _, r := range rows {
-		if r.marker == "?" {
+	// Consecutive folders that are not logged in and share a launcher kind print as one range,
+	// which has no columns; every other row does, logged in or not.
+	sameRange := func(i, j int) bool {
+		return i >= 0 && j < len(rows) && rows[i].marker == "?" && rows[j].marker == "?" &&
+			kindOf(rows[i].launcher) == kindOf(rows[j].launcher)
+	}
+	for i, r := range rows {
+		if sameRange(i-1, i) || sameRange(i, i+1) {
 			continue
 		}
 		wf, wl, ws = max(wf, runes(r.folder)), max(wl, runes(r.label)), max(ws, runes(r.status))
@@ -344,7 +350,7 @@ func (w *writer) accounts(in Input) {
 		if r.marker == "?" {
 			// Consecutive folders that are not logged in and share a launcher kind are one range.
 			j := i
-			for j+1 < len(rows) && rows[j+1].marker == "?" && kindOf(rows[j+1].launcher) == kindOf(r.launcher) {
+			for sameRange(j, j+1) {
 				j++
 			}
 			if j > i {
