@@ -99,6 +99,19 @@ async function guarded(fn) {
   }
 }
 
+// A slow hub can answer two reads of the same thing out of order. Each read takes a number,
+// and an answer older than one already on screen is dropped; stop() drops all still coming.
+const asked = { overview: 0, sessions: 0, detail: 0 };
+const shown = { overview: 0, sessions: 0, detail: 0 };
+function inOrder(kind) {
+  const n = ++asked[kind];
+  return () => {
+    if (n <= shown[kind]) return false;
+    shown[kind] = n;
+    return true;
+  };
+}
+
 // The API client reports whether each read came live or from the worker's copy.
 setCachedHandler((at) => {
   const was = store.offline;
@@ -130,8 +143,9 @@ export async function checkSignIn() {
 }
 
 export async function refreshOverview() {
+  const newest = inOrder('overview');
   const o = await guarded(getOverview);
-  if (o) { store.overview = o; store.updatedAt = Date.now(); emit(); }
+  if (o && newest()) { store.overview = o; store.updatedAt = Date.now(); emit(); }
   return !!o;
 }
 
@@ -141,14 +155,16 @@ export async function ensureSessions() {
 }
 
 async function refreshSessions() {
+  const newest = inOrder('sessions');
   const r = await guarded(getSessions);
-  if (r) { store.sessions = r.sessions; store.updatedAt = Date.now(); emit(); }
+  if (r && newest()) { store.sessions = r.sessions; store.updatedAt = Date.now(); emit(); }
 }
 
 export async function openDetail(id) {
   if (store.detailId !== id) { store.detail = null; store.detailId = id; }
+  const newest = inOrder('detail');
   const d = await guarded(() => getSession(id));
-  if (d && store.detailId === id) { store.detail = d; emit(); }
+  if (d && store.detailId === id && newest()) { store.detail = d; emit(); }
   else if (!d && store.detailId === id && store.error) { emit(); }
 }
 
@@ -355,6 +371,7 @@ export async function start() {
 }
 
 export function stop() {
+  Object.assign(shown, asked);
   if (closeStream) closeStream();
   closeStream = null;
   clearInterval(pollTimer);
