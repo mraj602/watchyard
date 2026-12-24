@@ -243,6 +243,9 @@ func Relocate(h Host, l Launch, t Target, back Back, template, note, log string)
 	if l.Kind == KindWrapped {
 		// Only the wrapper can start it again in its terminal.
 		fallback = &RunOrder{SessionID: l.SessionID, ConfigDir: back.Dir, Argv: Command(template, back.Target, ResumeArgs(bl, back.Note)), Message: back.Message}
+		if !l.MidTurn {
+			fallback.Note = back.Note
+		}
 	}
 	argv, s, err := execute(h, l, t, template, note, log, fallback)
 	m.Argv = argv

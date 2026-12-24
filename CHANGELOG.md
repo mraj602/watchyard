@@ -6,6 +6,10 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A `wy run` session that fell back to its own account could still be told it had moved.**
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

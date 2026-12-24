@@ -144,6 +144,11 @@ func wrap(st mover.State, argv, env []string, stderr io.Writer) (int, error) {
 		if mover.TranscriptSize(f.FromDir, f.SessionID) <= size {
 			f.FromDir = ""
 		}
+		// The failed move's note ("you were moved") may not have been taken: it is not true.
+		st.TakeNote(f.SessionID, time.Now())
+		if f.Note != "" {
+			_ = st.WriteNote(f.SessionID, f.Note, time.Now())
+		}
 		return f
 	}
 	for {
