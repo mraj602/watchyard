@@ -780,8 +780,8 @@ ends unconfirmed, or refused `hub_unreachable` after the envelope was tried, the
 its message id for 5 minutes: the same text from the same session to the same target goes
 under that id, which the hub and the receiver take once, and a queued line then reads `queued
 for <handle>: the same text as your earlier unconfirmed send, so it has the same msg id and
-cannot arrive twice; do not resend (msg …)`. A refusal, or a final status other than
-`delivered`, drops the kept id. It is held in the agent's memory only.
+cannot arrive twice; do not resend (msg …)`. A refusal, a final status other than
+`delivered`, or any final status the send itself reported drops the kept id. It is held in the agent's memory only.
 
 A receiving machine that refuses an uncertified sender (`rejected` `uncertified`, 8.4) is
 reported as `not delivered: <handle>'s machine refused it (uncertified): one of the two

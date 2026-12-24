@@ -477,12 +477,19 @@ func (r *Remote) Send(o peers.Outgoing) (*peers.Pending, *peers.Refusal) {
 	}
 	return &peers.Pending{Msg: o.Msg, Copy: copied != "", Expires: exp, Offline: ack.Detail == "offline", Unconfirmed: unconfirmed, Wait: func(d time.Duration) (peers.Final, bool) {
 		defer dropFinal()
+		var f peers.Final
 		select {
-		case f := <-finCh:
-			return f, true
-		case <-time.After(d):
-			return peers.Final{}, false
+		case f = <-finCh: // even with d 0
+		default:
+			select {
+			case f = <-finCh:
+			case <-time.After(d):
+				return peers.Final{}, false
+			}
 		}
+		// The sender hears how it ended, so the same text sent again is a new message.
+		r.forgetUnsure(o.Msg)
+		return f, true
 	}}, nil
 }
 

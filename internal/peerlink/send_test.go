@@ -156,3 +156,26 @@ func TestResendAfterNoAnswerKeepsTheMessageID(t *testing.T) {
 		t.Fatalf("after link down: %+v %v", p, rf)
 	}
 }
+
+// A send whose ack was lost but whose final status was reported to the sender is over: the
+// same text said again on purpose is a new message, not a copy that is never delivered.
+func TestResendAfterAReportedFinalIsANewMessage(t *testing.T) {
+	for _, status := range []string{"delivered", peers.CodeRejected} {
+		r, h, out := sendSetup(t)
+		h.muteMsgs = 2
+		time.AfterFunc(50*time.Millisecond, func() { // before the ack wait ends
+			b, _ := json.Marshal(peers.PeerStatusBody{V: 1, Msg: "m-1", Status: status})
+			_ = r.Queued(context.Background(), link.TypePeerStatus, 1, b)
+		})
+		p, rf := r.Send(out("m-1", "continue"))
+		if rf != nil {
+			t.Fatal(rf)
+		}
+		if f, ok := p.Wait(time.Second); !ok || f.Status != status {
+			t.Fatalf("%s: final %+v %v", status, f, ok)
+		}
+		if p, rf = r.Send(out("m-2", "continue")); rf != nil || p.Copy || p.Msg != "m-2" {
+			t.Fatalf("%s: said again: %+v %v", status, p, rf)
+		}
+	}
+}
