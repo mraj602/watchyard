@@ -433,3 +433,32 @@ export const loginCommand = (folder) => `wy account login ${folder.label || fold
 
 /** Whether a folder path is acceptable as `accounts:share.folder`. */
 export const SHARE_FOLDER_RE = /^~?[A-Za-z0-9._/-]{1,200}$/;
+
+/**
+ * The muted notification categories while their writes are on the way: a second click must not
+ * be dropped, nor be undone by the first one's answer. Each write carries the whole list, one
+ * at a time and in the order of the clicks.
+ * @param {{saved: () => string[], save: (list: string[]) => Promise<void>, changed: () => void}} deps
+ *   save must not reject.
+ */
+export function muteQueue({ saved, save, changed }) {
+  let want = null;
+  let waiting = 0;
+  let tail = Promise.resolve();
+  const muted = () => want ?? saved() ?? [];
+  return {
+    muted,
+    set(id, mute) {
+      const rest = muted().filter((x) => x !== id);
+      const list = mute ? [...rest, id] : rest;
+      want = list;
+      waiting += 1;
+      changed();
+      tail = tail.then(() => save(list)).then(() => {
+        waiting -= 1;
+        if (!waiting) { want = null; changed(); }
+      });
+      return tail;
+    },
+  };
+}

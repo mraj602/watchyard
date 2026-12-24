@@ -16,7 +16,7 @@ import {
   effectiveView, windowRows, readingStatus, lastReadTitle, hubBanner, hubUsable, hubSummary, hubChip, ownerPill, fitTabs, progressText,
   SHARE_SWITCHES, foldersOf, isPrimary, switchState, shareSpec, loginCommand, COLOUR_RE, PAIR_CODE_RE,
   INSECURE_TEXT, insecureAddress, fingerprintGroups, fingerprintCommand,
-  warnsOnSelect,
+  warnsOnSelect, muteQueue,
 } from './view.js';
 import { updateText } from '../shared/version.js';
 
@@ -952,15 +952,22 @@ export function start({ wy, root }) {
           sw('set-keep_running', 'Keep running in the tray when the window is closed', s.keep_running, settingSwitch('keep_running')))),
       h('p', { class: 'hint small', text: 'Turn a kind of notification off on this computer.' }),
       h('div', { class: 'card card-pad' }, h('div', { class: 'switches', fk: 'notify-cats' }, CATEGORIES.map((c) => {
-        const muted = s.mute_categories || [];
-        const on = !muted.includes(c.id);
-        return sw(`cat-${c.id}`, c.label, on, () => setMuted(on ? [...muted, c.id] : muted.filter((x) => x !== c.id)), { disabled: !s.notifications, hint: c.sub });
+        const on = !mutes.muted().includes(c.id);
+        return sw(`cat-${c.id}`, c.label, on, () => mutes.set(c.id, on), { disabled: !s.notifications, hint: c.sub });
       }))));
   }
 
-  const setMuted = (mute_categories) => act('set-mute_categories', async () => {
-    const r = await wy.setSettings({ mute_categories });
-    if (r && typeof r === 'object') state = { ...state, settings: { ...state.settings, ...r } };
+  const mutes = muteQueue({
+    saved: () => state.settings.mute_categories,
+    changed: () => { ui.v++; render(); },
+    save: async (mute_categories) => {
+      try {
+        const r = await wy.setSettings({ mute_categories });
+        if (r && typeof r === 'object') state = { ...state, settings: { ...state.settings, ...r } };
+      } catch (e) {
+        toast('error', errText(e));
+      }
+    },
   });
 
   // -- start at login
