@@ -6,6 +6,11 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Quiet hours hold retries and flood-cap releases too**: a push that failed just before quiet
+  hours, or one the flood cap had put off, could still arrive in the middle of them.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.
