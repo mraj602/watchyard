@@ -549,7 +549,9 @@ editor (5.4 step 3–5, without the lock or session checks):
 Everything else in `settings.json` (`enabledPlugins`, `extraKnownMarketplaces`) is written by
 `claude plugin ...`, never by `wy`. A settings file is edited at its resolved target (all
 link levels followed); the temp file is created in the target's folder, so the rename
-replaces the target and every link to it keeps working.
+replaces the target and every link to it keeps working. A settings file that is empty (or only
+white space) counts as `{}`, and a byte order mark is read past and kept, as Claude Code
+reads them.
 
 ### 5.6 New folders (`wy account add`, `--add`)
 

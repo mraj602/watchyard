@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/mraj602/watchyard/internal/jsonedit"
 	"io"
 	"io/fs"
 	"os"
@@ -137,7 +138,7 @@ func ReadPointer(file, pointer string) (raw json.RawMessage, present bool, err e
 
 // PointerIn is ReadPointer on a document already in memory.
 func PointerIn(doc []byte, pointer string) (json.RawMessage, bool, error) {
-	cur := json.RawMessage(bytes.TrimSpace(doc))
+	cur := json.RawMessage(bytes.TrimSpace(jsonedit.Body(doc)))
 	if !json.Valid(cur) {
 		return nil, false, errors.New("invalid JSON")
 	}

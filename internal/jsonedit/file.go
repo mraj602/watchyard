@@ -274,6 +274,7 @@ func syncDir(dir string) {
 // than those the ops touched is deep-equal to before, and oauthAccount is byte-identical
 // (unless an op targeted it, which wy never does).
 func Verify(before, after []byte, ops []Op) error {
+	before, after = Body(before), Body(after)
 	if !json.Valid(after) {
 		return errors.New("jsonedit: check failed: result does not parse")
 	}

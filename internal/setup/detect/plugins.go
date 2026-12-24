@@ -2,6 +2,7 @@ package detect
 
 import (
 	"encoding/json"
+	"github.com/mraj602/watchyard/internal/jsonedit"
 	"io"
 	"os"
 	"path/filepath"
@@ -26,7 +27,7 @@ func (x *detector) readJSONFile(path string, v any) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(b, v)
+	return json.Unmarshal(jsonedit.Body(b), v)
 }
 
 // detectPlugins is step 1.4: settings targets, plugin roots, duplicates.
