@@ -1339,7 +1339,6 @@ func (p Params) place(in Input, res *Result, st *moveState, s Session, a Account
 	res.Moves = append(res.Moves, mv)
 }
 
-// overBy reports whether a projection is over its caps less m.
 // lowers reports whether taking rate off the account lowers its projection in the window
 // over the cap (both when neither is named).
 func (p Params) lowers(pr Projection, rate float64) bool {
