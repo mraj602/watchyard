@@ -55,3 +55,16 @@ test('junk in storage and blocked storage fall back to System', () => {
   t.theme.set('light');
   assert.equal(t.root.dataset.theme, 'light');
 });
+
+test('the browser bar colour is the page colour in both themes', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
+  const [light, dark] = [...read('styles/base.css').matchAll(/--ground: (#\w+);/g)].map((m) => m[1]);
+  const bar = load({ stored: 'light' });
+  assert.equal(bar.metas[0].c, light);
+  bar.theme.set('dark');
+  assert.equal(bar.metas[0].c, dark);
+  const html = read('index.html');
+  for (const [scheme, colour] of [['light', light], ['dark', dark]]) {
+    assert.ok(html.includes(`content="${colour}" media="(prefers-color-scheme: ${scheme})"`), scheme);
+  }
+});

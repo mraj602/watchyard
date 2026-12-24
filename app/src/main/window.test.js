@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -196,4 +197,10 @@ test('showWindow also raises the window and takes the focus', () => {
   w.showWindow();
   assert.deepEqual(fake.callsOf('app.focus').at(-1), [{ steal: true }]);
   assert.equal(w.win.isVisible(), true);
+});
+
+test('the window behind the shell has the page colour of each theme', () => {
+  const css = fs.readFileSync(new URL('../renderer/styles/tokens.css', import.meta.url), 'utf8');
+  const grounds = [...css.matchAll(/--ground: (#\w+);/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(grounds)], [BACKGROUND.light, BACKGROUND.dark]);
 });

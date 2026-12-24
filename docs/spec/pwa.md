@@ -51,7 +51,7 @@ deploy README and `wy doctor` say so.
 `index.html` adds: `<link rel="manifest" href="manifest.webmanifest">`,
 `<link rel="apple-touch-icon" href="icons/apple-touch-icon-180.png">`,
 `<meta name="theme-color" content="#F3F4F1" media="(prefers-color-scheme: light)">` and the
-`#17191B` dark one, `<meta name="apple-mobile-web-app-title" content="Watchyard">`,
+`#121416` dark one, `<meta name="apple-mobile-web-app-title" content="Watchyard">`,
 `<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">` (the
 layout already uses `viewport-fit=cover`; tabs pad with `env(safe-area-inset-bottom)`).
 
