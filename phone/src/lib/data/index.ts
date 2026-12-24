@@ -98,7 +98,10 @@ export function reduce(state: HubData, action: DataAction): HubData {
 export interface Poller {
   start(): void;
   stop(): void;
-  /** Refresh now (foreground, a push arrived, after Seen or Snooze). */
+  /**
+   * Refresh now (a push arrived, after Seen or Snooze). One asked while a refresh is out waits
+   * for it and asks again: that one may not show the change.
+   */
   kick(): Promise<void>;
 }
 
@@ -118,7 +121,7 @@ const SESSIONS_LIMIT = 200;
 /**
  * Foreground polling every 15 s plus an immediate refresh when the app becomes active.
  * Nothing runs in the background. Overlapping
- * refreshes share one request. A 401 is the client's business (onUnauthorized), not "offline".
+ * polls share one request (a `kick` queues one more). A 401 is the client's business (onUnauthorized), not "offline".
  */
 export function createPoller(deps: PollerDeps): Poller {
   const { client, clock, appState, cache, dispatch } = deps;
@@ -126,6 +129,7 @@ export function createPoller(deps: PollerDeps): Poller {
   let unsub: (() => void) | null = null;
   let running = false;
   let inflight: Promise<void> | null = null;
+  let queued: Promise<void> | null = null;
   let last: HubData = initialData;
   let epoch = 0; // bumped by stop(): a refresh that finishes after it must not write anything
 
@@ -196,6 +200,17 @@ export function createPoller(deps: PollerDeps): Poller {
     return inflight;
   }
 
+  /** A refresh that starts after this call: the next one, shared, when one is out. */
+  function fresh(): Promise<void> {
+    if (!inflight) return kick();
+    const mine = epoch;
+    queued ??= inflight.then(() => {
+      queued = null;
+      return mine === epoch ? kick() : undefined;
+    });
+    return queued;
+  }
+
   return {
     start() {
       if (running) return;
@@ -219,7 +234,7 @@ export function createPoller(deps: PollerDeps): Poller {
       unsub = null;
     },
     kick() {
-      return kick().finally(() => {
+      return fresh().finally(() => {
         if (running) schedule();
       });
     },
