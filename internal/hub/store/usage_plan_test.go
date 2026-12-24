@@ -11,7 +11,7 @@ import (
 // Recent samples of a seat are found by time, not by reading all the seat ever had.
 func TestRecentSamplesUseTimeIndex(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(ctx, filepath.Join(t.TempDir(), "hub.db"), Options{NoBackupBeforeMigrate: true})
+	s, err := openSeeded(ctx, filepath.Join(t.TempDir(), "hub.db"), Options{NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

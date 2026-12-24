@@ -10,7 +10,7 @@ import (
 
 func TestReorderSeats(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(ctx, filepath.Join(t.TempDir(), "hub.db"), Options{})
+	s, err := openSeeded(ctx, filepath.Join(t.TempDir(), "hub.db"), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

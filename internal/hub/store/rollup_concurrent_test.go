@@ -17,7 +17,7 @@ import (
 func TestRollupConcurrentEqualsUnpruned(t *testing.T) {
 	ctx := context.Background()
 	open := func() *Store {
-		s, err := Open(ctx, filepath.Join(t.TempDir(), "hub.db"), Options{NoBackupBeforeMigrate: true})
+		s, err := openSeeded(ctx, filepath.Join(t.TempDir(), "hub.db"), Options{NoBackupBeforeMigrate: true})
 		if err != nil {
 			t.Fatal(err)
 		}

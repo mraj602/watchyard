@@ -104,7 +104,7 @@ func TestImportDropsUnknownSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := Open(context.Background(), dbp, Options{NoBackupBeforeMigrate: true})
+	s, err := openSeeded(context.Background(), dbp, Options{NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

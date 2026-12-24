@@ -19,7 +19,7 @@ import (
 
 func openTest(t *testing.T, dir string) *Store {
 	t.Helper()
-	s, err := Open(context.Background(), filepath.Join(dir, "hub.db"), Options{NoBackupBeforeMigrate: true})
+	s, err := openSeeded(context.Background(), filepath.Join(dir, "hub.db"), Options{NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}
