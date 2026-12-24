@@ -40,6 +40,8 @@ joined by the login they carry at a point in time.
   carrying the new `name` (record.md 4.8), so the hub follows with the next flush.
 - The hub creates the `machine` row on the first accepted record (or at
   `wy hub token create --machine`).
+- A damaged `machine.json` is never replaced silently. Commands that need it say so, and
+  `wy doctor` fails its `machine` check, because hooks record nothing until it is moved away.
 
 ## 3. Slots (config folders)
 

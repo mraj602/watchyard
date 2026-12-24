@@ -6,6 +6,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `wy doctor` fails when `machine.json` is damaged. Hooks recorded nothing while every check passed.
+- `wy doctor` fails the outbox check when the disk has no room for data. It said "writable" because
+  creating an empty file still worked.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

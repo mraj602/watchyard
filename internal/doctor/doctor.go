@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -105,6 +106,11 @@ func Run(ctx context.Context, o Options) Report {
 	var rep Report
 
 	cfg := checkConfig(&rep, o)
+	// Without a machine id the hooks record nothing, so a damaged file is a failure.
+	if err := identity.CheckMachine(o.Dirs.State.Path); err != nil {
+		rep.add(Check{Name: "machine", Level: Fail, Detail: "hooks record nothing: " + err.Error(),
+			Fix: "move the file away, then run wy machine (this becomes a new machine on the hub)"})
+	}
 	claudeVersion := checkClaude(ctx, &rep, o)
 
 	loc := identity.Locator{Home: o.Home, FS: o.FS}
@@ -260,8 +266,15 @@ func checkOutbox(rep *Report, o Options, cfg config.Config) {
 			Fix: "make " + dir + " writable; hooks cannot record anything until it is"})
 		return
 	}
-	probe.Close()
+	// A byte, not just the file: a full disk can still create empty files.
+	_, err = probe.WriteString("x")
+	err = errors.Join(err, probe.Close())
 	os.Remove(probe.Name())
+	if err != nil {
+		rep.add(Check{Name: "outbox", Level: Fail, Detail: "not writable: " + err.Error(),
+			Fix: "free disk space; hooks cannot record anything until a write works"})
+		return
+	}
 	rep.add(Check{Name: "outbox", Level: OK, Detail: "writable: " + dir})
 
 	st, err := outbox.New(dir).Stat()
