@@ -117,11 +117,11 @@ export default function AnalyticsScreen() {
   const client = api.client;
   const [days, setDays] = useState<number>(30);
   const [seat, setSeat] = useState('');
-  // Each choice (and each Retry) is one load, named by `key`; it runs until `done` has that key.
-  const [attempt, setAttempt] = useState(0);
-  const key = `${days}|${seat}|${attempt}`;
-  const [done, setDone] = useState<{ key: string; error: string | null } | null>(null);
-  const [slowKey, setSlowKey] = useState('');
+  // Each choice (and each Retry) is one load, numbered by `key`; it runs until `done` has that
+  // number. Not named by the choice: going back to an earlier one is a new load.
+  const [key, setKey] = useState(0);
+  const [done, setDone] = useState<{ key: number; error: string | null } | null>(null);
+  const [slowKey, setSlowKey] = useState(-1);
   const [data, setData] = useState<(Data & { days: number; seat: string }) | null>(null);
   const run = useRef<AbortController | null>(null);
   const loading = !!client && done?.key !== key;
@@ -153,6 +153,14 @@ export default function AnalyticsScreen() {
     };
   }, [client, days, seat, key]);
 
+  /** A tapped chip: the one already chosen asks nothing. */
+  const choose = (nextDays: number, nextSeat: string) => {
+    if (nextDays === days && nextSeat === seat) return;
+    setDays(nextDays);
+    setSeat(nextSeat);
+    setKey((n) => n + 1);
+  };
+
   const cancel = () => {
     run.current?.abort();
     setDone({ key, error: 'Cancelled.' });
@@ -163,16 +171,16 @@ export default function AnalyticsScreen() {
     <View style={{ gap: 8 }}>
       <View style={{ flexDirection: 'row' }}>
         {RANGES.map((n) => (
-          <Chip key={n} testID={`range-${n}`} label={`${n} days`} on={days === n} onPress={() => setDays(n)} />
+          <Chip key={n} testID={`range-${n}`} label={`${n} days`} on={days === n} onPress={() => choose(n, seat)} />
         ))}
       </View>
       {/* Wrapped, not a sideways scroll: the last accounts were cut off with no hint there were more. */}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-        <Chip testID="seat-all" label="All accounts" on={seat === ''} onPress={() => setSeat('')} />
+        <Chip testID="seat-all" label="All accounts" on={seat === ''} onPress={() => choose(days, '')} />
         {seats.map((s) => (
-          <Chip key={s.id} testID={`seat-${s.id}`} label={seatName(s)} on={seat === s.id} onPress={() => setSeat(s.id)} />
+          <Chip key={s.id} testID={`seat-${s.id}`} label={seatName(s)} on={seat === s.id} onPress={() => choose(days, s.id)} />
         ))}
-        <Chip testID="seat-unattributed" label="Unattributed" on={seat === 'unattributed'} onPress={() => setSeat('unattributed')} />
+        <Chip testID="seat-unattributed" label="Unattributed" on={seat === 'unattributed'} onPress={() => choose(days, 'unattributed')} />
       </View>
     </View>
   );
@@ -187,7 +195,7 @@ export default function AnalyticsScreen() {
     <View testID="ana-error" style={{ gap: 6 }}>
       <Calm>{error}</Calm>
       {stale ? <Muted>{`The figures below are still the ${data.days}-day report${data.seat === seat ? '' : ' for the earlier account choice'}.`}</Muted> : null}
-      <Btn testID="ana-retry" label="Retry" onPress={() => setAttempt((n) => n + 1)} />
+      <Btn testID="ana-retry" label="Retry" onPress={() => setKey((n) => n + 1)} />
     </View>
   ) : null;
 

@@ -212,4 +212,31 @@ describe('Analytics', () => {
       jest.useRealTimers();
     }
   });
+
+  it('going back to an earlier choice while another still loads is a new load', async () => {
+    let hang = false;
+    const fn = jest.fn((report: keyof AnalyticsReplies, q?: AnalyticsQuery) =>
+      hang ? new Promise<ReturnType<typeof reply>>(() => {}) : Promise.resolve(reply(report, q)),
+    );
+    await show(fakeClient({ analytics: fn }));
+    await screen.findByTestId('total-usd');
+    hang = true;
+    // 30 days is loaded: 90 days, then back to 30 before 90 answers.
+    await fireEvent.press(screen.getByTestId('range-90'));
+    await fireEvent.press(screen.getByTestId('range-30'));
+    expect(screen.getByTestId('ana-loading')).toBeTruthy();
+    // Cancelled, away and back again: not still "Cancelled." while it loads.
+    await fireEvent.press(screen.getByTestId('range-90'));
+    await fireEvent.press(screen.getByTestId('ana-cancel'));
+    await fireEvent.press(screen.getByTestId('range-7'));
+    await fireEvent.press(screen.getByTestId('range-90'));
+    expect(screen.getByTestId('ana-loading')).toBeTruthy();
+    expect(screen.queryByText('Cancelled.')).toBeNull();
+    // The chip already chosen asks nothing and leaves the screen as it is.
+    await fireEvent.press(screen.getByTestId('ana-cancel'));
+    const asked = fn.mock.calls.length;
+    await fireEvent.press(screen.getByTestId('range-90'));
+    expect(fn.mock.calls.length).toBe(asked);
+    expect(screen.getByText('Cancelled.')).toBeTruthy();
+  });
 });
