@@ -80,6 +80,13 @@ func ReadLocal(outboxDir string, since time.Time) ([]LocalSample, error) {
 // events. The outbox keeps sent records for outbox.keep_days, so this works with or without
 // a hub.
 func ReadOutbox(outboxDir string, since time.Time, meter bool) (Outbox, error) {
+	return ReadOutboxEach(outboxDir, since, meter, nil)
+}
+
+// ReadOutboxEach is ReadOutbox that also gives each, when set, every limit sample and hook
+// event record it reads (those with a time, older than since too), in the order read, so
+// that a caller with its own use for them (wy move) does not read the outbox again.
+func ReadOutboxEach(outboxDir string, since time.Time, meter bool, each func(*record.Record, time.Time)) (Outbox, error) {
 	out := Outbox{Sessions: map[string]HookSession{}}
 	ents, err := os.ReadDir(outboxDir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -140,6 +147,9 @@ func ReadOutbox(outboxDir string, since time.Time, meter bool) (Outbox, error) {
 			ts, err := r.Time()
 			if err != nil {
 				continue
+			}
+			if each != nil && !isToken {
+				each(&r, ts)
 			}
 			switch {
 			case r.Kind == record.KindLimitSample && isLimit:

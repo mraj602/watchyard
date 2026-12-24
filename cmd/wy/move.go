@@ -442,7 +442,14 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 			src.Hub = hd
 		}
 	}
-	ob, lerr := picker.ReadOutbox(filepath.Join(e.dirs.State.Path, "outbox"), now.Add(-7*24*time.Hour), true)
+	// One read of the outbox for the picker and for what the hook events say of each session.
+	facts := newHookFacts()
+	since := now.Add(-status.Window)
+	ob, lerr := picker.ReadOutboxEach(filepath.Join(e.dirs.State.Path, "outbox"), since, true, func(r *record.Record, t time.Time) {
+		if r.ID != "" && !t.Before(since) {
+			facts.add(r, t)
+		}
+	})
 	if lerr != nil {
 		w.warnings = append(w.warnings, "outbox: "+lerr.Error())
 	}
@@ -551,47 +558,12 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 	}
 	w.tokens, w.f5 = ob.Tokens, f5
 	burns := burnStats(ob.Tokens, now, params.BurnWindow)
-	ctx := map[string]float64{}
-	limitStop := map[string]bool{} // its last turn ended on a limit reply
-	ended := map[string]bool{}     // its last turn-boundary event is a normal Stop
-	prompts := map[string][]promptSeen{}
-	if recs, err := status.Load(filepath.Join(e.dirs.State.Path, "outbox"), now.Add(-status.Window)); err == nil {
-		lastEnd := map[string]time.Time{}
-		for _, r := range recs {
-			var p struct {
-				SessionID string `json:"session_id"`
-				Event     string `json:"hook_event_name"`
-				Error     string `json:"error"`
-			}
-			if r.Kind != record.KindHookEvent || json.Unmarshal(r.Payload, &p) != nil {
-				continue
-			}
-			t, err := time.Parse(time.RFC3339Nano, r.TS)
-			if err != nil {
-				continue
-			}
-			// Stopped by a limit: the last turn-boundary event of the session is a StopFailure
-			// for rate_limit (Claude Code's limit reply). A later prompt or a normal Stop means it
-			// went on, or finished its turn: idle is not stopped (owner 2026-11-24).
-			switch p.Event {
-			case "UserPromptSubmit", "Stop", "StopFailure":
-				if !t.Before(lastEnd[p.SessionID]) {
-					lastEnd[p.SessionID] = t
-					limitStop[p.SessionID] = p.Event == "StopFailure" && p.Error == "rate_limit"
-					ended[p.SessionID] = p.Event == "Stop"
-				}
-			}
-			if p.Event == "UserPromptSubmit" {
-				prompts[p.SessionID] = append(prompts[p.SessionID], promptSeen{at: t,
-					owner: string(r.Derived["peer_prompt"]) != "true" && string(r.Derived["move_prompt"]) != "true"})
-			}
-		}
-		for id, s := range status.Adapt(recs) {
-			if s.ContextPct != nil {
-				ctx[id] = *s.ContextPct
-			}
-		}
+	ids := make([]string, len(w.launches))
+	for i, l := range w.launches {
+		ids[i] = l.SessionID
 	}
+	ctx := facts.contexts.Of(filepath.Join(e.dirs.State.Path, "outbox"), since, ids)
+	limitStop, ended, prompts := facts.limitStop, facts.ended, facts.prompts
 	leased := map[string]bool{}
 	ledger2 := leases.Ledger{Dir: filepath.Join(e.dirs.State.Path, "next")}
 	ls2, _, _ := ledger2.Read(now)
@@ -811,6 +783,49 @@ func (w *moveWorld) barred(l mover.Launch, from, switchMode string, knowsSwitch 
 		}
 	}
 	return out
+}
+
+// hookFacts is what this machine's hook events say of each session, as the mover uses it,
+// folded record by record.
+type hookFacts struct {
+	lastEnd   map[string]time.Time
+	limitStop map[string]bool // its last turn ended on a limit reply
+	ended     map[string]bool // its last turn-boundary event is a normal Stop
+	prompts   map[string][]promptSeen
+	contexts  *status.Contexts
+}
+
+func newHookFacts() *hookFacts {
+	return &hookFacts{lastEnd: map[string]time.Time{}, limitStop: map[string]bool{}, ended: map[string]bool{},
+		prompts: map[string][]promptSeen{}, contexts: status.NewContexts()}
+}
+
+// add takes a hook_event or limit_sample record of time t.
+func (f *hookFacts) add(r *record.Record, t time.Time) {
+	f.contexts.Add(r)
+	var p struct {
+		SessionID string `json:"session_id"`
+		Event     string `json:"hook_event_name"`
+		Error     string `json:"error"`
+	}
+	if r.Kind != record.KindHookEvent || json.Unmarshal(r.Payload, &p) != nil {
+		return
+	}
+	// Stopped by a limit: the last turn-boundary event of the session is a StopFailure
+	// for rate_limit (Claude Code's limit reply). A later prompt or a normal Stop means it
+	// went on, or finished its turn: idle is not stopped (owner 2026-11-24).
+	switch p.Event {
+	case "UserPromptSubmit", "Stop", "StopFailure":
+		if !t.Before(f.lastEnd[p.SessionID]) {
+			f.lastEnd[p.SessionID] = t
+			f.limitStop[p.SessionID] = p.Event == "StopFailure" && p.Error == "rate_limit"
+			f.ended[p.SessionID] = p.Event == "Stop"
+		}
+	}
+	if p.Event == "UserPromptSubmit" {
+		f.prompts[p.SessionID] = append(f.prompts[p.SessionID], promptSeen{at: t,
+			owner: string(r.Derived["peer_prompt"]) != "true" && string(r.Derived["move_prompt"]) != "true"})
+	}
 }
 
 // promptSeen is one UserPromptSubmit of a session: owner is false for a peer message or a
