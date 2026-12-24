@@ -349,7 +349,7 @@ func peersAgent(pe peerEnv, req agent.Request) (agent.Reply, error) {
 		req.ClaudePID, req.ConfigDir = c.ClaudePID, c.Slot.Name
 	}
 	// A send to another machine waits up to 10 s for the hub and --wait for the result.
-	return agent.Call(agentSocket(pe.Env), req, 30*time.Second+time.Duration(req.WaitS)*time.Second)
+	return agent.Call(agentSocket(pe.Env), req, 60*time.Second+time.Duration(req.WaitS)*time.Second)
 }
 
 func peersListEntries(pe peerEnv, all bool) ([]peerspkg.ListEntry, bool, *peerspkg.Refusal) {
@@ -380,6 +380,7 @@ func peersDeliver(pe peerEnv, caller peerspkg.Caller, to, text string, ttl time.
 		res := peerspkg.SendResult{Msg: rep.Msg, Thread: rep.Thread, Target: peerspkg.Session{Handle: rep.To}, HeldLikely: rep.HeldLikely, Via: rep.Via}
 		if rep.Status == "queued" {
 			res.Status, res.Offline, res.Unconfirmed = "queued", rep.Detail == "offline", rep.Detail == "unconfirmed"
+			res.Copy = rep.Detail == "copy"
 			res.Expires, _ = time.Parse(time.RFC3339, rep.Expires)
 		}
 		return res, nil, nil

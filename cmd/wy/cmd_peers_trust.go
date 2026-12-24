@@ -295,7 +295,7 @@ func peersSendService(pe peerEnv, notASession *peerspkg.Refusal, to, text string
 		wait = -1
 	}
 	rep, err := agent.Call(agentSocket(pe.Env), agent.Request{Op: agent.OpServiceSend, To: to, Text: text, One: one, SameHost: sameHost,
-		Stdin: useStdin, TTLs: int(ttl / time.Second), WaitS: wait}, 30*time.Second+time.Duration(max(wait, 0))*time.Second)
+		Stdin: useStdin, TTLs: int(ttl / time.Second), WaitS: wait}, 60*time.Second+time.Duration(max(wait, 0))*time.Second)
 	switch {
 	case errors.Is(err, agent.ErrNoAgent):
 		return peersExit(peerspkg.ExitGuard, errors.New(notASession.Detail))
@@ -323,6 +323,7 @@ func peersSendService(pe peerEnv, notASession *peerspkg.Refusal, to, text string
 		res := peerspkg.SendResult{Msg: l.Msg, Thread: l.Thread, Target: peerspkg.Session{Handle: l.To}, HeldLikely: l.HeldLikely}
 		if l.Status == "queued" {
 			res.Status, res.Offline, res.Unconfirmed = "queued", l.Detail == "offline", l.Detail == "unconfirmed"
+			res.Copy = l.Detail == "copy"
 			res.Expires, _ = time.Parse(time.RFC3339, l.Expires)
 		}
 		fmt.Fprintln(stdout, res.Line())

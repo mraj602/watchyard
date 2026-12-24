@@ -335,6 +335,8 @@ func (s *server) waitFinal(req Request, res peers.SendResult) Reply {
 	switch {
 	case res.Offline:
 		r.Detail = "offline"
+	case res.Copy:
+		r.Detail = "copy"
 	case res.Unconfirmed:
 		r.Detail = "unconfirmed"
 	}

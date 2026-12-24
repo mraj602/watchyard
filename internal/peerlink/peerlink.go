@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,12 @@ const (
 	// ListWait bounds a directory request; ListFresh is how long an answer is reused.
 	ListWait  = 5 * time.Second
 	ListFresh = 5 * time.Second
+	// RetryWait is the pause before a frame the link did not take is sent again (4.3).
+	RetryWait = 2 * time.Second
+	sendTries = 3
+	// CopyFor is how long a send the hub did not confirm lends its message id to the same
+	// text from the same sender to the same target, so a resend cannot arrive twice (4.3).
+	CopyFor = 5 * time.Minute
 	// SeenFor is how long a handled message id is remembered against replays (8.4).
 	SeenFor = 48 * time.Hour
 )
@@ -52,6 +59,8 @@ type Remote struct {
 	// AckWait, ListWait and Fresh override AckWait, ListWait and ListFresh (tests; a
 	// negative Fresh asks the hub every time).
 	AckWait, ListWait, Fresh time.Duration
+	// RetryWait overrides RetryWait (tests).
+	RetryWait time.Duration
 	// HubMayWiden is config peers.hub_may_widen (keys.md 5.4). A thread resume the hub relays
 	// (peer_thread_resume, peers.md 6.3) is signed by the hub alone and widens what this
 	// machine delivers, so it is taken only when this is true. The zero value refuses.
@@ -65,6 +74,8 @@ type Remote struct {
 		at    time.Time
 		reply *peers.PeersReply
 	}
+	// unsure are the sends the hub did not confirm, by sender, target and text hash.
+	unsure map[string]unsureSend
 	seenMu sync.Mutex
 	// spoolMu serialises the peer_log spool: a flush rewrites the file, which would drop a
 	// line another send appended meanwhile.
@@ -126,26 +137,29 @@ func (r *Remote) directory(force bool) (*peers.PeersReply, error) {
 		delete(r.lists, id)
 		r.mu.Unlock()
 	}()
-	if err := r.send(peers.PeersListUp{T: link.TypePeersList, ID: id}); err != nil {
-		return nil, err
-	}
 	wait := r.ListWait
 	if wait <= 0 {
 		wait = ListWait
 	}
-	select {
-	case rep := <-ch:
-		if rep == nil {
-			return nil, errors.New("the hub does not relay peer messages")
+	// Asked twice under one id before giving up: a slow hub's first answer still counts.
+	for try := 0; try < 2; try++ {
+		if err := r.send(peers.PeersListUp{T: link.TypePeersList, ID: id}); err != nil {
+			return nil, err
 		}
-		r.mu.Lock()
-		r.cache.at, r.cache.reply = r.now(), rep
-		r.mu.Unlock()
-		r.reconcileTrust(rep)
-		return rep, nil
-	case <-time.After(wait):
-		return nil, errors.New("the hub did not answer")
+		select {
+		case rep := <-ch:
+			if rep == nil {
+				return nil, errors.New("the hub does not relay peer messages")
+			}
+			r.mu.Lock()
+			r.cache.at, r.cache.reply = r.now(), rep
+			r.mu.Unlock()
+			r.reconcileTrust(rep)
+			return rep, nil
+		case <-time.After(wait):
+		}
 	}
+	return nil, errors.New("the hub did not answer")
 }
 
 // Ended is peers.EndedFinder: the ended sessions the hub knows under to. The answer is not
@@ -339,7 +353,7 @@ func hubRefusal(a peers.PeerAck) *peers.Refusal {
 func (r *Remote) Send(o peers.Outgoing) (*peers.Pending, *peers.Refusal) {
 	rep, err := r.directory(false)
 	if err != nil {
-		return nil, peers.Refuse(peers.CodeHubUnreachable, "the hub cannot be reached now (%v)", err)
+		return nil, peers.Refuse(peers.CodeHubUnreachable, "the hub cannot be reached now (%v); nothing was sent, so it is safe to send again", err)
 	}
 	var to *peers.WireSession
 	for i := range rep.Sessions {
@@ -393,6 +407,13 @@ func (r *Remote) Send(o peers.Outgoing) (*peers.Pending, *peers.Refusal) {
 		// human prompt of its own.
 		e.From.Kind, e.Tag, e.From.Mode, e.From.HumanAt = o.Service, o.Tag, peers.ModePrompting, ""
 	}
+	// The same text again after a send the hub did not confirm goes under the same message
+	// id, which the hub and the receiver take only once.
+	key := e.From.Session + "|" + e.To.Session + "|" + fmt.Sprintf("%x", sha256.Sum256([]byte(o.Text)))
+	copied := r.unsureID(key)
+	if copied != "" {
+		e.Msg, o.Msg = copied, copied
+	}
 	doc, err := peers.SealEnvelope(e, o.Text, cert, sign)
 	if err != nil {
 		return nil, peers.Refuse(peers.CodeFailed, "sealing: %v", err)
@@ -414,9 +435,11 @@ func (r *Remote) Send(o peers.Outgoing) (*peers.Pending, *peers.Refusal) {
 		delete(r.acks, o.Msg)
 		r.mu.Unlock()
 	}()
-	if err := r.send(peers.PeerMsgUp{T: link.TypePeerMsg, Doc: doc}); err != nil {
+	up := peers.PeerMsgUp{T: link.TypePeerMsg, Doc: doc}
+	if err := r.sendRetry(up); err != nil {
 		dropFinal()
-		return nil, peers.Refuse(peers.CodeHubUnreachable, "the hub cannot be reached now (%v)", err)
+		r.markUnsure(key, o.Msg)
+		return nil, peers.Refuse(peers.CodeHubUnreachable, "the hub cannot be reached now (%v); sending the same text again is safe, it cannot arrive twice", err)
 	}
 	wait := r.AckWait
 	if wait <= 0 {
@@ -424,24 +447,35 @@ func (r *Remote) Send(o peers.Outgoing) (*peers.Pending, *peers.Refusal) {
 	}
 	var ack peers.PeerAck
 	unconfirmed := false
+	// Halfway, the same envelope goes again: the hub answers a repeat with the state of the
+	// one it has, so a lost frame or ack costs no second message.
 	select {
 	case ack = <-ackCh:
-	case <-time.After(wait):
+	case <-time.After(wait / 2):
+		_ = r.send(up)
+		select {
+		case ack = <-ackCh:
+		case <-time.After(wait - wait/2):
+		}
+	}
+	if ack.Status == "" {
 		// The envelope was written to the link; the hub may still queue and deliver it, so
 		// this is not "not delivered": report it queued, unconfirmed (peers.md 4.3). A late
 		// final status (peer_status) can still answer a --wait.
 		unconfirmed = true
 		ack = peers.PeerAck{Status: "queued"}
+		r.markUnsure(key, o.Msg)
 	}
 	if ack.Status != "queued" {
 		dropFinal()
+		r.forgetUnsure(o.Msg)
 		return nil, hubRefusal(ack)
 	}
 	exp := time.Unix(e.Exp, 0)
 	if ack.Exp != 0 {
 		exp = time.Unix(ack.Exp, 0)
 	}
-	return &peers.Pending{Expires: exp, Offline: ack.Detail == "offline", Unconfirmed: unconfirmed, Wait: func(d time.Duration) (peers.Final, bool) {
+	return &peers.Pending{Msg: o.Msg, Copy: copied != "", Expires: exp, Offline: ack.Detail == "offline", Unconfirmed: unconfirmed, Wait: func(d time.Duration) (peers.Final, bool) {
 		defer dropFinal()
 		select {
 		case f := <-finCh:
@@ -450,6 +484,64 @@ func (r *Remote) Send(o peers.Outgoing) (*peers.Pending, *peers.Refusal) {
 			return peers.Final{}, false
 		}
 	}}, nil
+}
+
+// sendRetry is send, tried again while the link does not take the frame (a reconnect).
+func (r *Remote) sendRetry(v any) error {
+	wait := r.RetryWait
+	if wait <= 0 {
+		wait = RetryWait
+	}
+	var err error
+	for try := 0; try < sendTries; try++ {
+		if try > 0 {
+			time.Sleep(wait)
+		}
+		if err = r.send(v); err == nil || r.Link == nil {
+			break
+		}
+	}
+	return err
+}
+
+// unsureSend is a message the hub did not confirm.
+type unsureSend struct {
+	msg string
+	at  time.Time
+}
+
+func (r *Remote) unsureID(key string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for k, u := range r.unsure {
+		if r.now().Sub(u.at) > CopyFor {
+			delete(r.unsure, k)
+		}
+	}
+	return r.unsure[key].msg
+}
+
+func (r *Remote) markUnsure(key, msg string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.unsure == nil {
+		r.unsure = map[string]unsureSend{}
+	}
+	if r.unsure[key].msg != msg {
+		r.unsure[key] = unsureSend{msg, r.now()}
+	}
+}
+
+// forgetUnsure drops a message that was refused or ended undelivered: the same text is a new
+// message again.
+func (r *Remote) forgetUnsure(msg string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for k, u := range r.unsure {
+		if u.msg == msg {
+			delete(r.unsure, k)
+		}
+	}
 }
 
 func revocations(state string) *keys.RevocationBody {
@@ -604,6 +696,9 @@ func (r *Remote) Queued(ctx context.Context, t string, seq int64, body []byte) e
 			at = r.now()
 		}
 		r.Env.AuditFinal(s.Msg, s.Status, s.Detail, at)
+		if s.Status != "delivered" {
+			r.forgetUnsure(s.Msg)
+		}
 		r.mu.Lock()
 		ch := r.finals[s.Msg]
 		r.mu.Unlock()
