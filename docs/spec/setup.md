@@ -2827,7 +2827,8 @@ step. It holds `setup.lock` (7.6).
 
 `--purge` also removes `config.toml` and `config.toml.bak` (never the folder: paths.md 2),
 the state folder (outbox, token, machine id, backups) after a "this deletes N unsent
-records and every backup" confirmation, and the marketplace folder. Since `WY_STATE_DIR`
+records and every backup" confirmation, and the marketplace folder. Without `--purge` that folder
+stays, and the next `wy setup` writes over it (the old tree goes into the backup set). Since `WY_STATE_DIR`
 may point anywhere, it refuses (exit 2, before any change) a state folder without wy's
 `machine.json` or `setup/ledger.json`, and one that is or holds the home or config folder. It does not remove the
 `wy` binary; the last line prints `rm ~/.local/bin/wy`.

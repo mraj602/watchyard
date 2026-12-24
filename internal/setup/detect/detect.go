@@ -396,6 +396,9 @@ func (x *detector) detectWatchyard(ctx context.Context) {
 		if _, err := os.Stat(filepath.Join(x.StateDir, "token")); err == nil {
 			x.st.Hub.TokenPresent = true
 		}
+		if fi, err := os.Stat(filepath.Join(x.StateDir, "plugin", "marketplace")); err == nil && fi.IsDir() {
+			x.st.MarketplacePresent = true
+		}
 		x.st.Ledger = readLedger(filepath.Join(x.StateDir, "setup", "ledger.json"))
 		x.st.IncompleteSets = incompleteSets(filepath.Join(x.StateDir, "backup"))
 	}

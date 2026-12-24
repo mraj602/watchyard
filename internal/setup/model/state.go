@@ -29,10 +29,13 @@ type State struct {
 	// Links is the link-guard baseline (7.5): every symlink/junction found at detect time.
 	Links []LinkRecord `json:"links,omitempty"`
 	// Watchyard facts (step 7).
-	ConfigPresent  bool       `json:"config_present,omitempty"`
-	Ledger         *Ledger    `json:"ledger,omitempty"`
-	IncompleteSets []string   `json:"incomplete_sets,omitempty"` // backup ids still "in-progress"
-	Tailscale      *Tailscale `json:"tailscale,omitempty"`
+	// MarketplacePresent: <state>/plugin/marketplace is a folder. Uninstall without --purge
+	// leaves it, with no ledger record.
+	MarketplacePresent bool       `json:"marketplace_present,omitempty"`
+	ConfigPresent      bool       `json:"config_present,omitempty"`
+	Ledger             *Ledger    `json:"ledger,omitempty"`
+	IncompleteSets     []string   `json:"incomplete_sets,omitempty"` // backup ids still "in-progress"
+	Tailscale          *Tailscale `json:"tailscale,omitempty"`
 	// Warnings are detect-time notes (old Claude Code, a probe that timed out, ...).
 	Warnings []string `json:"warnings,omitempty"`
 	// HomeNames are the names of every entry directly in the home folder that starts with
