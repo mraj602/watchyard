@@ -66,6 +66,9 @@ type Remote struct {
 		reply *peers.PeersReply
 	}
 	seenMu sync.Mutex
+	// held are the delivered messages seen.json could not take (a full disk), so a replay is
+	// not delivered again while the agent runs. Guarded by seenMu.
+	held map[string]seenEntry
 	// spoolMu serialises the peer_log spool: a flush rewrites the file, which would drop a
 	// line another send appended meanwhile.
 	spoolMu sync.Mutex
@@ -708,6 +711,11 @@ func (r *Remote) incoming(body []byte) error {
 	r.seenMu.Lock()
 	defer r.seenMu.Unlock()
 	sn := r.loadSeen()
+	for id, e := range r.held {
+		if _, ok := sn.Msgs[id]; !ok {
+			sn.Msgs[id] = e
+		}
+	}
 	if e, ok := sn.Msgs[claimed.Msg]; ok && claimed.Msg != "" {
 		// A replay: the result is reported again (it may not have reached the hub), the
 		// message is not delivered twice.
@@ -724,8 +732,12 @@ func (r *Remote) incoming(body []byte) error {
 				return fmt.Errorf("writing %s: %w", r.seenPath(), err)
 			}
 			// Delivered already: leaving the frame unacked would make the hub replay it and
-			// deliver it twice. Log, report and ack; the cost is that a replay after a lost
-			// ack goes undetected.
+			// deliver it twice. Log, report and ack; the id is kept in memory, so only a
+			// replay after a restart of the agent goes undetected.
+			if r.held == nil {
+				r.held = map[string]seenEntry{}
+			}
+			r.held[claimed.Msg] = sn.Msgs[claimed.Msg]
 			r.Logger.Printf("peers: message %s delivered, but %s could not be written (%v); acking anyway", claimed.Msg, r.seenPath(), err)
 		}
 	}
