@@ -68,8 +68,9 @@ window's average rate. The line says which: "at the last hour's pace" or "at thi
 average pace".
 
 The line **Most room right now** names the account with the most room left. It is a
-suggestion only. Watchyard never switches or rotates accounts on its own, and never moves a
-session to another account to get around a limit: you choose. Use only your own,
+suggestion only: you choose. Sessions move between accounts only if you turn on the Smart
+Account Switch or run `wy move`
+([accounts.md](accounts.md#moving-running-sessions-smart-account-switch)). Use only your own,
 legitimately held accounts, within the terms of your plan; advertised limits assume ordinary
 individual use. See [faq.md](faq.md).
 

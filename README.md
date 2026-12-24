@@ -209,10 +209,13 @@ address.
 **Is there an iPhone app?** No, Android only. On an iPhone, install the board as a web app
 (iOS 16.4+ for notifications) or use ntfy.
 
-**Does it switch accounts when one hits a limit?** No, never. It shows which account has room;
-you choose. `wy account next` recommends the folder to start your *next* session in, from each
-account's login on this machine and its limits (`--env` prints `CLAUDE_CONFIG_DIR=…` for
-scripts and agents that start sessions); it never moves a running session or changes a login.
+**Does it switch accounts when one hits a limit?** Not unless you turn it on. By default it shows
+which account has room and you choose: `wy account next` recommends the folder to start your
+*next* session in, from each account's login on this machine and its limits (`--env` prints
+`CLAUDE_CONFIG_DIR=…` for scripts and agents that start sessions). The Smart Account Switch,
+off by default, moves running sessions to another of your accounts before they hit a limit
+(`wy config set account.smart_switch on`, or by hand with `wy move`). It never changes a login:
+[moving running sessions](docs/guide/accounts.md#moving-running-sessions-smart-account-switch).
 
 More: [docs/guide/faq.md](docs/guide/faq.md).
 
@@ -252,9 +255,9 @@ you need:
 | [Claude-Code-Usage-Monitor](https://github.com/Maciek-roboblog/Claude-Code-Usage-Monitor) | Live terminal usage monitor with predictions | One account and machine; Watchyard adds a hub, session states and a phone |
 | [claude-squad](https://github.com/smtg-ai/claude-squad) | Manage several agent sessions in one terminal | Runs sessions locally; Watchyard observes the sessions you already run, in many accounts |
 | [CloudCLI / claudecodeui](https://github.com/siteboon/claudecodeui) | Web and mobile UI to drive Claude Code | Drives sessions; Watchyard tracks state and alerts across accounts and machines |
-| [vibe-kanban](https://github.com/BloopAI/vibe-kanban) | A board that runs and orchestrates coding agents | Orchestration; Watchyard does not start or steer agents |
+| [vibe-kanban](https://github.com/BloopAI/vibe-kanban) | A board that runs and orchestrates coding agents | Orchestration; Watchyard does not plan or steer your agents' work |
 | [ccstatusline](https://github.com/sirmalloc/ccstatusline), [claude-hud](https://github.com/jarrodwatts/claude-hud) | Rich in-session status lines | Per session; Watchyard is the cross-session view (and wraps your status line) |
-| [claude-swap](https://github.com/realiti4/claude-swap) | Switch between Claude Code accounts | Watchyard keeps all accounts side by side and never switches or rotates for you |
+| [claude-swap](https://github.com/realiti4/claude-swap) | Switch between Claude Code accounts | Watchyard keeps all accounts side by side; it moves a session only if you turn on the Smart Account Switch or run `wy move` |
 
 ## Terms and risk
 
@@ -281,8 +284,9 @@ Every place Watchyard talks to claude.ai, and how to turn each off:
   ([Consumer Terms](https://www.anthropic.com/legal/consumer-terms),
   [Usage Policy](https://www.anthropic.com/legal/aup)). Do not share accounts or credentials.
   Advertised plan limits assume ordinary, individual use.
-- Watchyard never switches or rotates accounts to get around limits. "Most room right now"
-  is a suggestion; you choose.
+- "Most room right now" is a suggestion; you choose. Watchyard moves a running session to
+  another account only when you turn on the Smart Account Switch or run `wy move`. Check that
+  your plan's terms allow that before you turn it on.
 - Peers is for your own sessions in your own accounts, not for pooling accounts between people.
 
 ## Contributing

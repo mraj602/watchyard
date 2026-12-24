@@ -28,10 +28,12 @@ advice; what Watchyard does:
 Use Watchyard only with your own accounts, each within the terms of its plan
 ([Consumer Terms](https://www.anthropic.com/legal/consumer-terms),
 [Usage Policy](https://www.anthropic.com/legal/aup)). Do not share accounts or credentials
-with other people. Watchyard never switches or rotates accounts to get around limits; the
-"most room right now" line and `wy account next` are suggestions for where to start your next
-session, and you (or the script you wrote) choose. Neither moves a running session or touches
-a login.
+with other people. The "most room right now" line and `wy account next` are suggestions for
+where to start your next session, and you (or the script you wrote) choose; neither moves a
+running session or touches a login. The Smart Account Switch does move running sessions to
+another of your accounts before they hit a limit. It is off until you turn it on
+([accounts.md](accounts.md#moving-running-sessions-smart-account-switch)); decide whether your
+plan's terms allow it.
 
 ## Why do the desktop app's claude.ai tabs look like Chrome to claude.ai?
 

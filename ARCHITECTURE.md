@@ -37,8 +37,8 @@ Design rules that hold everywhere:
   claude.ai sign-ins stay inside local browser sessions on the device.
 - **Plan first, undo always.** Every command that changes files on a machine shows a plan,
   journals each change into a backup set, and can be undone byte for byte.
-- **No automatic account switching.** Watchyard may show which account has room; the person
-  chooses.
+- **No account switching unless the person turns it on.** Watchyard shows which account has
+  room; the Smart Account Switch (off by default) is what moves running sessions.
 
 ## Data flow
 

@@ -122,8 +122,11 @@ default.
   ([Consumer Terms](https://www.anthropic.com/legal/consumer-terms),
   [Usage Policy](https://www.anthropic.com/legal/aup)). Do not share accounts or credentials
   with other people.
-- Watchyard never switches or rotates accounts, and never moves a session to another account
-  when one reaches a limit. "Most room right now" is a suggestion; you choose.
+- "Most room right now" is a suggestion; you choose. By default no session moves. The Smart
+  Account Switch, which you turn on, moves running sessions to another of your accounts before
+  they hit a limit, and `wy move` moves one by hand
+  ([accounts.md](accounts.md#moving-running-sessions-smart-account-switch)). Neither changes a
+  login.
 - Peers lets your own sessions in your own accounts message each other. It is not for pooling
   accounts between people.
 

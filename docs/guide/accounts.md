@@ -6,8 +6,10 @@ Watchyard calls each folder an **account** on this machine. It gives each one a 
 colour, writes a launcher for it, and can make the folders share settings, skills, plugins and
 more, so you set things up once.
 
-Use only your own accounts, each used within the terms of its plan. Watchyard never
-switches or rotates accounts for you, and it never shares a login between folders.
+Use only your own accounts, each used within the terms of its plan. Watchyard moves sessions
+between accounts only if you turn on the
+[Smart Account Switch](#moving-running-sessions-smart-account-switch), and it never shares a
+login between folders.
 
 ## Choosing protected, aggressive or off
 

@@ -18,8 +18,9 @@ To report a vulnerability, follow [SECURITY.md](../../SECURITY.md). Do not open 
   Claude Code's own `claude auth login`, run by you.
 - **Hooks never decide anything.** `wy hook` always exits successfully with no decision, so it
   cannot approve a permission or type into a session.
-- **No automatic account switching.** Watchyard may show which account has room; it never
-  switches or rotates accounts to get around limits.
+- **No account switching unless you turn it on.** Watchyard shows which account has room. The
+  Smart Account Switch, off by default, moves running sessions to another of your accounts
+  before they hit a limit; it never changes a login.
 - **The hub cannot command clients.** `wy` never runs anything it receives from the hub. Hub
   replies to ingest are lists of accepted record ids. A compromised hub can leak what it stores;
   it cannot reach into your machines.
