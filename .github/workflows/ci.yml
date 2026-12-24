@@ -11,12 +11,15 @@ permissions:
   contents: read
 
 jobs:
-  go:
-    name: go (${{ matrix.os }})
+  # The Go tests in two shards (scripts/ci/go-test-shard.sh). The checks that are not tests run
+  # once per OS, in the "rest" shard. The "go (<os>)" job below is the result of all of them.
+  go-test:
+    name: go test (${{ matrix.os }}, ${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        shard: [sims, rest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,39 +33,61 @@ jobs:
           cache: true
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.shard == 'rest'
         with:
           python-version: "3.12"
 
       - name: Install spec tools
+        if: matrix.shard == 'rest'
         run: python -m pip install --disable-pip-version-check --require-hashes -r scripts/ci/requirements.txt
 
       - name: gofmt
+        if: matrix.shard == 'rest'
         run: |
           out="$(gofmt -l $(git ls-files '*.go'))"
           if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
 
       - name: go vet
+        if: matrix.shard == 'rest'
         run: go vet ./...
 
       - name: go build
+        if: matrix.shard == 'rest'
         run: CGO_ENABLED=0 go build ./...
 
-      # -timeout 20m: the picker and mover simulators run under -race in parallel; on a busy
-      # macOS runner the picker package took 600 s (Go's default per-package limit) where it
-      # usually takes 6 min.
       - name: go test
-        run: go test -race -timeout 20m ./...
+        run: scripts/ci/go-test-shard.sh ${{ matrix.shard }}
 
       - name: spec check (schema load, OpenAPI validation)
+        if: matrix.shard == 'rest'
         run: make spec-check PYTHON=python
 
       - name: release notes script
+        if: matrix.shard == 'rest'
         run: python scripts/release/changelog_test.py
 
       # A release build has neither the fakeclock nor the fakeopen test seam (builds wy twice,
       # once with the tags as a positive control; never runs it).
       - name: release build has no test seams
+        if: matrix.shard == 'rest'
         run: scripts/ci/check-release-seams.sh
+
+  # One check per OS whatever the shards are, under the name branch protection knows. It runs
+  # even when a shard failed, because a skipped required check counts as passed.
+  go:
+    name: go (${{ matrix.os }})
+    needs: go-test
+    if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ubuntu-latest
+    steps:
+      - name: every shard passed
+        env:
+          RESULT: ${{ needs.go-test.result }}
+        run: test "${RESULT}" = success
 
   # The terminal packages (docs/spec/terminal.md) and everything they touch must work on
   # Windows too (Warp tab_configs path, opener argv, no HOME reads). Required, unlike the
