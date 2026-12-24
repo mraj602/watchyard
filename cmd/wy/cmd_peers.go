@@ -10,12 +10,14 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 	"text/tabwriter"
 	"time"
 
 	"github.com/mraj602/watchyard/internal/agent"
 	"github.com/mraj602/watchyard/internal/config"
 	"github.com/mraj602/watchyard/internal/identity"
+	"github.com/mraj602/watchyard/internal/mover"
 	"github.com/mraj602/watchyard/internal/paths"
 	peerspkg "github.com/mraj602/watchyard/internal/peers"
 )
@@ -33,6 +35,15 @@ const peersUsage = `usage: wy peers list [--all] [--json] [--tag <tag>]
 Message Claude Code sessions in other accounts through Watchyard (docs/spec/peers.md).
 send, list and the tag commands work inside a Claude Code session (list --all also at a terminal).
 `
+
+// moveLogs holds each state folder's parsed move log for the life of the process: the agent
+// builds a new environment for every request.
+var moveLogs sync.Map // state folder -> *mover.LogCache
+
+func moveLogOf(stateDir string) *mover.LogCache {
+	c, _ := moveLogs.LoadOrStore(stateDir, mover.NewLogCache(mover.NewState(stateDir)))
+	return c.(*mover.LogCache)
+}
 
 // peersEnv builds the environment of one `wy peers` run. A variable so tests can give a
 // temp HOME, runtime dir and fake /proc.
@@ -54,12 +65,13 @@ var peersEnv = func() (peerEnv, error) {
 	if home == "" {
 		home, _ = os.UserHomeDir()
 	}
+	moves := moveLogOf(dirs.State.Path)
 	return peerEnv{
 		Env: peerspkg.Env{
 			Home: home, State: dirs.State.Path, Runtime: os.Getenv("XDG_RUNTIME_DIR"), Machine: m,
 			SlotExtra: cfg.Slots.Extra, SlotLabels: cfg.Slots.Labels,
 			Proc: peerspkg.NewProc(), StartPID: os.Getppid(), FS: identity.OSFS{},
-			PastSlots: movedSlots(dirs.State.Path), PastIDs: resumedIDs(dirs.State.Path), MarkerTags: scopeTags(cfg.Account.SmartSwitchScope),
+			PastSlots: movedSlots(moves), PastIDs: resumedIDs(moves), MarkerTags: scopeTags(cfg.Account.SmartSwitchScope),
 			Hosts: []peerspkg.AgentHost{&grokpeer.Host{State: dirs.State.Path}},
 		},
 		HubURL: cfg.Hub.URL, Enabled: cfg.Peers.Enabled, NoHubWiden: !cfg.Peers.HubMayWiden,
