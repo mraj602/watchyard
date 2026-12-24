@@ -8,6 +8,7 @@ package ledger
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -33,7 +34,7 @@ func Read(stateDir string) (model.Ledger, error) {
 	}
 	var l model.Ledger
 	if err := json.Unmarshal(b, &l); err != nil {
-		return model.Ledger{}, err
+		return model.Ledger{}, fmt.Errorf("%s is damaged (%w)", Path(stateDir), err)
 	}
 	if l.V == 0 {
 		l.V = 1

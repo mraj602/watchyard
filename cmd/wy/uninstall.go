@@ -363,7 +363,7 @@ func uninstall(ctx context.Context, e *setupEnv, f accountFlags, purge bool) err
 	}
 	led, err := ledger.Read(e.dirs.State.Path)
 	if err != nil {
-		return fmt.Errorf("read the ledger: %w", err)
+		return fmt.Errorf("nothing changed: %w: move it away; wy setup --undo reverses earlier runs", err)
 	}
 	p, _, tags, left := uninstallPlan(e, st, led)
 	steps := &model.UninstallSteps{Timer: led.Timer, Copies: led.Copies, Purge: purge}

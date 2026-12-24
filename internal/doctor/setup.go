@@ -46,7 +46,7 @@ func checkSetup(rep *Report, o Options, cfg config.Config, slots []identity.Slot
 	led, err := ledger.Read(st)
 	if err != nil {
 		rep.add(Check{Name: "setup", Level: Warn, Detail: "cannot read the setup ledger: " + err.Error(),
-			Fix: "wy setup --yes rewrites it"})
+			Fix: "move the file away, then run wy setup --yes; wy setup --undo still reverses earlier runs"})
 		return
 	}
 

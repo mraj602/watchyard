@@ -387,6 +387,10 @@ func setupMain(ctx context.Context, e *setupEnv, args []string) error {
 	if f.dryRun {
 		return show()
 	}
+	// A ledger that cannot be read would leave what this run installs unrecorded.
+	if _, err := ledger.Read(e.dirs.State.Path); err != nil {
+		return fmt.Errorf("nothing changed: %w: move it away, then run wy setup again (wy setup --undo still reverses earlier runs)", err)
+	}
 	// Before anything changes: a settings file the plan edits and cannot parse would only be
 	// found half way, and rolled back.
 	if broken := plan.BrokenSettings(st, p); len(broken) > 0 {
