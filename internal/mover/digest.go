@@ -59,7 +59,8 @@ const (
 )
 
 // AppendPass adds a pass to passes.jsonl and, when it is large and its oldest line is past
-// passesKeep by passesSlack, first trims it to the last passesKeep.
+// passesKeep by passesSlack, first trims it to the last passesKeep, oldest line first. A first
+// line from the future (the clock was ahead) says nothing of the lines after it: trimmed too.
 func (s State) AppendPass(r PassRecord) error {
 	b, err := json.Marshal(r)
 	if err != nil {
@@ -69,9 +70,11 @@ func (s State) AppendPass(r PassRecord) error {
 		return err
 	}
 	p := s.path(passesFile)
-	if fi, err := os.Stat(p); err == nil && fi.Size() > passesMaxSize && s.oldestPass().Before(r.At.Add(-passesKeep-passesSlack)) {
+	if fi, err := os.Stat(p); err == nil && fi.Size() > passesMaxSize && s.trimDue(r.At) {
 		var keep []byte
-		for _, x := range s.Passes(r.At.Add(-passesKeep)) {
+		xs := s.Passes(r.At.Add(-passesKeep))
+		sort.SliceStable(xs, func(i, j int) bool { return xs[i].At.Before(xs[j].At) })
+		for _, x := range xs {
 			if lb, err := json.Marshal(x); err == nil {
 				keep = append(keep, append(lb, '\n')...)
 			}
@@ -87,6 +90,11 @@ func (s State) AppendPass(r PassRecord) error {
 		err = cerr
 	}
 	return err
+}
+
+func (s State) trimDue(now time.Time) bool {
+	first := s.oldestPass()
+	return first.Before(now.Add(-passesKeep-passesSlack)) || first.After(now.Add(passesSlack))
 }
 
 // oldestPass is the time of the first line of passes.jsonl, zero when it cannot be read (a

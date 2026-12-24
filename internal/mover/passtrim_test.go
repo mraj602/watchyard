@@ -50,3 +50,39 @@ func TestAppendPassTrimsSeldom(t *testing.T) {
 		t.Fatalf("%d passes after the trim, want the two recent ones", len(got))
 	}
 }
+
+// A pass written while the clock was far ahead does not end the trimming once it is the
+// oldest line left.
+func TestAppendPassTrimsPastAFutureLine(t *testing.T) {
+	s := State{Dir: t.TempDir()}
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	big := make([]PassAccount, 4000)
+	for i := range big {
+		big[i] = PassAccount{Key: "acct:0123456789abcdef/0123456789abcdef", Label: "claude"}
+	}
+	add := func(at time.Time) {
+		t.Helper()
+		if err := s.AppendPass(PassRecord{At: at, Accounts: big}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	future := start.AddDate(3, 0, 0)
+	add(future)
+	for i := range 20 {
+		add(start.Add(time.Duration(i) * 12 * time.Hour))
+	}
+	got := s.Passes(time.Time{})
+	last := start.Add(19 * 12 * time.Hour)
+	old := 0
+	for _, p := range got {
+		if p.At.Before(last.Add(-passesKeep - passesSlack - 12*time.Hour)) {
+			old++
+		}
+	}
+	if old > 0 {
+		t.Fatalf("%d of %d passes are older than the trim allows", old, len(got))
+	}
+	if n := len(s.Passes(future)); n != 1 {
+		t.Fatalf("%d future passes, want the one written", n)
+	}
+}
