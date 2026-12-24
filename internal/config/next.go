@@ -55,7 +55,7 @@ const nextAccountsPrefix = "next.accounts."
 var nextAccountFields = map[string]kind{
 	"mode": kString, "cap_5h": kFloat, "cap_7d": kFloat, "cap_model": kFloat, "reserve_pct": kFloat,
 	"priority": kFloat, "weight": kFloat, "exclude": kBool, "hours": kString, "days": kString,
-	"drain_until": kString, "pin_reserve_5h": kFloat, "pin_reserve_7d": kFloat,
+	"drain_until": kString, "pin_reserve_5h": kFloat, "pin_reserve_7d": kFloat, "drain_ignore_5h": kBool,
 }
 
 func nextAccountFieldNames() []string {
@@ -111,7 +111,7 @@ func parseNextAccountField(key, field, v string) (any, error) {
 			return nil, fmt.Errorf("%s: %w", key, err)
 		}
 		return v, nil
-	case "exclude":
+	case "exclude", "drain_ignore_5h":
 		return parse(key, kBool, []string{v})
 	case "drain_until":
 		if _, err := time.Parse(time.RFC3339, v); err != nil {
