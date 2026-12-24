@@ -1355,10 +1355,6 @@ func (p Params) lowers(pr Projection, rate float64) bool {
 	return true
 }
 
-func (pr Projection) overBy(m float64) bool {
-	return pr.P5 > pr.Cap5-m || pr.P7 > pr.Cap7-m || (m == 0 && pr.Hard)
-}
-
 // margins are how far under each cap the moves aim: Hysteresis, but none for a window whose
 // level now is already at or over its cap less Hysteresis (no move takes a projection below
 // the level now, so that target could never be met and every burner would be moved off). With

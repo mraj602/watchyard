@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -160,26 +159,6 @@ func (m *machine) envFor(extra ...string) []string {
 	}
 	env = append(env, m.extra...)
 	return append(env, extra...)
-}
-
-// merge returns a copy of env where later KEY=VALUE entries replace earlier ones; a bare
-// "KEY=" with nothing after it removes the key.
-func merge(env []string, extra ...string) []string {
-	out := append([]string{}, env...)
-	for _, kv := range extra {
-		k, v, _ := strings.Cut(kv, "=")
-		kept := out[:0:0]
-		for _, e := range out {
-			if !strings.HasPrefix(e, k+"=") {
-				kept = append(kept, e)
-			}
-		}
-		out = kept
-		if v != "" {
-			out = append(out, kv)
-		}
-	}
-	return out
 }
 
 type result struct {
@@ -445,28 +424,6 @@ func (h *hubProc) kill() {
 	h.cmd = nil
 }
 
-// restart starts the hub again on the same address and database.
-func (h *hubProc) restart() { h.t.Helper(); h.kill(); h.start() }
-
-// get reads one API path with a bearer token and decodes it into v.
-func (h *hubProc) get(token, path string, v any) {
-	h.t.Helper()
-	req, _ := http.NewRequest("GET", h.base+path, nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != 200 {
-		h.t.Fatalf("GET %s: %d %s", path, resp.StatusCode, b)
-	}
-	if err := json.Unmarshal(b, v); err != nil {
-		h.t.Fatalf("GET %s: %v", path, err)
-	}
-}
-
 // connect makes m a machine of the hub: hub.url, a machine token in <state>/token (what
 // `wy flush` pushes with). The hub's own WY_HOME is registered through the same command.
 func (h *hubProc) connect(m *machine) {
@@ -479,18 +436,6 @@ func (h *hubProc) connect(m *machine) {
 		h.t.Fatal("no machine token")
 	}
 	writeFile(h.t, filepath.Join(m.stateDir(), "token"), tok.Token+"\n", 0o600)
-}
-
-// ownerToken is a desktop-kind token the test reads the hub with (the web board's data
-// endpoints take the same bearer; the hub serves /v1/sessions and /v1/accounts to it).
-func (h *hubProc) readToken(bind *machine) string {
-	h.t.Helper()
-	var tok struct{ Token string }
-	h.m.mustJSON(&tok, "hub", "token", "create", "--kind", "desktop", "--name", "e2e-reader", "--machine", bind.machineID(), "--json")
-	if tok.Token == "" {
-		h.t.Fatal("no reader token")
-	}
-	return tok.Token
 }
 
 // ---- records ----

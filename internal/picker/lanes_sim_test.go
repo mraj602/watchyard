@@ -262,11 +262,6 @@ var simT0 = time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC)
 
 func simTime(m int) time.Time { return simT0.Add(time.Duration(m) * time.Minute) }
 
-// simRun runs one week under one policy.
-func simRun(seed int64, pattern string, pol LaneParams) simResult {
-	return simRunErr(seed, pattern, pol, "typical")
-}
-
 func simRunErr(seed int64, pattern string, pol LaneParams, errLevel string) simResult {
 	rng := rand.New(rand.NewSource(seed))
 	demands := simDemands(rng, pattern)

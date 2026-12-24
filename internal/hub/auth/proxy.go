@@ -65,6 +65,3 @@ func fromTrustedProxy(r *http.Request) bool {
 	}
 	return false
 }
-
-// TrustedProxy is fromTrustedProxy for other packages (scheme detection).
-func TrustedProxy(r *http.Request) bool { return fromTrustedProxy(r) }

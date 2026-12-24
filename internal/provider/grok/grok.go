@@ -145,9 +145,6 @@ func (p *Provider) readCache(key string) (cache, bool) {
 	return c, true
 }
 
-// UserID reads user_id from ~/.grok/experiments_remote.json ("" when absent).
-func UserID(home string) string { return userIDIn(filepath.Join(home, ".grok")) }
-
 func userIDIn(dir string) string {
 	b, err := os.ReadFile(filepath.Join(dir, "experiments_remote.json"))
 	if err != nil {

@@ -210,30 +210,6 @@ func shebangInterpreter(program, venv string) (string, error) {
 	return "", fmt.Errorf("%s runs %s, not the venv's Python; give --program the venv folder", program, interp)
 }
 
-// HasDoorbellDist reports whether venv holds the agent-doorbell distribution: a
-// lib/python*/site-packages/agent_doorbell-*.dist-info whose METADATA names it.
-func HasDoorbellDist(venv string) bool {
-	metas, _ := filepath.Glob(filepath.Join(venv, "lib", "python*", "site-packages", "agent_doorbell-*.dist-info", "METADATA"))
-	for _, m := range metas {
-		f, err := os.Open(m)
-		if err != nil {
-			continue
-		}
-		sc := bufio.NewScanner(f)
-		for i := 0; i < 64 && sc.Scan(); i++ {
-			if name, ok := strings.CutPrefix(sc.Text(), "Name:"); ok {
-				if normDist(name) == normDist(DoorbellDist) {
-					f.Close()
-					return true
-				}
-				break
-			}
-		}
-		f.Close()
-	}
-	return false
-}
-
 // normDist normalises a distribution name (PEP 503: case, and runs of -_. are one -).
 func normDist(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
@@ -424,12 +400,6 @@ func MatchesDoorbell(p Proc, pi ProcInfo, rec TrustRecord) (ok bool, reason stri
 func within(path, dir string) bool {
 	rel, err := filepath.Rel(dir, path)
 	return err == nil && rel != "." && !strings.HasPrefix(rel, "..")
-}
-
-// FindDoorbell walks up from start (itself included, at most MaxWalk steps) to the nearest
-// process that runs the recorded Doorbell; 0 and the last reason when none does.
-func FindDoorbell(p Proc, start int, rec TrustRecord) (pid int, reason string) {
-	return findDoorbellIn(p, Ancestors(p, start), rec)
 }
 
 func findDoorbellIn(p Proc, walk []ProcInfo, rec TrustRecord) (pid int, reason string) {

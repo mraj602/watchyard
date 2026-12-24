@@ -162,14 +162,6 @@ func (t ttarget) exists() bool { return t.state != nil && t.state.Exists }
 
 func (t ttarget) enabled(id string) bool { return t.state != nil && t.state.EnabledPlugins[id] }
 
-func (t ttarget) listed(id string) bool {
-	if t.state == nil {
-		return false
-	}
-	_, ok := t.state.EnabledPlugins[id]
-	return ok
-}
-
 func (t ttarget) via() []string {
 	var out []string
 	for _, f := range t.folders {

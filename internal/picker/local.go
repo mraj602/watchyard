@@ -66,12 +66,6 @@ var (
 	hookKind    = []byte(`"kind":"` + record.KindHookEvent + `"`)
 )
 
-// ReadLocal reads the limit samples in the outbox that are not older than since.
-func ReadLocal(outboxDir string, since time.Time) ([]LocalSample, error) {
-	o, err := ReadOutbox(outboxDir, since, false)
-	return o.Samples, err
-}
-
 // ReadOutbox reads the outbox once (day files from the day before since on, and spill files)
 // for records not older than since: limit samples, and with meter also token rows and hook
 // events. The outbox keeps sent records for outbox.keep_days, so this works with or without

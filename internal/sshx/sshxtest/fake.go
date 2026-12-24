@@ -318,12 +318,3 @@ func matchRule(dir string, c Call) (Rule, bool) {
 	}
 	return Rule{}, false
 }
-
-// Remotes returns the remote command lines of the calls, for assertions.
-func Remotes(cs []Call) []string {
-	out := make([]string, 0, len(cs))
-	for _, c := range cs {
-		out = append(out, c.Remote)
-	}
-	return out
-}
