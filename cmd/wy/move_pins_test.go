@@ -325,3 +325,26 @@ func TestKeptPinStaysWhileRegistryUnreadable(t *testing.T) {
 		t.Fatalf("dropped: %+v", got)
 	}
 }
+
+// --unpin drops a kept pin, by id or id prefix, and only that.
+func TestUnpinKept(t *testing.T) {
+	st := mover.NewState(t.TempDir())
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for _, id := range []string{"aaaa1111-x", "aaaa2222-x"} {
+		if err := keepPin(st, "old-"+id, id, "/x", now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out strings.Builder
+	for _, q := range []string{"aaaa", "bbbb", "aa"} {
+		if err := unpinKept(st, q, &out); err == nil {
+			t.Fatalf("%q: no error", q)
+		}
+	}
+	if err := unpinKept(st, "aaaa1", &out); err != nil || !strings.Contains(out.String(), "unpinned") {
+		t.Fatalf("%v %q", err, out.String())
+	}
+	if got := st.KeptPins(); len(got) != 1 || got[0].Session != "aaaa2222-x" {
+		t.Fatalf("left: %+v", got)
+	}
+}

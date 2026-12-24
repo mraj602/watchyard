@@ -234,7 +234,7 @@ What it does, in short:
   `jobs/pins.json` (never writes it); there is no other way to pin (`wy move --pin-account` and
   the peers tag `no-move` are retired). `wy move --plan` and `--list` list the pinned sessions,
   and moving one by hand needs `--force` (its pin stays on the old account's list; its note says
-  you moved it, with no forecast). Pin the
+  you moved it, with no forecast; `wy move --unpin <session id>` drops the pin Watchyard then keeps). Pin the
   long-running sessions that burn little but must not stop (a Slack watcher, an orchestrator, a
   CI watcher): each live pinned session keeps 10% of its account's 5-hour window and 5% of
   its week free (`account.pin_reserve_5h`, `account.pin_reserve_7d`). The picker hands out new

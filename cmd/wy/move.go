@@ -45,6 +45,8 @@ func moveUsage(w io.Writer) {
                                          move one session (its id, id prefix or name) to an account
                                          (its label, folder or number), else to the best one; a
                                          session pinned in Claude Code needs --force
+  wy move --unpin <session id>           drop the pin Watchyard keeps for a pinned session it
+                                         moved (a pin in Claude Code is removed there)
   wy move --auto                         one pass of Smart Account Switch (the timer runs it; does
                                          nothing unless account.smart_switch is on)
   wy move --list [--since 24h] [--json]  the moves of the last day (or 7d, 12h...), failed ones too,
@@ -98,7 +100,7 @@ func moveCmd(e moveEnv, args []string) error {
 	noHub := fs.Bool("no-hub", false, "use only this machine's data")
 	force := fs.Bool("force", false, "move to the named account even when its limit is (nearly) reached, or a session pinned in Claude Code")
 	pin := fs.String("pin-account", "", "retired: pin the session in Claude Code")
-	unpin := fs.String("unpin", "", "retired: unpin the session in Claude Code")
+	unpin := fs.String("unpin", "", "drop the pin Watchyard keeps for a session it moved")
 	// Flags anywhere: `wy move <id> <account> --dry-run` is a dry run (parseInterspersed); a
 	// flag-like word it could not read stops the command before anything happens.
 	pos, err := parseInterspersed(fs, args)
@@ -121,7 +123,9 @@ func moveCmd(e moveEnv, args []string) error {
 		return e.printDigest(*since, *asJSON)
 	case *selftest:
 		return moveSelftest(e)
-	case *pin != "" || *unpin != "":
+	case *unpin != "":
+		return unpinKept(mover.NewState(e.dirs.State.Path), *unpin, e.stdout)
+	case *pin != "":
 		return errors.New("wy move --pin-account and --unpin are gone: pin or unpin the session in Claude Code itself (its account's jobs/pins.json); Smart Account Switch reads those pins")
 	case *list:
 		span, err := parseDigestSpan(*since)

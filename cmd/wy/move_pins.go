@@ -97,6 +97,30 @@ func registryRead(dir string) bool {
 	return true
 }
 
+// unpinKept drops the pin Watchyard keeps for the session whose id is q, or starts with it
+// (setup.md 8.6, Pinned sessions). Claude Code's own pins are only removed there.
+func unpinKept(st mover.State, q string, stdout io.Writer) error {
+	var keep, hits []mover.KeptPin
+	for _, k := range st.KeptPins() {
+		if k.Session == q || (len(q) >= 4 && strings.HasPrefix(k.Session, q)) {
+			hits = append(hits, k)
+		} else {
+			keep = append(keep, k)
+		}
+	}
+	switch len(hits) {
+	case 0:
+		return fmt.Errorf("wy keeps no pin for %s: a pin made in Claude Code is removed there (its account's jobs/pins.json)", q)
+	case 1:
+		if err := st.SaveKeptPins(keep); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "unpinned %s: Smart Account Switch may move it again\n", short(hits[0].Session))
+		return nil
+	}
+	return fmt.Errorf("%s matches %d kept pins: give more of the id", q, len(hits))
+}
+
 // keepPin records the pin of a pinned session moved from id to newID on folder dir.
 func keepPin(st mover.State, id, newID, dir string, at time.Time) error {
 	var out []mover.KeptPin

@@ -2168,7 +2168,10 @@ account. It is dropped when the owner pins it there (unpinning it then releases 
 the session has ended (not running 15 minutes after its move or later, its folder's session
 registry read whole: an unreadable one says nothing).
 
-Retired: `wy move --pin-account` and `--unpin` (they print where to pin instead and change
+`wy move --unpin <session id or prefix>` drops the pin Watchyard keeps (only that one; a pin
+made in Claude Code is removed there, and the command says so when it keeps none).
+
+Retired: `wy move --pin-account` (it prints where to pin instead and changes
 nothing), wy's own `<state>/move/pins.json` (left in place, not read; `--plan` and `--list` warn
 while it lists sessions) and the peers tag `no-move` as a pin (it pins nothing; it stays a marker
 tag, so adding it notifies no holder).
