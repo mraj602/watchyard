@@ -464,7 +464,8 @@ func (p *planner) planPlugin() error {
 		dir := p.marketplaceDir()
 		sum := sha256.Sum256([]byte(MarketplaceName + "\x00" + p.opt.Version + "\x00" + p.st.Wy))
 		pre := preAbsent(dir)
-		if p.st.Ledger != nil && p.st.Ledger.Plugin != nil && p.st.Ledger.Plugin.Marketplace != "" {
+		// The folder is wy's own: an old tree is moved into the backup set, ledger or not.
+		if p.st.MarketplacePresent {
 			pre = preType(dir, model.TypeDir)
 		}
 		p.add(model.StepPlugin, model.Action{Op: model.OpWriteTree, Path: dir, ContentSHA256: hex.EncodeToString(sum[:]),

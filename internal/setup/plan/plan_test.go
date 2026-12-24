@@ -311,7 +311,7 @@ func TestPlanID(t *testing.T) {
 	}
 	// One precondition changes: the marketplace tree already exists.
 	st2 := h.State()
-	st2.Ledger = &model.Ledger{V: 1, Plugin: &model.LedgerPlugin{ID: "watchyard@wy-local", Marketplace: "/x"}}
+	st2.MarketplacePresent = true
 	if mustPlan(t, st2, model.Choices{}).PlanID == id {
 		t.Error("changed precondition, same id")
 	}

@@ -329,3 +329,20 @@ func TestUninstallAfterSetupAndTick(t *testing.T) {
 		}
 	}
 }
+
+// Uninstall keeps the marketplace folder (only --purge removes it, setup.md 9.5): setup must
+// still run afterwards. It refused with "precondition changed: ... expected absent".
+func TestSetupAfterUninstall(t *testing.T) {
+	h := detecttest.Laptop(t)
+	s := newSetupHome(t, h)
+	setup := []string{"setup", "--yes", "--no-timer", "--hub", "later"}
+	s.mustWy(t, setup...)
+	s.mustWy(t, "uninstall", "--yes")
+	if _, err := os.Stat(filepath.Join(s.wyHome, "state", "plugin", "marketplace")); err != nil {
+		t.Fatalf("uninstall removed the marketplace folder, so this test shows nothing: %v", err)
+	}
+	out := s.mustWy(t, setup...)
+	if !strings.Contains(out, "wy setup — applied") {
+		t.Fatalf("not applied:\n%s", out)
+	}
+}

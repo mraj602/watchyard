@@ -6,6 +6,11 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `wy setup` after `wy uninstall` works again. Uninstall keeps the marketplace folder, and every later
+  setup stopped with "precondition changed: ... expected absent".
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.
