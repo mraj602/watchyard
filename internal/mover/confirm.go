@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -16,6 +17,9 @@ import (
 var (
 	ConfirmWait = 45 * time.Second
 	ConfirmMin  = 5 * time.Second
+	// SlowStart is how long a move under `wy run` waits for a claude that is still running
+	// but has not shown its session yet.
+	SlowStart = 3 * time.Minute
 )
 
 // Moved is what a move did.
@@ -43,9 +47,27 @@ type started struct {
 	since time.Time
 	exit  <-chan error // the command's end (print mode; nil: none to wait for)
 	log   string
-	off   int64  // the log's size before the launch
-	size  int64  // the transcript's size on the destination before the launch
-	tty   string // a plain terminal that was told where the session went
+	off   int64    // the log's size before the launch
+	size  int64    // the transcript's size on the destination before the launch
+	tty   string   // a plain terminal that was told where the session went
+	argv  []string // what a wy run wrapper was told to start
+}
+
+// wrapperHost is a Host that can tell what a `wy run` wrapper is running (Sys; test hosts
+// may not).
+type wrapperHost interface {
+	// WrapperChild is the command line of the wrapper's child, when that child is alive.
+	WrapperChild(wrapper int) ([]string, bool)
+}
+
+// stillStarting: the wrapper's claude is the one this move started, and it is running.
+func stillStarting(h Host, l Launch, s started) bool {
+	wh, ok := h.(wrapperHost)
+	if !ok || l.Kind != KindWrapped || len(s.argv) == 0 {
+		return false
+	}
+	argv, alive := wh.WrapperChild(l.Wrapper)
+	return alive && slices.Equal(argv, s.argv)
 }
 
 // refusals are the lines claude prints when it will not resume a session.
@@ -208,6 +230,15 @@ func confirm(h Host, l Launch, t Target, s started, m *Moved) error {
 				return nil
 			}
 			if !time.Now().Before(deadline) {
+				// A wrapped claude that still runs has not failed: a slow start (a loaded
+				// machine, a long transcript) is not a failed move.
+				if stillStarting(h, l, s) {
+					if time.Since(s.since) < SlowStart {
+						continue
+					}
+					m.Warn = "resumed session not seen on " + t.Label + " yet; its claude is still running"
+					return nil
+				}
 				if grew() {
 					m.Warn = "resumed session not seen on " + t.Label
 					return nil
