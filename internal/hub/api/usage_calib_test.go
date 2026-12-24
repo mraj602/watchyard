@@ -54,7 +54,11 @@ func TestUsageCalibration(t *testing.T) {
 		10*time.Hour + 31*time.Minute, 14*time.Hour + 3*time.Minute, 19*time.Hour + 45*time.Minute, 23 * time.Hour,
 	} {
 		base := day.Add(off)
-		t.Run(base.Format("15h04"), func(t *testing.T) { testUsageCalibrationAt(t, base) })
+		// Each start time has its own hub: side by side.
+		t.Run(base.Format("15h04"), func(t *testing.T) {
+			t.Parallel()
+			testUsageCalibrationAt(t, base)
+		})
 	}
 }
 

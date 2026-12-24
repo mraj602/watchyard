@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -283,7 +284,7 @@ func TestSimulatePins(t *testing.T) {
 	if testing.Short() {
 		t.Skip("simulator")
 	}
-	runs, par := envInt("WY_SIM_RUNS", 1), envInt("WY_SIM_PAR", 2)
+	runs, par := envInt("WY_SIM_RUNS", 1), envInt("WY_SIM_PAR", runtime.GOMAXPROCS(0))
 	pats, strats := simPatterns, pinStrategies
 	if os.Getenv("WY_SIM_RUNS") == "" {
 		pats, strats = []simPattern{simPatterns[0], simPatterns[4]}, []simStrat{pinStrategies[0], pinStrategies[1], pinStrategies[4]}

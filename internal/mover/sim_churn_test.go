@@ -3,6 +3,7 @@ package mover
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -55,7 +56,7 @@ func TestSimulateChurn(t *testing.T) {
 			return s
 		}(),
 		lease("after: a hit within 60 min lifts the rate limit, highest burner first, best-available destination; a soft trigger waits for a cooling burner", switchLease))
-	runs, par := envInt("WY_SIM_RUNS", 1), envInt("WY_SIM_PAR", 2)
+	runs, par := envInt("WY_SIM_RUNS", 1), envInt("WY_SIM_PAR", runtime.GOMAXPROCS(0))
 	pats := simPatterns
 	if os.Getenv("WY_SIM_RUNS") == "" {
 		pats = []simPattern{simPatterns[0], simPatterns[len(simPatterns)-2]}

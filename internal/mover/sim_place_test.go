@@ -2,14 +2,16 @@ package mover
 
 import (
 	"fmt"
-	"github.com/mraj602/watchyard/internal/projection"
 	"math"
 	"math/rand/v2"
 	"os"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mraj602/watchyard/internal/projection"
 )
 
 // Placement (live 2026-11-24 on pre4.1: four lanes placed on claude-3 at 81-83% weekly, each
@@ -152,7 +154,7 @@ func TestSimulatePlacement(t *testing.T) {
 	if testing.Short() {
 		t.Skip("simulator")
 	}
-	runs, par := envInt("WY_SIM_RUNS", 1), envInt("WY_SIM_PAR", 2)
+	runs, par := envInt("WY_SIM_RUNS", 1), envInt("WY_SIM_PAR", runtime.GOMAXPROCS(0))
 	pats := append(append([]simPattern{}, simPatterns...), weekly80s)
 	if os.Getenv("WY_SIM_RUNS") == "" {
 		pats = []simPattern{simPatterns[0], weekly80s}
