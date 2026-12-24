@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import type { AnalyticsReplies } from '../../contract/api';
-import { barPercents, cacheHit, dateTime, heatLevel, hitText, pct, plural, projectName, seatName, shortDay, tokens, tokenSum, usd, WEEKDAYS } from '../../lib/format';
+import { barPercents, cacheHit, dateTime, day, heatLevel, hitText, pct, plural, projectName, seatName, shortDay, tokens, tokenSum, usd, WEEKDAYS } from '../../lib/format';
 import FitSection from '../FitSection';
 import { useHubApi } from '../hub-api';
 import { useTheme } from '../theme';
@@ -240,7 +240,7 @@ export default function AnalyticsScreen() {
             items={sessions.sessions.slice(0, TOP_SESSIONS).map((x) => ({
               key: x.session_id,
               name: projectName(x.project),
-              sub: `${tokens(tokenSum(x))} tokens · ${x.seat_name} · ${shortDay(x.last_ts.slice(0, 10))}`,
+              sub: `${tokens(tokenSum(x))} tokens · ${x.seat_name} · ${day(x.last_ts, api.now, daily.tz)}`,
               usd: x.api_usd,
             }))}
           />

@@ -6,6 +6,15 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Phone: a failed Seen, Snooze or setting said `POST /v1/…: 500`**; it now says what did not
+  happen in plain words.
+- **Phone Analytics dated top sessions by UTC**: they now use the hub's time zone, as the rest of
+  the report does.
+- **Phone Sessions with two accounts or machines of the same name**: their groups could be drawn
+  twice or left out on a refresh.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

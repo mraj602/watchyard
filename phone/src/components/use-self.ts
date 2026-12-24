@@ -3,6 +3,7 @@
 // replaces prefs on PATCH loses nothing.
 import { useCallback, useEffect, useState } from 'react';
 import type { Device, DevicePrefs } from '../contract/api';
+import { errorText } from '../lib/hub';
 import { useHubApi } from './hub-api';
 
 export function useSelf(onError: (msg: string) => void) {
@@ -15,7 +16,7 @@ export function useSelf(onError: (msg: string) => void) {
     let live = true;
     client.deviceSelf().then(
       (d) => live && setSelf(d),
-      (e: unknown) => live && onError(e instanceof Error ? e.message : 'Could not load this phone'),
+      (e: unknown) => live && onError(errorText(e, 'Could not load this phone')),
     );
     return () => {
       live = false;
@@ -32,7 +33,7 @@ export function useSelf(onError: (msg: string) => void) {
         setSelf(await client.patchSelf(prefs));
       } catch (e) {
         setSelf(before);
-        onError(e instanceof Error ? e.message : 'Could not save');
+        onError(errorText(e, 'Could not save'));
       }
     },
     [client, self, onError],

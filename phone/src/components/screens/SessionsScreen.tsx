@@ -55,7 +55,7 @@ export default function SessionsScreen({ filter: filterParam, by, machine }: { f
   const underChip = all.filter((s) => f.test(s, api.now) && here(s));
   const rows = underChip.filter((s) => found.has(s.id));
 
-  const groups = new Map<string, { label: string; colour?: string; sub: string; rows: Session[] }>();
+  const groups = new Map<string, { key: string; label: string; colour?: string; sub: string; rows: Session[] }>();
   for (const s of rows) {
     let key: string;
     let label: string;
@@ -78,7 +78,7 @@ export default function SessionsScreen({ filter: filterParam, by, machine }: { f
       key = projectOf(s);
       label = key;
     }
-    const g = groups.get(key) ?? { label, colour, sub, rows: [] };
+    const g = groups.get(key) ?? { key, label, colour, sub, rows: [] };
     g.rows.push(s);
     groups.set(key, g);
   }
@@ -123,7 +123,7 @@ export default function SessionsScreen({ filter: filterParam, by, machine }: { f
         <Calm>{terms.length ? `No sessions here match “${query.trim()}”.` : filter === 'all' ? 'No live sessions.' : `No ${f.label.toLowerCase()} sessions.`}</Calm>
       ) : (
         ordered.map((g) => (
-          <View key={g.label} style={{ gap: 8 }}>
+          <View key={g.key} style={{ gap: 8 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
               {g.colour ? <Dot colour={g.colour} /> : null}
               {/* One line: the long email or "85% of 5h" tail ellipsises instead of running off screen. */}

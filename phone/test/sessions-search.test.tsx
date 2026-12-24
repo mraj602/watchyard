@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import SessionsScreen from '../src/components/screens/SessionsScreen';
 import type { Session } from '../src/contract/api';
 import { isLive } from '../src/lib/format';
-import { NOW, fx, makeHarness } from './screen-harness';
+import { NOW, freshData, fx, makeHarness } from './screen-harness';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 jest.mock('expo-router', () => require('./screen-harness').routerMock);
@@ -108,4 +108,17 @@ describe('Sessions search', () => {
       expect(rows()).toEqual([]);
     });
   });
+});
+
+it('two accounts with the same name each keep their own group', async () => {
+  const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+  const data = freshData();
+  const base = data.overview!.seats[0]!;
+  const overview = { ...data.overview!, seats: ['seat_a', 'seat_b'].map((id) => ({ ...base, id, label: 'work' })) };
+  const sessions = ['seat_a', 'seat_b'].map((seat, i) => ({ ...(live()[0] as Session), id: `s${i}`, seat, seat_label: null }));
+  const h = makeHarness({ data: { overview, sessions } });
+  await render(<SessionsScreen />, { wrapper: h.Wrapper });
+  expect(screen.getAllByRole('header', { name: /^work/ })).toHaveLength(2);
+  expect(errors.mock.calls.filter((c) => String(c[0]).includes('same key'))).toEqual([]);
+  errors.mockRestore();
 });

@@ -108,7 +108,7 @@ describe('Analytics', () => {
     await show();
     expect(await screen.findByTestId('session-0')).toHaveTextContent(/proj0/);
     expect(screen.getByTestId('session-0')).toHaveTextContent(/\$7\.00/);
-    expect(screen.getByTestId('session-0')).toHaveTextContent(/tokens · work · 14 Oct/);
+    expect(screen.getByTestId('session-0')).toHaveTextContent(/tokens · work · 15 Oct/); // 20:00 UTC is the 15th in Asia/Kolkata
     expect(screen.getByTestId('session-4')).toHaveTextContent(/proj4/);
     expect(screen.queryByTestId('session-5')).toBeNull();
   });
