@@ -5,7 +5,7 @@
 #   make lint        gofmt check + go vet
 #   make spec-check  load docs/spec/schema.sql into a temp SQLite db, validate docs/spec/api.yaml
 #   make fixtures    regenerate testdata/ (spends a little real Claude usage; see testdata/README.md)
-#   make check       lint + test + spec-check (what CI runs)
+#   make check       lint + test + spec-check + changelog-test (what CI runs)
 #   make e2e-setup   setup E2E in the Fedora and Ubuntu containers (podman or docker; E2E_ENGINE=...)
 #                    or natively: test/e2e/setup/run.sh --native
 #   make e2e-machines  wy machine add / pull / remove against an sshd container (WY_E2E_RUNTIME=podman|docker;
@@ -43,6 +43,7 @@ GOFILES   = $(shell git ls-files --cached --others --exclude-standard -- '*.go')
 
 .PHONY: all build test lint fmt spec-check fixtures check clean e2e-setup e2e-setup-fedora e2e-setup-ubuntu e2e-machines \
 	e2e-terminal e2e-android pane-check release-check app-deps app-test app-smoke app-dist app-e2e \
+	changelog-test \
 	phone-deps phone-check phone-prebuild phone-android-debug phone-apk-release
 
 all: check build
@@ -87,7 +88,7 @@ fixtures:
 	scripts/fixtures/regenerate.sh $(CAPDIR)
 	scripts/fixtures/check-redaction.sh
 
-check: lint test spec-check
+check: lint test spec-check changelog-test
 
 E2E_ENGINE ?=
 e2e-setup: e2e-setup-fedora e2e-setup-ubuntu
@@ -182,4 +183,8 @@ pane-check:
 
 release-check:
 	scripts/ci/check-release-seams.sh
+
+# scripts/release/changelog.py (docs/RELEASING.md).
+changelog-test:
+	PYTHONDONTWRITEBYTECODE=1 $(PYTHON) scripts/release/changelog_test.py
 
