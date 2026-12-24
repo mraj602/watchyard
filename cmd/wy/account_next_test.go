@@ -29,6 +29,7 @@ var nextNow = time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 // nextFixture is a temporary home with three folders (~/.claude logged in as a1,
 // ~/.claude-2 as a2, ~/.claude-3 logged out), wy folders under it and a fake hub.
 type nextFixture struct {
+	spawnMu sync.Mutex // concurrent runs share spawns
 	// mu guards the fields the fake hub and the fake `claude auth status` touch: wy
 	// refreshes the folders' logins and reads the hub's windows concurrently.
 	mu      sync.Mutex
@@ -216,6 +217,8 @@ func (f *nextFixture) env(r *nextRun) nextEnv {
 		},
 		authRun: f.authStatus,
 		spawn: func(args []string) error {
+			f.spawnMu.Lock()
+			defer f.spawnMu.Unlock()
 			f.spawns = append(f.spawns, args)
 			return nil
 		}}
