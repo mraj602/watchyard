@@ -376,3 +376,15 @@ func TestLoginLoggedOutDespiteOAuthAccount(t *testing.T) {
 		t.Errorf("detail %q", l.Detail)
 	}
 }
+
+// A damaged machine.json stops the hooks from recording; doctor once passed every check.
+func TestDamagedMachineFile(t *testing.T) {
+	e := newFakeHome(t, "{}")
+	for _, content := range []string{"", `{"a":`} {
+		write(t, filepath.Join(e.dirs.State.Path, "machine.json"), content)
+		rep := Run(context.Background(), e.opts(identity.OSFS{}))
+		if c := wantLevel(t, rep, "machine", "", Fail); !strings.Contains(c.Detail, "machine.json") {
+			t.Errorf("%q: %q", content, c.Detail)
+		}
+	}
+}

@@ -87,6 +87,16 @@ func LoadOrCreateMachine(stateDir string, opt MachineOptions) (Machine, error) {
 	return m, nil
 }
 
+// CheckMachine reports why the machine file of stateDir cannot be used. A missing file is
+// fine (the first command that needs it makes it). It never writes.
+func CheckMachine(stateDir string) error {
+	_, err := readMachine(filepath.Join(stateDir, machineFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
 func readMachine(path string) (Machine, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

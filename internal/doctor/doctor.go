@@ -105,6 +105,11 @@ func Run(ctx context.Context, o Options) Report {
 	var rep Report
 
 	cfg := checkConfig(&rep, o)
+	// Without a machine id the hooks record nothing, so a damaged file is a failure.
+	if err := identity.CheckMachine(o.Dirs.State.Path); err != nil {
+		rep.add(Check{Name: "machine", Level: Fail, Detail: "hooks record nothing: " + err.Error(),
+			Fix: "move the file away, then run wy machine (this becomes a new machine on the hub)"})
+	}
 	claudeVersion := checkClaude(ctx, &rep, o)
 
 	loc := identity.Locator{Home: o.Home, FS: o.FS}
