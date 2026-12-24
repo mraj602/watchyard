@@ -19,7 +19,7 @@ import { drainChoices, drainEnd, drainLine, drainPatch, localOverrideLine, MODE_
 import {
   MODEL_COLOURS, NO_VERDICT, relationStale, GAP_MARK, TAP_HINT, usageModel, type Chart, type UsageModel,
 } from '../../lib/format/relation';
-import { providerName, providerOf, providerTabs, openLink, seatsOf } from '../../lib/format/providers';
+import { LIMIT_UNKNOWN, providerName, providerOf, providerTabs, openLink, seatsOf } from '../../lib/format/providers';
 import { errorText } from '../../lib/hub';
 import {
   attention, codeLine, fixChoices, phoneTab, phoneTabLine, TAB_LOGIN, TAB_PRIVACY_NOTE, tabAction, type Line, type PhoneTab,
@@ -284,6 +284,7 @@ function AccountRow({ seat, colour, now, highlight, expanded, onToggle, canCount
             {resetLine ? <Text testID={`reset-${seat.id}`} style={{ color: t.muted, fontSize: 12 }}>{resetLine}</Text> : null}
           </View>
         ) : null}
+        {!tight && pid !== 'claude' ? <Text testID={`nobar-${seat.id}`} style={{ color: t.muted, fontSize: 13 }}>{LIMIT_UNKNOWN}</Text> : null}
         {att ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <Text accessibilityElementsHidden style={{ color: attColour, fontWeight: '700', fontSize: 13 }}>!</Text>
@@ -323,7 +324,7 @@ function AccountRow({ seat, colour, now, highlight, expanded, onToggle, canCount
               );
             })
           ) : (
-            <Muted>No limit data yet.</Muted>
+            <Muted>{pid === 'claude' ? 'No limit data yet.' : LIMIT_UNKNOWN}</Muted>
           )}
           {worst && worst.p.band === 'runaway' ? <Text style={{ color: t.bad, fontWeight: '600' }}>{worst.p.text}</Text> : null}
           {pid !== 'claude' ? (

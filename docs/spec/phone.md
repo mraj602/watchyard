@@ -1084,7 +1084,11 @@ Calm and compact: seven accounts fit on one screen.
   15:48", "resets Sun 09:00"; "reset at Sat 10:10" once that time has passed, never "resets now";
   "not started" for an idle window, which shows 0 %). No reading: "no data". The words are
   `resetWords` in `lib/format/windows.ts` (with `windowPhase` and `shownUse`); the Now rings use
-  the same phases ("not started", "reset 10:10").
+  the same phases ("not started", "reset 10:10"). A Grok or Antigravity account has no 5 h
+  window: its ring and row show its most used window, the ring naming the provider and window
+  ("agy · Gemini 5h"). With no real limit window both read "limit information not available;
+  try running it to see" (the ring shortens it to "limit info not available"), as on the board
+  (providers.md, Board).
 - **One status line, only when something needs attention**, the first of: the phone tab is
   signed in as another account (**claude-6**, or an account no seat has) > near its limit (a
   runaway 5 h pace or 5 h at 90% or more: "Near the 5-hour limit: full by 15:48"; 7 d at 90% or

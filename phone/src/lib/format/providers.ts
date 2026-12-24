@@ -93,6 +93,15 @@ export function providerOf<T extends ProviderSeat>(seat: T | null | undefined): 
   return typeof p === 'string' && p !== '' ? p : 'claude';
 }
 
+// Said where a Grok or agy seat has no real limit window (providers.md, Board).
+export const LIMIT_UNKNOWN = 'limit information not available; try running it to see';
+export const LIMIT_UNKNOWN_SHORT = 'limit info not available';
+
+// Short badge text for tight places: 'agy' for Antigravity, else providerName.
+export function providerShort(id: string): string {
+  return id === 'agy' ? 'agy' : providerName(id);
+}
+
 // PROVIDERS name, or the id when it is not listed.
 export function providerName(id: string): string {
   const hit = PROVIDERS.find((p) => p.id === id);
