@@ -284,7 +284,8 @@ func (s *Server) anaSummary(ctx context.Context, head anaHead, rg anaRange, peri
 
 	head.From, head.To = from.Format(dayFmt), today.Format(dayFmt)
 	out := anaSummary{anaHead: head, Period: period, Through: store.Time(end.UnixMilli()),
-		Previous: sumPeriod{From: prevFrom.Format(dayFmt), To: prevEnd.Format(dayFmt), Through: store.Time(prevEnd.UnixMilli())},
+		// The last day it holds: from 23:45 its end is the midnight this week starts on.
+		Previous: sumPeriod{From: prevFrom.Format(dayFmt), To: prevEnd.Add(-time.Millisecond).Format(dayFmt), Through: store.Time(prevEnd.UnixMilli())},
 		Compare:  "none", Limits: []sumLimit{}, Hits: sumHitList{Latest: []anaHit{}},
 		BusiestHours: []sumHour{}, Changes: []sumChange{}}
 	cur := store.AnalyticsFilter{FromMS: from.UnixMilli(), ToMS: end.UnixMilli(), Seat: rg.seat}

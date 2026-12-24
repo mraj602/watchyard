@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 const sumTokenRow = `INSERT INTO token_row (key, session_id, seat_id, ts, project, model, input, output, cache_5m, cache_1h, cache_read, record_id)
@@ -161,5 +162,19 @@ func TestAnalyticsSummaryLimits(t *testing.T) {
 	}
 	if r := list(t, limits[2], "resets"); limits[2]["current"] != nil || r[0]["stale"] != true || r[0]["unused_pct"].(float64) != 88 {
 		t.Errorf("stale: %v", limits[2])
+	}
+}
+
+// Late in the evening the period before ends on the midnight this one starts on: its last day
+// is still the day before.
+func TestAnalyticsSummaryLateEvening(t *testing.T) {
+	old := anaNow
+	t.Cleanup(func() { anaNow = old })
+	anaNow = time.Date(2026, 10, 15, 23, 50, 0, 0, time.UTC)
+	h, tok := anaHub(t, "UTC", false)
+	_, m := h.report("/v1/analytics/summary", tok)
+	if prev := m["previous"].(map[string]any); m["from"] != "2026-10-09" || prev["from"] != "2026-10-02" || prev["to"] != "2026-10-08" ||
+		prev["through"] != "2026-10-09T00:00:00.000Z" {
+		t.Fatalf("from %v, previous: %v", m["from"], prev)
 	}
 }
