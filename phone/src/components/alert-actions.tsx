@@ -4,6 +4,7 @@ import { useCallback } from 'react';
 import { View } from 'react-native';
 import type { Session } from '../contract/api';
 import { canSnoozeRow, seenTarget } from '../lib/format';
+import { errorText } from '../lib/hub';
 import { useHubApi } from './hub-api';
 import { Btn } from './ui';
 
@@ -44,7 +45,7 @@ export function useAlertActions(toast: (msg: string) => void) {
         else await client.snooze(s.alert!.id, snoozeMin);
       } catch (e) {
         const status = (e as { status?: number | null }).status;
-        toast(status === 409 ? 'That alert already changed' : e instanceof Error ? e.message : 'Could not reach the hub');
+        toast(status === 409 ? 'That alert already changed' : errorText(e, kind === 'seen' ? 'Could not mark it seen' : 'Could not snooze it'));
       }
       try {
         await api.kick();

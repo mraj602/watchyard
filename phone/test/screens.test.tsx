@@ -690,3 +690,20 @@ describe('Peers', () => {
     });
   });
 });
+
+describe('a failed call is worded, never the request line', () => {
+  const failed = () => jest.fn(async () => { throw new HubError('/v1/x', 500, null, 'POST /v1/x: 500'); });
+
+  it('Seen', async () => {
+    await show(<NowScreen />, { client: fakeClient({ seen: failed(), seenSession: failed() }) });
+    await fireEvent.press(screen.getByTestId(`seen-${ID4}`));
+    expect(await screen.findByText('Could not mark it seen (the hub answered 500).')).toBeTruthy();
+  });
+
+  it('a phone setting that does not save', async () => {
+    await show(<AlertsScreen />, { client: fakeClient({ patchSelf: failed() }) });
+    await waitFor(() => expect(screen.getByTestId('rule-asked').props.disabled).toBe(false));
+    await fireEvent(screen.getByTestId('rule-asked'), 'valueChange', false);
+    expect(await screen.findByText('Could not save (the hub answered 500).')).toBeTruthy();
+  });
+});
