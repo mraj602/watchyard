@@ -50,8 +50,22 @@ const fail = (m) => { problems.push(m); console.error('FAIL', m); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let browser;
 
+// page.click finds the element and then clicks it: a redraw in between leaves it holding a node
+// that is gone. Both errors come before the mouse moves, so trying again can't click twice.
+function clickThroughRedraws(page) {
+  const click = page.click.bind(page);
+  page.click = async (sel, opts) => {
+    for (let left = 5; ; left--) {
+      try { return await click(sel, opts); } catch (e) {
+        if (!left || !/^Node is (detached from document|either not clickable)/.test(e.message)) throw e;
+      }
+    }
+  };
+}
+
 async function newPage(ctx, sizeName, w, hgt, opts = {}) {
   const page = await ctx.newPage();
+  clickThroughRedraws(page);
   const phone = w < 600;
   await page.setViewport({ width: w, height: hgt, deviceScaleFactor: 1, isMobile: phone && opts.mobile !== false, hasTouch: phone });
   if (opts.ua) await page.setUserAgent(opts.ua);
