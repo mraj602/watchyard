@@ -275,7 +275,7 @@ row does not show adds the "Name: …" / "Message: …" line. Each row shows its
 (`testID` `session-tag-<tag>`); tapping one sets the query to `tag:<tag>` (pwa.md 3.0b), which
 matches only that exact tag.
 
-Owner-only PWA screens (Devices, Add phone, rule editing) are not in the app. Analytics (More, Analytics; `GET /v1/analytics/{report}`, analytics.md) is: a range (7, 30, 90 days), a seat filter, totals, daily cost bars, a compact weekday by hour heatmap, models, projects, the five dearest sessions, limit windows (peak and final percent as bars) and limit hits.
+Owner-only PWA screens (Devices, Add phone, rule editing) are not in the app. Analytics (More, Analytics; `GET /v1/analytics/{report}`, analytics.md) is: a range (7, 30, 90 days), a seat filter, totals, daily cost bars, a compact weekday by hour heatmap, models, projects, the five dearest sessions, limit windows (peak and final percent as bars) and limit hits. A report gets 3 minutes (`ANALYTICS_TIMEOUT_MS`), not the 10 s of other calls: while it loads there is a **Cancel** button (after 5 s the screen says the hub is still working on it); a failure, a cancel or no answer in 3 minutes shows the reason and **Retry**, and says when the figures still on screen are of the earlier choice (as pwa.md 3 does for the board).
 Wording, ages and state words come from `src/lib/format` and match `webui/static/format.js`
 on a shared table.
 

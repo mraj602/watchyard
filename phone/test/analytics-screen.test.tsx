@@ -1,7 +1,8 @@
 // The Analytics screen (src/components/screens/AnalyticsScreen.tsx) on a fake hub client.
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import AnalyticsScreen from '../src/components/screens/AnalyticsScreen';
 import type { AnalyticsQuery, AnalyticsReplies, AnalyticsTokens } from '../src/contract/api';
+import { HubError } from '../src/lib/hub';
 import { fakeClient, fx, makeHarness, routerMock } from './screen-harness';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -127,7 +128,7 @@ describe('Analytics', () => {
     const client = await show();
     await screen.findByTestId('total-usd');
     await fireEvent.press(screen.getByTestId('range-7'));
-    await waitFor(() => expect(client.analytics).toHaveBeenCalledWith('daily', { days: 7, seat: undefined }));
+    await waitFor(() => expect(client.analytics).toHaveBeenCalledWith('daily', { days: 7, seat: undefined }, expect.anything()));
     await waitFor(() => expect(screen.getByTestId('day-bars').children).toHaveLength(7));
   });
 
@@ -136,10 +137,10 @@ describe('Analytics', () => {
     await screen.findByTestId('total-usd');
     const seat = fx.overview.seats.find((s) => !s.hidden)!;
     await fireEvent.press(screen.getByTestId(`seat-${seat.id}`));
-    await waitFor(() => expect(client.analytics).toHaveBeenCalledWith('models', { days: 30, seat: seat.id }));
+    await waitFor(() => expect(client.analytics).toHaveBeenCalledWith('models', { days: 30, seat: seat.id }, expect.anything()));
     await waitFor(() => expect(screen.getByTestId('total-usd')).toHaveTextContent('$5.00'));
     await fireEvent.press(screen.getByTestId('seat-unattributed'));
-    await waitFor(() => expect(client.analytics).toHaveBeenCalledWith('daily', { days: 30, seat: 'unattributed' }));
+    await waitFor(() => expect(client.analytics).toHaveBeenCalledWith('daily', { days: 30, seat: 'unattributed' }, expect.anything()));
     await fireEvent.press(screen.getByTestId('seat-all'));
     await waitFor(() => expect(screen.getByTestId('total-usd')).toHaveTextContent('$10.00'));
   });
@@ -173,8 +174,42 @@ describe('Analytics', () => {
     await waitFor(() => expect(screen.getAllByTestId('fit-row')).toHaveLength(1));
   });
 
-  it('shows the error when the hub fails', async () => {
-    await show(fakeClient({ analytics: jest.fn(async () => { throw new Error('Hub answered 503'); }) }));
-    expect(await screen.findByText('Hub answered 503')).toBeTruthy();
+  it('shows the reason when the hub fails, and Retry loads it', async () => {
+    let down = true;
+    const fn = jest.fn(async (report: keyof AnalyticsReplies, q?: AnalyticsQuery) => {
+      if (down) throw new HubError('/v1/analytics/daily', 503, 'unavailable', 'GET /v1/analytics/daily: 503 unavailable');
+      return reply(report, q);
+    });
+    await show(fakeClient({ analytics: fn }));
+    expect(await screen.findByText('Could not load analytics (the hub answered 503).')).toBeTruthy();
+    down = false;
+    await fireEvent.press(screen.getByTestId('ana-retry'));
+    expect(await screen.findByTestId('total-usd')).toHaveTextContent('$10.00');
+    expect(screen.queryByTestId('ana-error')).toBeNull();
+  });
+
+  it('a slow hub: says it is still working, Cancel stops the requests, old figures are named', async () => {
+    const signals: AbortSignal[] = [];
+    const fn = jest.fn((report: keyof AnalyticsReplies, q?: AnalyticsQuery, signal?: AbortSignal) => {
+      if (q?.days === 30) return Promise.resolve(reply(report, q));
+      signals.push(signal!);
+      return new Promise<ReturnType<typeof reply>>(() => {});
+    });
+    await show(fakeClient({ analytics: fn }));
+    await screen.findByTestId('total-usd');
+    jest.useFakeTimers();
+    try {
+      await fireEvent.press(screen.getByTestId('range-90'));
+      expect(screen.getByText('Loading…')).toBeTruthy();
+      await act(async () => { jest.advanceTimersByTime(5000); });
+      expect(screen.getByText(/still working on this report/)).toBeTruthy();
+      await fireEvent.press(screen.getByTestId('ana-cancel'));
+      expect(signals).toHaveLength(7);
+      expect(signals.every((s) => s.aborted)).toBe(true);
+      expect(screen.getByText('Cancelled.')).toBeTruthy();
+      expect(screen.getByText('The figures below are still the 30-day report.')).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
