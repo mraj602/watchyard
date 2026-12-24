@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -265,8 +266,15 @@ func checkOutbox(rep *Report, o Options, cfg config.Config) {
 			Fix: "make " + dir + " writable; hooks cannot record anything until it is"})
 		return
 	}
-	probe.Close()
+	// A byte, not just the file: a full disk can still create empty files.
+	_, err = probe.WriteString("x")
+	err = errors.Join(err, probe.Close())
 	os.Remove(probe.Name())
+	if err != nil {
+		rep.add(Check{Name: "outbox", Level: Fail, Detail: "not writable: " + err.Error(),
+			Fix: "free disk space; hooks cannot record anything until a write works"})
+		return
+	}
 	rep.add(Check{Name: "outbox", Level: OK, Detail: "writable: " + dir})
 
 	st, err := outbox.New(dir).Stat()
