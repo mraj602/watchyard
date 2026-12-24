@@ -3,6 +3,8 @@ package api_test
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -176,5 +178,25 @@ func TestAnalyticsSummaryLateEvening(t *testing.T) {
 	if prev := m["previous"].(map[string]any); m["from"] != "2026-10-09" || prev["from"] != "2026-10-02" || prev["to"] != "2026-10-08" ||
 		prev["through"] != "2026-10-09T00:00:00.000Z" {
 		t.Fatalf("from %v, previous: %v", m["from"], prev)
+	}
+}
+
+// Every analytics report has its reply schema among the route's `oneOf` in api.yaml.
+func TestAnalyticsReplySchemasListed(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(repo, "docs/spec/api.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, route, ok := strings.Cut(string(b), "\n  /v1/analytics/{report}:\n")
+	route, _, ok2 := strings.Cut(route, `"400":`)
+	_, names, ok3 := strings.Cut(route, "schema: {type: string, enum: [")
+	names, _, ok4 := strings.Cut(names, "]")
+	if !ok || !ok2 || !ok3 || !ok4 {
+		t.Fatal("api.yaml: the analytics route is not where this test looks")
+	}
+	for _, r := range strings.Split(names, ", ") {
+		if ref := "/Analytics" + strings.ToUpper(r[:1]) + r[1:] + `"}`; !strings.Contains(route, ref) {
+			t.Errorf("report %q: no %s in the reply's oneOf", r, ref)
+		}
 	}
 }

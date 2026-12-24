@@ -832,6 +832,7 @@ paths:
                   - {$ref: "#/components/schemas/AnalyticsSessions"}
                   - {$ref: "#/components/schemas/AnalyticsLimits"}
                   - {$ref: "#/components/schemas/AnalyticsHits"}
+                  - {$ref: "#/components/schemas/AnalyticsSummary"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -3144,6 +3145,7 @@ components:
         - type: object
           required: [models]
           properties:
+            report: {const: models}
             models:
               type: array
               description: Dearest first.
@@ -3163,6 +3165,7 @@ components:
         - type: object
           required: [projects]
           properties:
+            report: {const: projects}
             projects:
               type: array
               description: The 50 dearest.
