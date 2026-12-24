@@ -30,7 +30,7 @@
 .nav a[aria-current="page"] .nav-icon { color: var(--ink); }
 .nav-label { flex: 1; }
 .count {
-  background: var(--needs); color: #fff; font-size: 12px; font-weight: 600;
+  background: var(--needs); color: var(--on-needs); font-size: 12px; font-weight: 600;
   padding: 1px 7px; border-radius: 10px; min-width: 20px; text-align: center;
 }
 .nav-heading { margin: 18px 10px 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }

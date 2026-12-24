@@ -5,7 +5,7 @@
   const KEY = 'wy-theme';
   const CHOICES = ['system', 'light', 'dark'];
   // The browser bar colour of each theme (base.css --ground).
-  const BAR = { light: '#F3F4F1', dark: '#17191B' };
+  const BAR = { light: '#F3F4F1', dark: '#121416' };
   const media = window.matchMedia('(prefers-color-scheme: dark)');
   const metas = [...document.querySelectorAll('meta[name="theme-color"]')].map((el) => ({ el, system: el.getAttribute('content') }));
 

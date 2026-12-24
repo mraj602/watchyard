@@ -6,6 +6,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Board and desktop app:** the "needs you" count can be read in the dark theme.
+- **Board and desktop app:** in the dark theme the browser bar and the window behind the page
+  have the page's own colour.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

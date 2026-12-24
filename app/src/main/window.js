@@ -21,7 +21,7 @@ export const STRIP_PX = 40;
 /** The read-only strip the shell draws above the board (Hub tab, not owner). */
 export const HUB_STRIP_PX = 44;
 /** Window background before the shell paints (docs/design/screens Desk*: page background). */
-export const BACKGROUND = Object.freeze({ light: '#F3F4F1', dark: '#17191B' });
+export const BACKGROUND = Object.freeze({ light: '#F3F4F1', dark: '#121416' });
 
 /**
  * @param {{electron: object, security: object, bus?: object, preloadPath: string, startHidden: boolean,

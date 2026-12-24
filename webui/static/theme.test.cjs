@@ -55,3 +55,33 @@ test('junk in storage and blocked storage fall back to System', () => {
   t.theme.set('light');
   assert.equal(t.root.dataset.theme, 'light');
 });
+
+test('the browser bar colour is the page colour in both themes', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
+  const [light, dark] = [...read('styles/base.css').matchAll(/--ground: (#\w+);/g)].map((m) => m[1]);
+  const bar = load({ stored: 'light' });
+  assert.equal(bar.metas[0].c, light);
+  bar.theme.set('dark');
+  assert.equal(bar.metas[0].c, dark);
+  const html = read('index.html');
+  for (const [scheme, colour] of [['light', light], ['dark', dark]]) {
+    assert.ok(html.includes(`content="${colour}" media="(prefers-color-scheme: ${scheme})"`), scheme);
+  }
+});
+
+test('the needs-you count is readable on its pill in both themes, board and desktop app', () => {
+  const lum = (hex) => [1, 3, 5]
+    .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i], 0);
+  for (const f of ['styles/base.css', '../../app/src/renderer/styles/tokens.css']) {
+    const css = fs.readFileSync(path.join(__dirname, f), 'utf8');
+    const all = (name) => [...css.matchAll(new RegExp(`--${name}: (#\\w{6});`, 'g'))].map((m) => m[1]);
+    const pills = all('needs'), inks = all('on-needs');
+    assert.equal(pills.length, 2, f);
+    pills.forEach((pill, i) => {
+      const [hi, lo] = [lum(pill), lum(inks[i])].sort((a, b) => b - a);
+      assert.ok((hi + 0.05) / (lo + 0.05) >= 4.5, `${f}: ${inks[i]} on ${pill}`);
+    });
+  }
+});
