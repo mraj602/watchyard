@@ -6,6 +6,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Peers: a slow hub no longer fails a send, and sending the same text again no longer doubles it** (peers.md 4.3).
+  The send asks and sends again by itself; the same text sent again after an unconfirmed send
+  within 5 minutes keeps its message id, unless the agent restarted.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

@@ -295,7 +295,7 @@ func peersSendService(pe peerEnv, notASession *peerspkg.Refusal, to, text string
 		wait = -1
 	}
 	rep, err := agent.Call(agentSocket(pe.Env), agent.Request{Op: agent.OpServiceSend, To: to, Text: text, One: one, SameHost: sameHost,
-		Stdin: useStdin, TTLs: int(ttl / time.Second), WaitS: wait}, 60*time.Second+time.Duration(max(wait, 0))*time.Second)
+		Stdin: useStdin, TTLs: int(ttl / time.Second), WaitS: wait}, agent.SendTime+time.Duration(max(wait, 0))*time.Second)
 	switch {
 	case errors.Is(err, agent.ErrNoAgent):
 		return peersExit(peerspkg.ExitGuard, errors.New(notASession.Detail))

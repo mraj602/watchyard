@@ -188,7 +188,7 @@ func fail(code, format string, a ...any) Reply {
 
 func (s *server) handle(c *net.UnixConn) {
 	defer c.Close()
-	_ = c.SetDeadline(time.Now().Add(90 * time.Second))
+	_ = c.SetDeadline(time.Now().Add(ConnTime))
 	enc := func(r Reply) {
 		b, _ := json.Marshal(r)
 		_, _ = c.Write(append(b, '\n'))
@@ -304,6 +304,12 @@ func (s *server) dispatchFrom(req Request, pid int, alive func() bool) Reply {
 const (
 	DefaultWait = 10 * time.Second
 	MaxWait     = 60 * time.Second
+	// SendTime bounds what a send to another machine does before that wait: the directory
+	// request, the repeats of a frame the link did not take and the hub's ack (peers.md 4.3).
+	SendTime = 60 * time.Second
+	// ConnTime is how long the agent keeps a caller's connection: longer than the longest
+	// send, or the caller would lose the answer, call it a failure and send again.
+	ConnTime = SendTime + MaxWait + 10*time.Second
 )
 
 // waitFinal waits for the final status of a message the hub queued: delivered, a final

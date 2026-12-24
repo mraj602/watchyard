@@ -348,8 +348,8 @@ func peersAgent(pe peerEnv, req agent.Request) (agent.Reply, error) {
 	if c, rf := pe.Env.Whoami(); rf == nil {
 		req.ClaudePID, req.ConfigDir = c.ClaudePID, c.Slot.Name
 	}
-	// A send to another machine waits up to 10 s for the hub and --wait for the result.
-	return agent.Call(agentSocket(pe.Env), req, 60*time.Second+time.Duration(req.WaitS)*time.Second)
+	// A send to another machine takes up to SendTime to reach the hub, then --wait for the result.
+	return agent.Call(agentSocket(pe.Env), req, agent.SendTime+time.Duration(req.WaitS)*time.Second)
 }
 
 func peersListEntries(pe peerEnv, all bool) ([]peerspkg.ListEntry, bool, *peerspkg.Refusal) {

@@ -782,6 +782,8 @@ under that id, which the hub and the receiver take once, and a queued line then 
 for <handle>: the same text as your earlier unconfirmed send, so it has the same msg id and
 cannot arrive twice; do not resend (msg …)`. A refusal, a final status other than
 `delivered`, or any final status the send itself reported drops the kept id. It is held in the agent's memory only.
+The `wy` that asked waits 60 s for all this plus its `--wait`, and the agent keeps its
+connection open longer than that, so a slow send's answer is not lost.
 
 A receiving machine that refuses an uncertified sender (`rejected` `uncertified`, 8.4) is
 reported as `not delivered: <handle>'s machine refused it (uncertified): one of the two
