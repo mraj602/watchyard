@@ -329,7 +329,7 @@ no folder has it, the row says "nothing to share yet" and nothing is created (so
 this laptop creates no `agents/` or `rules/`). If the primary lacks it and exactly the
 folders that have it agree byte-for-byte, the plan offers to *promote* one copy into the
 primary and link the rest (a move, backed up). `settings.json` is the exception: if Settings
-is on and the primary has none, `{}` is created there first.
+is on and the primary has none, `{}` is created there first (mode 0600).
 
 **How a link is made.** Absolute target (`/home/u/.claude/skills`), created with
 `os.Symlink` at a temp name in the folder and renamed over the item path, so the item path

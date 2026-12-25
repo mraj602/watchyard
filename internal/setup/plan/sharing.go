@@ -52,7 +52,8 @@ func (p *planner) ensureSettings() {
 	}
 	path := p.pItemPath("settings.json")
 	sum := sha256.Sum256([]byte(EmptySettings))
-	p.add(model.StepSharing, model.Action{Op: model.OpWriteFile, Path: path, Mode: "0644",
+	// Private: people put tokens under "env" in this file.
+	p.add(model.StepSharing, model.Action{Op: model.OpWriteFile, Path: path, Mode: "0600",
 		ContentSHA256: hex.EncodeToString(sum[:]), Note: "empty settings (the primary had none)",
 		Pre: pres(preAbsent(path))})
 	p.settingsCreated = true

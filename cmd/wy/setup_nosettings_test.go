@@ -31,6 +31,9 @@ func TestSetupWritesMissingSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if fi, err := os.Stat(h.Abs(".claude/settings.json")); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v (%v), want 0600", fi.Mode(), err)
+	}
 	// One run does it all: nothing is left for a second one.
 	if !strings.Contains(string(b), "statusLine") {
 		t.Errorf("no status line:\n%s", b)
