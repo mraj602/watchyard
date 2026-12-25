@@ -43,6 +43,16 @@ func TestSetupWritesMissingSettings(t *testing.T) {
 	}
 }
 
+// `wy account add` where `wy setup` never ran: the plugin's marketplace is added before the
+// plugin is installed.
+func TestAccountAddBeforeSetup(t *testing.T) {
+	s, h := freshHome(t)
+	if err := os.WriteFile(h.Abs(".claude/settings.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s.mustWy(t, "account", "add", "work", "--yes", "--no-login")
+}
+
 func TestAccountAddWithoutPrimarySettings(t *testing.T) {
 	s, h := freshHome(t)
 	s.mustWy(t, "account", "add", "work", "--yes", "--no-login")
