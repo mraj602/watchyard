@@ -6,6 +6,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A session that always failed to resume was stopped and restarted about twice an hour.**
+  After failures in a row Smart Account Switch now waits twice as long each time (up to 24 h),
+  and tells you once, at the third.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

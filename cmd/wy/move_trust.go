@@ -73,6 +73,37 @@ func (w *moveWorld) trustAlert(e moveEnv, cfg config.Config, st mover.State, r m
 	}
 }
 
+// failAlertAfter is the failures in a row after which the owner is told, once per session.
+const failAlertAfter = 3
+
+// failAlert tells the owner that a session's moves keep failing (setup.md 8.6, A move that
+// fails): at the third failure in a row, once.
+func (w *moveWorld) failAlert(e moveEnv, cfg config.Config, st mover.State, l mover.Launch) {
+	now := e.now()
+	n, last := failStreak(notAhead(mover.WithForks(st.LogAll(now.Add(-failMemory))), now), l.SessionID)
+	if n < failAlertAfter || len(st.FailAlertDue([]string{l.SessionID}, now, 7*24*time.Hour)) == 0 {
+		return
+	}
+	name := l.Name
+	if name == "" {
+		name = short(l.SessionID)
+	}
+	text := fmt.Sprintf("Smart Account Switch could not move %s %d times in a row. It waits longer after each try (next not before %s). See %s for the error, or move it by hand with wy move --force.",
+		name, n, last.Add(failBar(n)).Local().Format("15:04"), tildePath(w.home, filepath.Join(st.Dir, "moves.jsonl")))
+	fmt.Fprintln(e.stdout, "alert: "+text)
+	o := moveOutFor(e.dirs, cfg, now)
+	if !o.ready() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	p := record.SwitchNoticePayload{Trigger: record.SwitchNoticeDigest, Episode: "fail:" + strconv.FormatInt(now.UnixMilli(), 10),
+		SinceAt: now.UTC().Format(time.RFC3339), Text: cutText(text)}
+	if err := o.deliver(ctx, p, "Watchyard: a session's move keeps failing", "Smart Account Switch: a session could not be moved"); err != nil {
+		fmt.Fprintln(e.stdout, "failed-move alert not sent: "+err.Error())
+	}
+}
+
 // untrustedFolders is `wy doctor`'s list: the folders of the live sessions the switch may
 // move, per account it may use that does not trust them. It reads the state as a pass does,
 // without the hub.

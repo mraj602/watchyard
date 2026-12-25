@@ -1992,9 +1992,13 @@ failed move, anything of it on the destination is stopped (a launch still runnin
 30 minutes each pass stops a background copy that comes up there late), what it added to its
 transcript there is carried back, and the session is **started again on its own account** (tmux: the same pane; `-p`: the same command line; background: as above);
 under `wy run` the order carries that restart and the wrapper uses it when the moved claude
-fails within a minute. The switch then keeps the session off that account for an hour, and off
-every account after two failed moves in that hour (`wy move --force` still tries). The lease
-is not moved.
+fails within a minute. The switch then keeps the session off that account for an hour. Each
+move stops and restarts the session, so after failures in a row (no move of it that worked
+between them, read from the last 10 days; lines dated over an hour ahead, from before the
+clock was set back, are left out) it is also kept off every account: for 1 h after the
+second, twice as long after each further one, at most 24 h (`wy move --force` still tries). At
+the third failure in a row of an automatic move the owner is told once, as the stale-data alert
+is (`<state>/move/fail-alerts.json`). The lease is not moved.
 
 **Background copies.** `claude --resume <id> --bg` with flags, on an account that keeps the
 session's job (`jobs/<id8>/state.json`), starts a copy ("keeps its own saved options").
