@@ -373,3 +373,23 @@ func TestMCPReturningFolderDoesNotBringBackAnOldDefinition(t *testing.T) {
 		t.Errorf("conflicts %v, want [s]", r.Conflicts)
 	}
 }
+
+// No file of the last synced set takes part any more (those accounts were logged out): the
+// base is the old one, and the folders that are here must not be reset to it.
+func TestMCPBaseOfFoldersThatAreGoneDoesNotWin(t *testing.T) {
+	old, cur := `{"s":{"command":"old"}}`, `{"s":{"command":"new"}}`
+	e := newMCPEnv(t, old, old, cur, cur)
+	all := e.files
+	e.files = all[:2]
+	e.sync()
+	e.files = all[2:]
+	r := e.sync()
+	if len(r.Conflicts) != 0 {
+		t.Errorf("conflicts %v", r.Conflicts)
+	}
+	for i := range e.files {
+		if got := string(e.servers(i)["s"]); !strings.Contains(got, `"new"`) {
+			t.Errorf("folder %d: %s", i, got)
+		}
+	}
+}

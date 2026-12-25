@@ -413,6 +413,12 @@ func (s *Sharer) MCPSync(ctx context.Context, req model.MCPSyncRequest) (model.M
 	} else {
 		bset := serverSet{vals: base.Servers}
 		baseView = bset
+		// The base is current only while a file it was made from still takes part; otherwise the
+		// files that are here know better than it does.
+		current := false
+		for _, f := range files {
+			current = current || known[f.f.StateFile]
+		}
 		names := map[string]bool{}
 		for n := range base.Servers {
 			names[n] = true
@@ -436,17 +442,16 @@ func (s *Sharer) MCPSync(ctx context.Context, req model.MCPSyncRequest) (model.M
 			var votes []vote
 			var late []vote // different definitions from files the base has never seen
 			for _, f := range files {
-				v, in := f.cur.vals[n]
+				_, in := f.cur.vals[n]
 				switch {
 				case !inBase && in:
 					votes = append(votes, vote{f, false, f.cur.canon(n)})
 				case inBase && !in && known[f.f.StateFile] && !f.noKey:
 					votes = append(votes, vote{f, true, "\x00deleted"})
 				case inBase && in && f.cur.canon(n) != bc:
-					_ = v
 					// A file that was not in the last synced set did not "change" the server:
 					// it may simply be old.
-					if known[f.f.StateFile] {
+					if known[f.f.StateFile] || !current {
 						votes = append(votes, vote{f, false, f.cur.canon(n)})
 					} else {
 						late = append(late, vote{f, false, f.cur.canon(n)})
