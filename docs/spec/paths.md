@@ -135,6 +135,7 @@ one folder.
   next/leases/<YYYY-MM-DD>.jsonl  wy account next: the lease ledger, append-only day files (UTC),
                                mode 0600, kept 8 days (setup.md 8.5); wy hook appends launched/ended
   next/leases.lock             held while wy account next reads the ledger, ranks and appends
+  config.lock                  held while a wy command loads, changes and saves config.toml
   next/calibration.json        wy account next: the calibration factors last read from the hub, per seat,
                                mode 0600, used for 7 days when the hub cannot be read (setup.md 8.5)
   next/hub_leases.json         wy account next: other machines' leases last read from the hub, per seat,

@@ -354,6 +354,7 @@ func writeJSONOut(w io.Writer, v any) error {
 
 // moveWorld is one read of the machine for the mover.
 type moveWorld struct {
+	home       string
 	launches   []mover.Launch
 	builtAt    time.Time // wall clock when its state began to be read
 	noHub      bool      // read with --no-hub (a re-check reads the same way)
@@ -397,7 +398,7 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 	built := time.Now()
 	cfg := e.config()
 	now := e.now()
-	w := &moveWorld{builtAt: built, noHub: noHub, targets: map[string]mover.Target{}, keyOfDir: map[string]string{}, labelOfDir: map[string]string{},
+	w := &moveWorld{home: e.home, builtAt: built, noHub: noHub, targets: map[string]mover.Target{}, keyOfDir: map[string]string{}, labelOfDir: map[string]string{},
 		proj: map[string]mover.Projection{}, failedTo: map[string]map[string]bool{}, byID: map[string]mover.Session{}, outScope: map[string]bool{},
 		scope: parseScope(cfg.Account.SmartSwitchScope)}
 	inject, err := loadMoveTest(e.getenv, w.scope)
@@ -600,6 +601,15 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 		}
 	}
 	firstLeases(started, ls2)
+	for _, l := range ls2 {
+		if l.MovedFrom == "" && l.Ended.IsZero() && !l.Dropped(now) && now.Sub(l.At) < mover.GrantWait {
+			g := mover.Grant{Session: l.SessionID, Account: l.Key, At: l.At}
+			if l.ExpectEnd != nil {
+				g.Expected = max(0, l.ExpectEnd.Sub(now))
+			}
+			w.input.Granted = append(w.input.Granted, g)
+		}
+	}
 	expect := laneExpect(lanes, ls2, now)
 	log := st.Log(now.Add(-6 * time.Hour))
 	failed := mover.WithForks(st.Failed(now.Add(-failedBar)))
@@ -725,7 +735,13 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 			a.RateNote = fmt.Sprintf("the readings rose %.1f points/h, over twice the meter's %.1f on %d passes: used the readings", rd, a.Rate, readStreak[a.Key])
 			a.Rate, a.FromReadings = rd, true
 		case a.Rate > 2*rd && a.Rate > 1:
-			a.RateNote = fmt.Sprintf("the meter's %.1f points/h is over twice the readings' %.1f: used the meter", a.Rate, rd)
+			if !a.ReadAt.IsZero() && now.Sub(a.ReadAt) <= params.StaleAfter {
+				a.FarRate = (a.Rate + rd) / 2
+				a.RateNote = fmt.Sprintf("the meter's %.1f points/h is over twice the readings' %.1f: used the meter for %d min, then %.1f (their mean)",
+					a.Rate, rd, int(mover.FarBurnAfter.Minutes()), a.FarRate)
+			} else {
+				a.RateNote = fmt.Sprintf("the meter's %.1f points/h is over twice the readings' %.1f: used the meter", a.Rate, rd)
+			}
 		}
 	}
 	w.sw.ReadStreak = readStreak
@@ -1125,6 +1141,9 @@ func (w *moveWorld) printPlan(out io.Writer, r mover.Result, cfg config.Config) 
 		for _, x := range w.barredNotes(m.Session) {
 			fmt.Fprintln(out, "  not "+x)
 		}
+		if m.Untrusted != "" {
+			fmt.Fprintf(out, "  to let %s take it: %s\n", w.accLabel(m.Untrusted), mover.TrustAdvice(tildePath(w.home, l.CWD), w.accLabel(m.Untrusted)))
+		}
 	}
 	for _, x := range w.warnings {
 		fmt.Fprintln(out, "warning: "+x)
@@ -1174,7 +1193,7 @@ func (w *moveWorld) humanMessage(cfg config.Config, l mover.Launch, t mover.Targ
 // Params.PassWait in all, so the next pass is never blind behind a waiting move.
 func (w *moveWorld) autoPass(e moveEnv, cfg config.Config, st mover.State, release func()) error {
 	for _, x := range mover.Reap(moveHost(e, st), st, e.now()) {
-		fmt.Fprintf(e.stdout, "stopped a copy of %s that the supervisor of %s restarted after its move\n", short(x.SessionID), filepath.Base(x.FromDir))
+		fmt.Fprintf(e.stdout, "stopped a copy of %s that came up on %s after its move\n", short(x.SessionID), filepath.Base(x.FromDir))
 	}
 	if msg := strings.Join(w.pinWarns, "; "); st.Changed("pins-warned", msg) && msg != "" {
 		fmt.Fprintln(e.stdout, "warning: "+msg)
@@ -1217,6 +1236,7 @@ func (w *moveWorld) autoPass(e moveEnv, cfg config.Config, st mover.State, relea
 	}
 	w.pinAlerts(e.stdout, st, r, e.now())
 	w.staleAlert(e, cfg, st, r)
+	w.trustAlert(e, cfg, st, r)
 	w.recordPass(st, r, e.now())
 	w.sw.At, w.sw.Streak, w.sw.Since = e.now(), r.Streak, r.StreakSince
 	if err := st.SaveSwitch(w.sw); err != nil {

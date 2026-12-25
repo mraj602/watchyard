@@ -67,9 +67,10 @@ cannot, and tags are limited to `[A-Za-z0-9_:.-]{0,64}` (5.3).
 - **Dead links.** A network change or a suspend can leave a connection open on one side with
   nothing getting through. A machine's agent therefore pings at least every 60 s (the smaller
   of `ping_s` and 60, by the wall clock, so it pings at once after a resume) and drops the
-  connection when no pong comes within 30 s, then reconnects with the backoff of section 8.
+  connection when no pong comes within 30 s, nor to the pings after that for 60 s in all (one
+  missed pong is not enough: a hub busy with a message is not reading), then reconnects with the backoff of section 8.
   The hub also pings `machine` and `desktop` connections every 60 s and closes one that does
-  not answer within 60 s (4408). Older agents answer these pings, and a newer agent works with
+  not answer for 120 s in the same way (4408). Older agents answer these pings, and a newer agent works with
   an older hub. A side that is busy handling a message, and so is not reading, is not counted
   as silent.
 - **One connection per device.** A new authenticated connection closes the old one with 4409

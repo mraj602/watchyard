@@ -589,6 +589,14 @@ func rankLanes(in Input, p LaneParams) (Result, error) {
 		}
 		ls = append(ls, ll)
 	}
+	// --account names a folder: it stands for its account, not another folder of the same one.
+	for _, g := range groups {
+		for _, i := range g.idxs {
+			if in.OnlyDir != "" && cands[i].Dir == in.OnlyDir {
+				g.rep = i
+			}
+		}
+	}
 	nLocal := len(ls)
 	for _, g := range groups {
 		rep := cands[g.rep]
@@ -731,7 +739,8 @@ func rankLanes(in Input, p LaneParams) (Result, error) {
 		scalePins(&accts[i], p, now)
 	}
 	lin := LaneInput{Now: now, Params: p, Mover: in.Mover, Accounts: accts, Leases: ls, N: n, SIDs: in.SIDs, Urgent: in.Urgent,
-		Stats: measureLanes(in.Leases, ls[:nLocal], ls[nLocal:], f5Of, res.Model, now), Expect: in.Expect, HubDown: in.HubDown, Expects: in.Expects}
+		Stats: measureLanes(in.Leases, ls[:nLocal], ls[nLocal:], f5Of, res.Model, now), Expect: in.Expect, HubDown: in.HubDown, Expects: in.Expects,
+		Only: in.Only, Exclude: in.Exclude}
 	if in.OnLanes != nil {
 		in.OnLanes(lin)
 	}

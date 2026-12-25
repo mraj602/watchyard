@@ -6,40 +6,6 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
-### Fixed
-
-- **A moved session no longer lives in the timer service's cgroup** (setup.md 8.6, Own scope):
-  on Linux it starts in its own systemd scope, and the timer service no longer sets `Nice=10`.
-
-- **A pinned session keeps its pin when moved** (setup.md 8.6, Pinned sessions): Watchyard
-  keeps it in its own state until the session ends or you pin it again in Claude Code, and the
-  move note and `wy move --list` say so.
-
-- **A moved background session is continued, not copied** (setup.md 8.6, Background copies):
-  where the new account keeps its job, it is resumed without flags; a copy claude still
-  starts is followed as the session.
-
-- **`wy move` no longer records a move as done when the session never resumed** (setup.md 8.6,
-  Confirmed). The resume is confirmed; on failure the move is logged as failed with the
-  reason, the session is started again on its own account, and the switch keeps it off that
-  account for an hour.
-
-- **A moved `claude -p` session is no longer refused as "started with another account"**
-  (setup.md 8.6, Account switch). New key `account.move_allow_account_switch` (`off`,
-  `same-org` default, `any`) says when the resume passes `--allow-account-switch`; an account
-  it does not allow is not a destination. To move `-p` sessions across organisations, set
-  `any`.
-
-- **`wy move`: a destination that does not trust the workspace is refused before the session
-  is stopped** (setup.md 8.6, Trust). The switch and a move by hand no longer write the new
-  account's `.claude.json` to carry trust over: trust the folder there once yourself.
-
-- **Smart Account Switch: a finished session is not moved** (setup.md 8.6, Finished sessions),
-  neither off an account over its cap nor by a drain pull.
-
-- **Smart Account Switch: a young session with no lease is no longer moved** (setup.md 8.6,
-  Young sessions). Its age now also comes from its transcript's first line.
-
 ### Added
 
 - **Android: smaller APKs, one per CPU type** (phone.md P13, P16). A phone release holds
@@ -47,6 +13,25 @@ All notable changes to Watchyard are recorded here. The format follows
   universal APK. The hub mirrors all of them and the in-app updater takes the one for the phone,
   else the universal one; older apps and hubs keep using the universal APK. Every file is held
   to the same checksum and signing-certificate checks (#18).
+
+## [1.4.0] - 2026-12-22
+
+Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.
+
+**Updating:** update the hub first, then the machines (`wy update`), then the plugin. The hub
+copies its database before it migrates (schema 21 to 28), so it needs free disk space of about the
+database's size. An older `wy` can't open the new database; to go back, restore that copy.
+
+### Added
+
+- **`wy account next --account <label>` and `--exclude <label,label>`** (setup.md 8.5, Flags).
+  `--account` now places a Claude session on that account or on none (its reason, exit 4); it
+  was ignored and another account was leased. `--exclude` leaves accounts out of the pick.
+- **Desktop app for Intel Macs** (#17): releases carry an x64 dmg next to the arm64 one.
+- **Light, dark or system theme** (#16): Settings → Appearance on the board and in the desktop
+  app, kept per device, System by default.
+- **Desktop notification categories.** App settings → Notifications has the phone's kinds
+  (Sessions, Limits, Account switch, Drain, Usage notices, Machines), each on by default.
 - **Agents: task-kind advice, `wy fit`, `wy bench run` and a providers hook line**
   (docs/providers.md, Routing facts, fit and bench). `wy account next --task-kind <kind>` adds
   a facts-only `advice` block per provider and model; `--provider grok|agy --exec -- <prompt>`
@@ -115,84 +100,6 @@ All notable changes to Watchyard are recorded here. The format follows
   weekly aim and the ceiling of the switch's weekly cap for it; the picker's weekly aim, the
   owner-drain end check and the switch's caps all follow them, so an owner drain can fill the
   week to 100 now instead of only in the last 6 hours. The defaults keep today's behaviour.
-
-### Changed
-
-- Go modules updated: coder/websocket 1.8.16, golang.org/x/sys 0.51.0, golang.org/x/term
-  0.48.0, modernc.org/sqlite 1.64.0.
-- Desktop app: Electron 45.4.1, electron-builder 26.18.0, playwright-core 1.65.1, cross-spawn
-  7.1.2; the build tool's `tar` is held at 8.0.5, which fixes its published advisories.
-- CI: pinned actions and pyyaml 6.0.4 updated.
-- Android app: Expo SDK 57 patch updates (expo 57.0.34, expo-router 57.0.32 and the matching
-  modules), and newer node-forge, ws, terser and cross-spawn. React stays at 19.2.3 to match
-  React Native 0.86.
-
-### Fixed
-
-- `wy tick` removes temporary files older than a day that a killed write left in the state folder.
-- **Peers: no rows for Grok and Antigravity accounts.** Settings → Peers listed them in the
-  account matrix although they cannot be peers.
-- `GET /v1/usage`, which the launcher's account picker reads, finds recent limit samples by
-  time instead of reading each account's whole history, so it answers faster on a large hub.
-- A session's refold decodes only its own items of a slot's session lists, so long-lived
-  sessions slow ingest less.
-- `wy hub retention <age>` (off by default) has the hub prune old raw data once a day. `wy hub
-  prune` now deletes in small batches so ingest goes on, keeps the analytics sums, and its
-  `--dry-run` shows records by kind and size; it lists the copies made before migrations.
-- Long analytics ranges load on a large hub: token rows are also summed per 15 minutes,
-  session, seat, model and project (hub migration 0028), and the rows already there are summed
-  in small batches after the upgrade while ingest goes on.
-- A link left half-dead by a network change or a suspend is noticed: the agent pings at least
-  every 60 s and reconnects when no pong comes in 30 s, and the hub drops a machine that does
-  not answer its ping.
-- `wy update` says the hub or agent service is not running instead of "restarted" when the
-  installed unit is stopped (#20).
-- `wy agent enable` restarts an agent that is already running, so a link that stopped after three
-  4401 closes connects with the newly registered keys (#25).
-- `wy peers status` kept showing `queued` for a message another machine had delivered (inside
-  a session the final status was left out, at a terminal both lines showed): it now shows one
-  line per message with its outcome.
-- A `bypassPermissions` session that is working no longer shows `needs_permission`: the bare
-  `PermissionRequest` event is ignored in that mode (a real prompt still sets the state through
-  its notification), and a session list that says `busy` clears a stale `needs_permission`.
-- Headless sessions started with `-n`/`--name` could show in `wy peers` under their folder's
-  name until the hub got a session list: the hook now sends the name from Claude Code's
-  session registry, so the hub names them from their first event.
-- `wy peers send` to a session that is no longer under that address says what happened: a
-  session id from before a move resumed it under a new one reaches it (on its own machine), an
-  ended session is `target_gone` ("has ended"), and when the hub cannot be asked (also: the
-  agent is not running) it says so instead of "no session matches". The hub answers the new
-  optional `peers_list` field `find`; an older hub ignores it.
-- CI: the Windows setup end-to-end job no longer needs `unzip`, which the runner's Git Bash
-  does not have.
-- **Smart Account Switch: no move onto an account just before its 5-hour reset that its next
-  window cannot hold** (setup.md 8.6, Destination near its reset). A destination resetting
-  within 30 minutes was judged only to its reset, so any burn fit (live: claude-7, resetting at
-  01:30, took 43 points/h of lanes at a projected 64%, was "5h projected 170%" after the reset
-  and the lanes moved off again). It must now also fit the window after the reset; pulls too.
-- **Smart Account Switch: a forked session keeps its move history** (setup.md 8.6). When Claude
-  Code resumed a moved session under a new id (`resumed_as` in moves.jsonl), the new id had no
-  history, so the cooldown, no-return, young-gate age and chain did not apply: a session moved at
-  19:36 was pulled again at 19:46. The move log now treats the old and new id as one session.
-
-- **Smart Account Switch: a background move records what its launch did** (setup.md 8.6).
-  The `claude --bg --resume` launch used to run with its output discarded and its exit
-  status ignored, so a failed launch left a move logged as a success, and a session Claude
-  Code resumed under a new session id (live 2026-11-26: `5c0f0b81` went on as `3c4dbb08`,
-  which looked like a move whose resume never ran) left no trace. The launch's output now goes
-  to `move/logs/<session>.log`, its failure is the move's `error`, and `moves.jsonl` gets
-  `resumed_as` (the new session id) or `warn` (no resumed session seen on the new account
-  within 15 s). `wy move --digest` shows both and lists failed moves.
-
-- **Smart Account Switch: in/out churn on a draining account** (setup.md 8.6). A move into an
-  owner-drained account now leaves it `account.move_drain_dest_margin` (default 2) points under
-  its caps, so a filled drain no longer re-triggers on the next pass's drift (the source side
-  keeps no margin). A 5-hour move is skipped when the projected hit is within
-  `account.move_reset_skip_min` (default 10) minutes of that window's reset: a stall costs at
-  most that, a mid-turn move a kill and an uncached re-read. A limit reached now is unchanged.
-
-### Added
-
 - **Switches log on the board** (setup.md 8.6, Switch log; record.md 4.13). The board has a
   Switches page with every move of a session to another account on every machine, newest first:
   time, machine, session (a link to its page) and how it ran, account left and entered,
@@ -315,6 +222,39 @@ All notable changes to Watchyard are recorded here. The format follows
   old account's supervisor restarted (found in end-to-end tests: one came back 6 s after the
   resume).
 
+### Changed
+
+- **Smart Account Switch needs the session's folder to be trusted on the account it moves to**
+  (`claude -p` sessions excepted). Watchyard no longer carries that trust over, so an account
+  where you never opened the folder is not used, and a session with no other account stays
+  where it is. Open `claude` once in the folder on that account and accept. The switch sends a
+  notice naming the folder and account, `wy move --plan` shows it, and `wy doctor` lists the
+  folders (setup.md 8.6, Trust).
+- Go modules updated: coder/websocket 1.8.16, golang.org/x/sys 0.51.0, golang.org/x/term
+  0.48.0, modernc.org/sqlite 1.64.0.
+- Desktop app: Electron 45.4.1, electron-builder 26.18.0, playwright-core 1.65.1, cross-spawn
+  7.1.2; the build tool's `tar` is held at 8.0.5, which fixes its published advisories.
+- CI: pinned actions and pyyaml 6.0.4 updated.
+- Android app: Expo SDK 57 patch updates (expo 57.0.34, expo-router 57.0.32 and the matching
+  modules), and newer node-forge, ws, terser and cross-spawn. React stays at 19.2.3 to match
+  React Native 0.86.
+- `wy status` marks background sessions that Claude Code ended for being idle
+  (`ended:idle-retired`, with a line on how to respawn and pin them) and pinned ones
+  (`done (pinned)`); `--json` gains `background`, `pinned` and `retired_idle_at`. It reads
+  Claude Code's job files read-only and best-effort; the hub and the board do not show this yet.
+- `wy peers tag add` notes when the session is an unpinned Claude Code background session:
+  Claude Code ends those after about 1 to 8 idle hours and the tag goes with them, so ask the
+  user to pin it (`claude agents`, Ctrl+T).
+- The SessionStart context also tells a session, when this machine has more than one logged-in
+  account, to let `wy account next --session-id <uuid> --exec -- claude <args>` choose the
+  account of any session it starts, whether or not peers are on.
+- The SessionStart paragraph is rewritten: a one-line header (`wy status`), the peers sentence
+  (now with the pinning rule for tag holders) and the account-picker sentence, each under its
+  own condition; nothing is printed when neither applies.
+- A tag send with no holder (`no_holder`, still exit 3) and `wy peers list --tag` with none add
+  that a holder may have been ended by Claude Code for idleness, and how to pin and respawn it.
+  The peers skill states the same rule.
+
 ### Removed
 
 - **Manual pinning** (owner decision: pins come from Claude Code only). `wy move --pin-account`
@@ -324,6 +264,132 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
+- A hub prune stopped half way could count resent usage twice.
+- A refold after a prune no longer drops a session's older history.
+- Command lines of moved sessions are no longer written to the system journal.
+- Two accounts with an unknown organisation are no longer treated as the same organisation.
+- A failed move no longer sends the command line or launch output to the hub.
+- A move that is given up no longer leaves the session running on both accounts.
+- `wy run`: going back after a failed move keeps the work done and does not restart a closed
+  terminal.
+- A slow link between hub and machine is no longer dropped after one missed reply.
+- A git worktree of a trusted repository counts as trusted when choosing where to move.
+- The hub takes in token counts with less work, which shows on a small, slow machine.
+- **A drain no longer runs its week past the aim** (setup.md 8.5 and 8.6). The switch counts the
+  lanes committed to a draining account up to its weekly reset, not only 5 hours ahead, before it
+  pulls or moves a session there; an over pick stops at the drain's aim, not at the hard limit.
+- **A moved session no longer lives in the timer service's cgroup** (setup.md 8.6, Own scope):
+  on Linux it starts in its own systemd scope, and the timer service no longer sets `Nice=10`.
+- **A pinned session keeps its pin when moved** (setup.md 8.6, Pinned sessions): Watchyard
+  keeps it in its own state until the session ends or you pin it again in Claude Code, and the
+  move note and `wy move --list` say so.
+- **A moved background session is continued, not copied** (setup.md 8.6, Background copies):
+  where the new account keeps its job, it is resumed without flags; a copy claude still
+  starts is followed as the session.
+- **`wy move` no longer records a move as done when the session never resumed** (setup.md 8.6,
+  Confirmed). The resume is confirmed; on failure the move is logged as failed with the
+  reason, the session is started again on its own account, and the switch keeps it off that
+  account for an hour.
+- **A moved `claude -p` session is no longer refused as "started with another account"**
+  (setup.md 8.6, Account switch). New key `account.move_allow_account_switch` (`off`,
+  `same-org` default, `any`) says when the resume passes `--allow-account-switch`; an account
+  it does not allow is not a destination. To move `-p` sessions across organisations, set
+  `any`.
+- **`wy move`: a destination that does not trust the workspace is refused before the session
+  is stopped** (setup.md 8.6, Trust). The switch and a move by hand no longer write the new
+  account's `.claude.json` to carry trust over: trust the folder there once yourself.
+- **Smart Account Switch: a finished session is not moved** (setup.md 8.6, Finished sessions),
+  neither off an account over its cap nor by a drain pull.
+- **Smart Account Switch: a young session with no lease is no longer moved** (setup.md 8.6,
+  Young sessions). Its age now also comes from its transcript's first line.
+- `wy tick` removes temporary files older than a day that a killed write left in the state folder.
+- **Board analytics no longer sits on "Loading…"** when the hub is slow or fails: it says the hub
+  is still working, offers Cancel, and on failure shows the reason with Retry.
+- **Desktop: a confirm dialog could close as soon as it opened**, when a state update sent
+  just before it arrived late.
+- **Peers: no rows for Grok and Antigravity accounts.** Settings → Peers listed them in the
+  account matrix although they cannot be peers.
+- `GET /v1/usage`, which the launcher's account picker reads, finds recent limit samples by
+  time instead of reading each account's whole history, so it answers faster on a large hub.
+- A session's refold decodes only its own items of a slot's session lists, so long-lived
+  sessions slow ingest less.
+- `wy hub retention <age>` (off by default) has the hub prune old raw data once a day. `wy hub
+  prune` now deletes in small batches so ingest goes on, keeps the analytics sums, and its
+  `--dry-run` shows records by kind and size; it lists the copies made before migrations.
+- Long analytics ranges load on a large hub: token rows are also summed per 15 minutes,
+  session, seat, model and project (hub migration 0028), and the rows already there are summed
+  in small batches after the upgrade while ingest goes on.
+- A link left half-dead by a network change or a suspend is noticed: the agent pings at least
+  every 60 s and reconnects when no pong comes in 30 s, and the hub drops a machine that does
+  not answer its ping.
+- `wy update` says the hub or agent service is not running instead of "restarted" when the
+  installed unit is stopped (#20).
+- `wy agent enable` restarts an agent that is already running, so a link that stopped after three
+  4401 closes connects with the newly registered keys (#25).
+- `wy peers status` kept showing `queued` for a message another machine had delivered (inside
+  a session the final status was left out, at a terminal both lines showed): it now shows one
+  line per message with its outcome.
+- A `bypassPermissions` session that is working no longer shows `needs_permission`: the bare
+  `PermissionRequest` event is ignored in that mode (a real prompt still sets the state through
+  its notification), and in that mode a session list that says `busy`
+  clears a stale `needs_permission`.
+- Headless sessions started with `-n`/`--name` could show in `wy peers` under their folder's
+  name until the hub got a session list: the hook now sends the name from Claude Code's
+  session registry, so the hub names them from their first event.
+- `wy peers send` to a session that is no longer under that address says what happened: a
+  session id from before a move resumed it under a new one reaches it (on its own machine), an
+  ended session is `target_gone` ("has ended"), and when the hub cannot be asked (also: the
+  agent is not running) it says so instead of "no session matches". The hub answers the new
+  optional `peers_list` field `find`; an older hub ignores it.
+- CI: the Windows setup end-to-end job no longer needs `unzip`, which the runner's Git Bash
+  does not have.
+- **An Off account is named when you aim at it**: `wy run` in its folder prints one line and goes
+  on; `wy account next --account` says it is off.
+- **The switch no longer moves a session onto a protected account hours before its hit** while an
+  aggressive account can still hold it well past that hit: it waits and moves when the hit is near.
+- **The switch no longer stretches a short burst over a whole window.** When the token meter reads
+  over twice the usage readings' slope, projections use the meter for 30 minutes and then the mean
+  of the two.
+- **Two commands that change `config.toml` at the same moment no longer lose one change** (`wy
+  account mode`, `drain`, `wy config set` and the others): each loads, changes and saves it under
+  one lock.
+- **`wy account next`: no lane just before a 5-hour reset that it would outlive over the cap**
+  (setup.md 8.5). A draining account's raised ceiling near its reset is now only for lanes
+  that end before it.
+- **`wy account next`: an account that was full when last read is not eligible** (setup.md 8.6,
+  Stale data). With a stale reading at or over the 5-hour or weekly limit and that window not
+  reset since, the account takes no lane until a new reading, and `--explain` says why.
+- **`wy account next`: lanes no longer pile onto a draining account past its aim** (setup.md
+  8.5, No stalling). An account held only by a soft limit (drain capacity, burst cap, protected
+  gate) skipped the switch's projection, so many lanes started at once could push it far over;
+  now such a pick must pass it too.
+- **Switch: a destination keeps real headroom** (setup.md 8.6, Destination). Burn on its way
+  to an account (a moved session still restarting, a lane just leased) counts there, and among
+  aggressive accounts one that keeps 15 points under its caps goes before one that only just
+  fits, so a moved session is not moved again minutes later.
+- **Smart Account Switch: no move onto an account just before its 5-hour reset that its next
+  window cannot hold** (setup.md 8.6, Destination near its reset). A destination resetting
+  within 30 minutes was judged only to its reset, so any burn fit (live: claude-7, resetting at
+  01:30, took 43 points/h of lanes at a projected 64%, was "5h projected 170%" after the reset
+  and the lanes moved off again). It must now also fit the window after the reset; pulls too.
+- **Smart Account Switch: a forked session keeps its move history** (setup.md 8.6). When Claude
+  Code resumed a moved session under a new id (`resumed_as` in moves.jsonl), the new id had no
+  history, so the cooldown, no-return, young-gate age and chain did not apply: a session moved at
+  19:36 was pulled again at 19:46. The move log now treats the old and new id as one session.
+- **Smart Account Switch: a background move records what its launch did** (setup.md 8.6).
+  The `claude --bg --resume` launch used to run with its output discarded and its exit
+  status ignored, so a failed launch left a move logged as a success, and a session Claude
+  Code resumed under a new session id (live 2026-11-26: `5c0f0b81` went on as `3c4dbb08`,
+  which looked like a move whose resume never ran) left no trace. The launch's output now goes
+  to `move/logs/<session>.log`, its failure is the move's `error`, and `moves.jsonl` gets
+  `resumed_as` (the new session id) or `warn` (no resumed session seen on the new account
+  within 15 s). `wy move --digest` shows both and lists failed moves.
+- **Smart Account Switch: in/out churn on a draining account** (setup.md 8.6). A move into an
+  owner-drained account now leaves it `account.move_drain_dest_margin` (default 2) points under
+  its caps, so a filled drain no longer re-triggers on the next pass's drift (the source side
+  keeps no margin). A 5-hour move is skipped when the projected hit is within
+  `account.move_reset_skip_min` (default 10) minutes of that window's reset: a stall costs at
+  most that, a mid-turn move a kill and an uncached re-read. A limit reached now is unchanged.
 - **Pace follows the recent burn.** The board's pace line projected the whole window's average
   rate, so a late burst was missed (weekly 89% with 35 minutes left, burning 9 points an hour,
   showed "~89% at reset" instead of ~94%). The projection and the time it fills now use the slope
@@ -340,7 +406,6 @@ All notable changes to Watchyard are recorded here. The format follows
 - **A by-hand move's note no longer gives the switch's reason.** It reads "This session was
   moved by hand by the owner from claude-6 to claude-2 at 14:05" (path and organisation note as
   before), with no projection ("would hit 100% ... P5 181%").
-
 - **Expiring protected room went unused** (live: protected claude-5 at 85% of its week, an hour
   before its reset, 5 hours unused, took nothing: the switch's protected weekly cap 80 bounded its
   drain). Within `account.move_expiring_h` (default 3) hours of a protected account's weekly reset
@@ -375,14 +440,12 @@ All notable changes to Watchyard are recorded here. The format follows
   `--` stops `wy move`, `wy connect`, `wy keys`, `wy peers` and `wy hub` commands before they act;
   `wy config set` refuses a `--word` it does not know as a value; `wy outbox append` and `wy
   machine list` refuse extra arguments.
-
 - **The switch moved a session that burned nothing** (live on pre5: a mid-turn lane at 0.0
   points/h moved with a 4.6 points/h one). A running session is a candidate only when its own
   burn is at least `account.move_min_burn` (default 1 point/h); a session under
   `move_young_min` never is; the greedy stops at a pick that would not lower the projection.
 - Move notes, reasons, lane notices and pin alerts name the day of a reset or hit time over
   24 hours away ("before its Thu 03:30 reset", not "before its 03:30 reset").
-
 - **New lanes placed where the switch moves them off** (live on pre4.1: four lanes leased to
   claude-3 at 81-83% of its week, each moved off 4-20 minutes later). The lanes picker's drain,
   at-risk test and rank now aim at the switch's caps less the pin reserve (claude-3 with 2 pins
@@ -432,7 +495,6 @@ All notable changes to Watchyard are recorded here. The format follows
 - `wy account next --exec -- claude --bg ...` binds the lease to the session the supervisor
   started (claude ignores `--session-id` with `--bg`) instead of to an id no session has, and no
   longer hangs when `claude --bg` starts the supervisor.
-
 - A session resumed under another account (`CLAUDE_CONFIG_DIR=<other> claude --resume <id>`)
   now follows it: the hub, `wy status` and the board re-attribute it to the new account from its
   first live record there (a hook event or a complete `claude agents` list) instead of keeping it
@@ -444,6 +506,9 @@ All notable changes to Watchyard are recorded here. The format follows
 - Grok sessions are peers: they appear in `wy peers list` as `<name>@grok.<machine>` and take
   `wy peers send` (injected when idle, queued when busy). `wy grok list|adopt|forget|usage`,
   and Grok plan and session usage in `wy account list`. `wy account next` ignores Grok.
+- A folder logged in again with `/login` inside a running session now reports its new login on
+  the next hook event, so the hub gives the new account its folder label at once instead of
+  showing it unlabelled until the next session starts.
 
 ## [1.3.2] - 2026-11-24
 
@@ -477,25 +542,6 @@ All notable changes to Watchyard are recorded here. The format follows
   typical estimate errors) this cuts lanes running past a weekly reset in the long-lanes pattern
   from 4.2 to 0.9 per week (the old round robin: 1.5).
 - Leases record `drain` and `finish_by` in the ledger and in `account_lease` records.
-- `wy status` marks background sessions that Claude Code ended for being idle
-  (`ended:idle-retired`, with a line on how to respawn and pin them) and pinned ones
-  (`done (pinned)`); `--json` gains `background`, `pinned` and `retired_idle_at`. It reads
-  Claude Code's job files read-only and best-effort; the hub and the board do not show this yet.
-- `wy peers tag add` notes when the session is an unpinned Claude Code background session:
-  Claude Code ends those after about 1 to 8 idle hours and the tag goes with them, so ask the
-  user to pin it (`claude agents`, Ctrl+T).
-- The SessionStart context also tells a session, when this machine has more than one logged-in
-  account, to let `wy account next --session-id <uuid> --exec -- claude <args>` choose the
-  account of any session it starts, whether or not peers are on.
-
-### Changed
-
-- The SessionStart paragraph is rewritten: a one-line header (`wy status`), the peers sentence
-  (now with the pinning rule for tag holders) and the account-picker sentence, each under its
-  own condition; nothing is printed when neither applies.
-- A tag send with no holder (`no_holder`, still exit 3) and `wy peers list --tag` with none add
-  that a holder may have been ended by Claude Code for idleness, and how to pin and respawn it.
-  The peers skill states the same rule.
 
 ## [1.3.1] - 2026-11-23
 
@@ -627,11 +673,6 @@ All notable changes to Watchyard are recorded here. The format follows
   `baseline`) had neither Seen nor the ⋯ menu on the board, in the desktop app and on the
   phone, so they could never be dismissed. The read API now carries their skipped alert as the
   session's `alert`, and Seen on them works; Snooze stays for alerts that can still push.
-### Fixed
-
-- A folder logged in again with `/login` inside a running session now reports its new login on
-  the next hook event, so the hub gives the new account its folder label at once instead of
-  showing it unlabelled until the next session starts.
 
 ## [1.0.0] - 2026-10-24
 
@@ -701,7 +742,9 @@ The first public version. Everything below is new.
   itself does, instead of the full build number. claude.ai's Claude Code section kept asking to
   verify the device again, because the string was unusual and changed with every Electron update.
 
-[Unreleased]: https://github.com/mraj602/watchyard/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/mraj602/watchyard/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/mraj602/watchyard/compare/v1.3.2...v1.4.0
+[1.3.2]: https://github.com/mraj602/watchyard/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/mraj602/watchyard/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/mraj602/watchyard/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/mraj602/watchyard/compare/v1.0.0...v1.2.0

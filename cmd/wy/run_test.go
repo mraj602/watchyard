@@ -75,3 +75,44 @@ func TestClaudeShim(t *testing.T) {
 		t.Error("shim not removed")
 	}
 }
+
+// A moved claude that fails at once goes back to its own account with what it did meanwhile,
+// also when its command does not start; not when it was told to end (the terminal closed).
+func TestRunWrapperFallback(t *testing.T) {
+	for _, c := range []struct {
+		name, script string // what the moved claude does ("" = its command is missing)
+		code         int
+		back         string // the transcript its own account has then
+	}{
+		{"fails", `echo there >> "$T"; exit 7`, 4, "here\nthere\n"},
+		{"missing", "", 4, "here\n"},
+		{"hangup", `kill -HUP $PPID; sleep 5; exit 7`, 129, "here\n"},
+	} {
+		st := mover.NewState(t.TempDir())
+		home := t.TempDir()
+		a, b := filepath.Join(home, "a"), filepath.Join(home, "b")
+		own, moved := filepath.Join(a, "projects", "-w", "s1.jsonl"), filepath.Join(b, "projects", "-w", "s1.jsonl")
+		if err := os.MkdirAll(filepath.Dir(own), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(own, []byte("here\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("T", moved)
+		argv := []string{"sh", "-c", c.script}
+		if c.script == "" {
+			argv = []string{filepath.Join(home, "no-such-launcher")}
+		}
+		if err := st.WriteOrder(os.Getpid(), mover.RunOrder{SessionID: "s1", FromDir: a, ConfigDir: b, Argv: argv,
+			Fallback: &mover.RunOrder{SessionID: "s1", ConfigDir: a, Argv: []string{"sh", "-c", "exit 4"}}}); err != nil {
+			t.Fatal(err)
+		}
+		var errOut bytes.Buffer
+		if code, err := wrap(st, []string{"true"}, os.Environ(), &errOut); err != nil || code != c.code {
+			t.Errorf("%s: %d %v %q", c.name, code, err, errOut.String())
+		}
+		if got, _ := os.ReadFile(own); string(got) != c.back {
+			t.Errorf("%s: its own account has %q", c.name, got)
+		}
+	}
+}

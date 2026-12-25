@@ -225,10 +225,12 @@ type TransitionRow struct {
 }
 
 // AppendTransitions adds transitions after the session's existing ones; with replace, the
-// existing ones are deleted first (refold).
+// existing ones are deleted first (refold), but for those whose record was pruned: a refold
+// cannot make them again.
 func (tx *Tx) AppendTransitions(id string, ts []TransitionRow, replace bool) error {
 	if replace {
-		if _, err := tx.exec(`DELETE FROM session_transition WHERE session_id = ?`, id); err != nil {
+		if _, err := tx.exec(`DELETE FROM session_transition WHERE session_id = ?
+			AND (record_id IS NULL OR EXISTS (SELECT 1 FROM record r WHERE r.id = record_id))`, id); err != nil {
 			return err
 		}
 	}
@@ -288,6 +290,14 @@ func (tx *Tx) SessionIDs() ([]string, error) {
 		out = append(out, id)
 	}
 	return out, rows.Err()
+}
+
+// FirstSummedAt is the ts of a session's oldest reply in token_rollup, which also knows the
+// replies whose rows and records were pruned (0: none).
+func (tx *Tx) FirstSummedAt(id string) (int64, error) {
+	var at int64
+	err := tx.queryRow(`SELECT coalesce(min(first_ts), 0) FROM token_rollup WHERE session_id = ?`, id).Scan(&at)
+	return at, err
 }
 
 // SetSessionStart replaces started_at (0 = unknown, NULL). Only wy hub refold uses it:

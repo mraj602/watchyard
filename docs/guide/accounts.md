@@ -193,6 +193,10 @@ each printed folder with `claude --session-id <its uuid>` (or one at a time with
 and when it exits 4 wait instead of starting the rest anyway. Exit 3 means a session id was
 already used: make new ones.
 
+To choose yourself: `wy account next --account claude-3` places on that account or exits 4 with
+the reason, and `--exclude claude-3,claude-4` leaves accounts out of the pick (a reviewer that
+must not run on the author's account).
+
 ## Moving running sessions (Smart Account Switch)
 
 Off by default. When it is on, `wy tick` checks every minute whether an account will reach its

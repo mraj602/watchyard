@@ -34,7 +34,9 @@ func scopePrefix() []string {
 	if err != nil {
 		return nil
 	}
-	base := []string{bin, "--user", "--scope", "--collect", "--quiet"}
+	// Without a description systemd logs the whole command line to the journal: prompts, MCP
+	// configs with tokens.
+	base := []string{bin, "--user", "--scope", "--collect", "--quiet", "--description=Watchyard: a moved session"}
 	// --expand-environment=no (systemd 254 on) keeps a "$" in a prompt as it is; an older
 	// systemd-run does not know the flag and never expands in a scope.
 	for _, p := range [][]string{append(slices.Clone(base), "--expand-environment=no", "--"), append(slices.Clone(base), "--")} {

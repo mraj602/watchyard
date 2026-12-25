@@ -29,6 +29,10 @@ for tasks that are simple, short, well-bounded or don't need Claude, pick a ligh
 when the task is easy, review the result, and record the job with `--task-kind`.
 `wy account next --provider grok|agy` prints just that provider's entry.
 
+For Claude, `--account <label>` places on that account or exits 4 with why, and
+`--exclude <label,label>` leaves accounts out, for example when a reviewer must not run on the
+builder's account.
+
 ## Launching
 
 `wy account next` launches a Grok or agy job itself only when the owner set

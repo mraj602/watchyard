@@ -384,7 +384,10 @@ type LaneInput struct {
 	HubDown bool
 	// Mover: Smart Account Switch's caps while it is on (nil: off).
 	Mover *MoverView
-	cur   LaneExpect // the estimate of the lane being placed (RankLanes)
+	// Only and Exclude: --account and --exclude, by account key (leftOut).
+	Only    string
+	Exclude map[string]bool
+	cur     LaneExpect // the estimate of the lane being placed (RankLanes)
 	// prior are picks of the same batch already made by earlier calls (tests that rank a
 	// batch one pick at a time).
 	prior []LanePick
@@ -674,6 +677,30 @@ func laneLive(acc LaneAccount, c cleanSample, now time.Time, p LaneParams, lease
 	st.hM = math.Min(math.Max(h+m5part+g5+math.Max(0, acc.Extra5), 0), 100)
 	st.wM = math.Min(math.Max(w+add7+g7+math.Max(0, acc.Extra5)/ratio, 0), 100)
 	return st
+}
+
+// fullAtLastReading names the window whose level in acc's last reading is at or over its
+// limit while that window has not reset since ("5h 100%, cap 95%"; "" none).
+func (p LaneParams) fullAtLastReading(acc LaneAccount, c cleanSample, now time.Time) string {
+	w, h, _ := c.effective(now) // a window that reset since the reading counts 0
+	lim7, lim5 := p.limits(acc)
+	switch {
+	case h >= lim5:
+		return fmt.Sprintf("5h %s%% (cap %s%%)", f0(h), f0(lim5))
+	case c.weekly != nil && w >= lim7:
+		return fmt.Sprintf("7d %s%% (cap %s%%)", f0(w), f0(lim7))
+	}
+	return ""
+}
+
+// ordinary5 is acc's 5-hour cap without what a drain adds near a reset: the hard limit (no
+// higher than the switch's cap, less the pin reserve), and an aggressive account's own cap_5h.
+func (p LaneParams) ordinary5(acc LaneAccount) float64 {
+	_, h5 := p.hard(acc)
+	if _, lim5 := p.limits(acc); !acc.Protected && lim5 < h5 {
+		return lim5
+	}
+	return h5
 }
 
 // limits of an account: weekly limit (aggressive) or target (protected), and the 5-hour
@@ -1048,9 +1075,28 @@ func RankLanes(in LaneInput) (LaneResult, error) {
 						soft = hardOK && v.h < p.Backstop5h
 					}
 				}
+				// A lane that outlives the 5-hour window must fit under the ordinary cap until the
+				// reset: what a draining account's caps gain near a reset is for lanes that end
+				// before it.
+				if (!skip || soft) && len(v.unknown) == 0 && !acc.Ignores5h() && v.fiveRst.After(now) {
+					sl := p.switchLane(lr, lclass, ldur, in.Stats)
+					if t5 := v.fiveRst.Sub(now); sl.dur > t5 {
+						limit := p.ordinary5(acc)
+						if f := v.hM + sl.rate*t5.Hours(); f > limit {
+							skip, level, capped, soft = true, 3, false, false
+							why = fmt.Sprintf("5h %s%%: a lane of %s min outlives the reset in %s min and would be at %s%% by then, over its cap %s%%",
+								f0(v.hM), f0(sl.dur.Minutes()), f0(math.Ceil(t5.Minutes())), f0(f), f0(limit))
+							t := v.fiveRst
+							fwdFree = &t
+						}
+					}
+				}
 				// The switch's projection (setup.md 8.5): with this lane's burn added, the account
 				// must stay under the caps at which Smart Account Switch would move a session off.
-				if in.Mover != nil && !skip && len(v.unknown) == 0 {
+				// An account held only by a soft limit (soft) is checked too: the lanes that
+				// pile onto a draining account after its capacity is used must stop where the
+				// switch would move them off again.
+				if in.Mover != nil && (!skip || soft) && len(v.unknown) == 0 {
 					// The new lane at the measured lane burn (setup.md 8.5, The switch's projection):
 					// a size class's cost over its wall time is the average of lanes mostly idle.
 					sl := p.switchLane(lr, lclass, ldur, in.Stats)
@@ -1088,7 +1134,13 @@ func RankLanes(in LaneInput) (LaneResult, error) {
 			if in.Mover != nil && in.Mover.StaleMin > 0 && !v.noTS && len(v.unknown) == 0 && v.ageMin > in.Mover.StaleMin && !d.On {
 				note := fmt.Sprintf("data stale (%s min old): its level (5h %s%%, 7d %s%%) neither blocks nor draws a lane; ranked after accounts with fresh data",
 					f0(math.Floor(v.ageMin)), f0(v.h), f0(v.w))
+				full := p.fullAtLastReading(acc, clean[i], now)
 				switch {
+				case full != "" && !prot:
+					// At its cap when last read and in the same window: it cannot have got lower.
+					skip, level, capped, soft, fwdFree = true, 3, false, false, nil
+					why = fmt.Sprintf("data stale (%s min old) and at %s when last read, its window not reset since: not eligible until a new reading",
+						f0(math.Floor(v.ageMin)), full)
 				case skip && !prot && level >= 2:
 					skip, last, why, capped, soft, fwdFree = false, true, note, false, false, nil
 				case !skip:
@@ -1100,6 +1152,11 @@ func RankLanes(in LaneInput) (LaneResult, error) {
 			}
 			if acc.Off {
 				skip, why, level, capped, soft, last, fwdFree, expiring = true, OffText, 9, false, false, true, nil, false
+				d = DrainInfo{}
+			}
+			left := leftOut(in.Only, in.Exclude, acc.Key)
+			if left != "" {
+				skip, why, level, capped, soft, last, fwdFree, expiring = true, left, 9, false, false, true, nil, false
 				d = DrainInfo{}
 			}
 			row := LaneRow{Key: acc.Key, Protected: prot, Score: sc, Skip: skip, Reason: why, Weekly: v.w, WeeklyM: v.wM, FiveHour: v.h,
@@ -1114,7 +1171,7 @@ func RankLanes(in LaneInput) (LaneResult, error) {
 			if v.hasLease {
 				row.LastLease = v.lastLease
 			}
-			if skip && !acc.Off {
+			if skip && !acc.Off && left == "" {
 				if d.On {
 					row.ETA = d.FreeAt
 				} else {

@@ -135,6 +135,14 @@ func refoldOne(tx *store.Tx, id string, e extent, rep *RefoldReport) error {
 	} else {
 		rep.History++
 		start = e.first
+		// Its older token_rows records may have been pruned; their sums are kept.
+		sum, err := tx.FirstSummedAt(id)
+		if err != nil {
+			return err
+		}
+		if sum != 0 && (start == 0 || sum < start) {
+			start = sum
+		}
 		// Only the transcript: the fold is ended:history at its newest activity.
 		inputs = []state.Input{{ID: e.rec, TS: tm(e.last), Transcript: &state.TranscriptObs{}}}
 	}

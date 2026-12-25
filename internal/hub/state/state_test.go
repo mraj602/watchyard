@@ -365,7 +365,12 @@ func TestListRepair(t *testing.T) {
 		want string
 	}{
 		{"busy repairs done", []ev{{0, h("Stop"), nil}, {m, nil, list(true, true, "busy")}}, "working:repaired"},
-		{"busy repairs permission", []ev{{0, h("PermissionRequest"), nil}, {m, nil, list(true, true, "busy")}}, "working:repaired"},
+		{"busy keeps permission", []ev{{0, h("PermissionRequest"), nil}, {m, nil, list(true, true, "busy")}}, "needs_permission:permission_request"},
+		{"busy keeps permission in default mode", []ev{{0, &Hook{Name: "PermissionRequest", PermissionMode: "default"}, nil}, {m, nil, list(true, true, "busy")}}, "needs_permission:permission_request"},
+		{"busy repairs permission in bypass mode", []ev{{0, &Hook{Name: "UserPromptSubmit", PermissionMode: BypassMode}, nil},
+			{0, &Hook{Name: "Notification", NotificationType: "permission_prompt"}, nil}, {m, nil, list(true, true, "busy")}}, "working:repaired"},
+		{"busy keeps permission after bypass mode was left", []ev{{0, &Hook{Name: "UserPromptSubmit", PermissionMode: BypassMode}, nil},
+			{0, &Hook{Name: "PermissionRequest", PermissionMode: "default"}, nil}, {m, nil, list(true, true, "busy")}}, "needs_permission:permission_request"},
 		{"waiting keeps permission", []ev{{0, h("PermissionRequest"), nil}, {m, nil, list(true, true, "waiting")}}, "needs_permission:permission_request"},
 		{"busy keeps failed", []ev{{0, &Hook{Name: "StopFailure", Error: "rate_limit"}, nil}, {m, nil, list(true, true, "busy")}}, "failed:rate_limit"},
 		{"idle repairs working", []ev{{0, h("UserPromptSubmit"), nil}, {m, nil, list(true, true, "idle")}}, "done:repaired"},

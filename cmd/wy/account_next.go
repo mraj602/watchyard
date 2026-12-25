@@ -127,7 +127,7 @@ func nextUsage(w io.Writer) {
                        [--n <K>] [--session-id <uuid>]... [--urgent] [--expect short|medium|long|<duration>]
                        [--expect-minutes <N>] [--expect-tokens <N>] [--parent <session id>]
                        [--env | --json | --explain] [--no-reserve] [--no-hub]
-                       [--task-kind <k>] [--provider claude|grok|agy] [--account <key>]
+                       [--task-kind <k>] [--provider claude|grok|agy] [--account <label>] [--exclude <label,label>]...
        wy account next [flags] --exec [-- <command> [args...]]     (default command: claude)
 --n, --session-id, --urgent and the --expect flags are for the lanes strategy (the default).
 --expect says how big each new session will be (short: under 25 min, medium: up to 2 h, long:
@@ -135,6 +135,10 @@ over 2 h); a long session is kept off accounts whose week or 5-hour window reset
 --parent names the session that starts these (default: the session this runs inside, if any);
 it is told when one of them is moved to another account (from a new tmux window, pass
 --parent "$CLAUDE_CODE_SESSION_ID").
+--account places on that account (its label or folder) or on none: when it cannot take the
+session, its reason is printed and the exit is 4. --exclude leaves accounts out of the pick
+(repeatable, or comma-separated), for example so a reviewer does not run on the author's.
+With --provider grok|agy, --account names one of that provider's accounts.
 --task-kind adds the measured facts per provider and model for that kind of task (jobs
 recorded here; quality stays unknown). --provider limits them to one provider; with --exec and
 grok or agy it runs the command after -- as a wy <provider> run job, only when
@@ -187,7 +191,16 @@ func accountNext(e nextEnv, args []string) error {
 	expectTok := fs.Float64("expect-tokens", 0, "lanes: the session's expected tokens (input + output + cache)")
 	parentFlag := fs.String("parent", "", "the session that starts these (its id): told when one of them is moved to another account (default: the session this runs inside)")
 	taskKind := fs.String("task-kind", "", "add measured facts per provider/model for this task kind (tasks.kinds)")
-	account := fs.String("account", "", "with --provider grok|agy --exec: run on this account (default: chosen by its picker mode)")
+	account := fs.String("account", "", "place on this account (label or folder) or none; with --provider grok|agy --exec: run on this account")
+	var excluded []string
+	fs.Func("exclude", "leave these accounts (labels or folders, comma-separated) out of the pick; repeatable", func(v string) error {
+		for _, x := range strings.Split(v, ",") {
+			if x = strings.TrimSpace(x); x != "" {
+				excluded = append(excluded, x)
+			}
+		}
+		return nil
+	})
 	provFlag := fs.String("provider", "", "with --task-kind: limit the facts to claude, grok or agy; with --exec, launch a grok or agy job (next.may_launch)")
 	var sids []string
 	fs.Func("session-id", "the session id (a UUID) each session will get, repeatable, in pick order", func(v string) error {
@@ -259,6 +272,9 @@ func accountNext(e nextEnv, args []string) error {
 	}
 	if err := checkNextAdviceFlags(cfg, *taskKind, *provFlag); err != nil {
 		return bad(err.Error())
+	}
+	if (*provFlag == "grok" || *provFlag == "agy") && len(excluded) > 0 {
+		return bad("--exclude is for Claude accounts")
 	}
 	if *doExec && (*provFlag == "grok" || *provFlag == "agy") {
 		if !cfg.Next.MayLaunch {
@@ -342,6 +358,14 @@ func accountNext(e nextEnv, args []string) error {
 		Params: laneParams(cfg), Outbox: ob, N: k, SIDs: sids, Urgent: *urgent, Expect: x.Dur, HubDown: hubErr != ""}
 	if x != (picker.LaneExpect{}) {
 		in.Expects = []picker.LaneExpect{x}
+	}
+	claudeAccount := *account
+	if *provFlag == "grok" || *provFlag == "agy" {
+		claudeAccount = ""
+	}
+	if err := nameAccounts(&in, claudeAccount, excluded); err != nil {
+		fmt.Fprintln(e.stderr, "wy account next: "+err.Error()+"; nothing was recorded")
+		return exitWith(exitNoAccount, nil)
 	}
 	if lanes {
 		// setup.md 8.6, Pinned sessions; 8.5, The switch's projection.
@@ -530,11 +554,80 @@ func accountNext(e nextEnv, args []string) error {
 	}
 	if len(res.Picks) == 0 || res.Waiting > 0 {
 		if !*asJSON && !*explain {
+			if in.Only != "" {
+				fmt.Fprintln(e.stderr, "wy account next: "+namedReason(res, in, claudeAccount))
+			}
 			fmt.Fprintln(e.stderr, picker.NoneLine(res))
 		}
 		return exitWith(exitNoAccount, nil)
 	}
 	return nil
+}
+
+// nameAccounts sets --account and --exclude on in, each by a label or folder of this machine.
+// An unknown name is an error: leaving out nothing would place a reviewer on the account it
+// was to avoid.
+func nameAccounts(in *picker.Input, account string, excluded []string) error {
+	find := func(q string) []picker.Candidate {
+		var out []picker.Candidate
+		for _, c := range in.Candidates {
+			if strings.EqualFold(c.Label, q) || c.Folder == q || c.Dir == q || strings.TrimPrefix(filepath.Base(c.Dir), ".") == q || c.Key() == q {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	unknown := func(flag, q string) error {
+		return fmt.Errorf("%s %s: no such account on this machine (give a label from --explain)", flag, q)
+	}
+	for _, q := range excluded {
+		cs := find(q)
+		if len(cs) == 0 {
+			return unknown("--exclude", q)
+		}
+		if in.Exclude == nil {
+			in.Exclude = map[string]bool{}
+		}
+		for _, c := range cs {
+			in.Exclude[c.Key()] = true
+		}
+	}
+	if account == "" {
+		return nil
+	}
+	cs := find(account)
+	if len(cs) == 0 {
+		return unknown("--account", account)
+	}
+	pick := cs[0]
+	for _, c := range cs {
+		if c.LoggedIn {
+			pick = c
+			break
+		}
+	}
+	if in.Exclude[pick.Key()] {
+		return fmt.Errorf("--account %s is also left out by --exclude", account)
+	}
+	in.Only, in.OnlyDir = pick.Key(), pick.Dir
+	return nil
+}
+
+// namedReason is why the account of --account takes no session now.
+func namedReason(res picker.Result, in picker.Input, account string) string {
+	for _, r := range res.Ranked {
+		if r.Dir == in.OnlyDir {
+			why := r.Excluded
+			if why == "" {
+				why = "no room for more sessions now"
+			}
+			if r.Mode == config.NextModeOff {
+				why += " (a claude you start there yourself still runs)"
+			}
+			return account + " cannot take it: " + why
+		}
+	}
+	return account + " cannot take it"
 }
 
 // parseExpect reads --expect (a class or a wall time), --expect-minutes and --expect-tokens.

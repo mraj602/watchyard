@@ -78,6 +78,27 @@ func TestTrusted(t *testing.T) {
 	}
 }
 
+// A linked worktree beside its repository is trusted through it, as Claude Code does.
+func TestTrustedWorktree(t *testing.T) {
+	home := t.TempDir()
+	acc, repo, wt := filepath.Join(home, ".claude-2"), filepath.Join(home, "repo"), filepath.Join(home, "wt")
+	write(t, filepath.Join(repo, ".git", "worktrees", "wt", "commondir"), "../..\n")
+	write(t, filepath.Join(wt, ".git"), "gitdir: "+filepath.Join(repo, ".git", "worktrees", "wt")+"\n")
+	write(t, filepath.Join(wt, "sub", "x"), "")
+	if write(t, filepath.Join(acc, ".claude.json"), `{"projects":{}}`); Trusted(acc, wt) {
+		t.Error("trusted with no trust recorded")
+	}
+	write(t, filepath.Join(acc, ".claude.json"), `{"projects":{"`+repo+`":{"hasTrustDialogAccepted":true}}}`)
+	if !Trusted(acc, wt) || !Trusted(acc, filepath.Join(wt, "sub")) {
+		t.Error("the worktree of a trusted repository is not trusted")
+	}
+	// A repository of its own beside it is not.
+	write(t, filepath.Join(home, "other", ".git", "HEAD"), "")
+	if Trusted(acc, filepath.Join(home, "other")) {
+		t.Error("another repository is trusted")
+	}
+}
+
 func TestJobFlags(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "jobs", "fd7a3b01", "state.json"), `{"providerEnv": {"X": "y"}, "respawnFlags": ["--model", "haiku", "-n", "lane-c"]}`)

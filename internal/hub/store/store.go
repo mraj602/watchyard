@@ -147,6 +147,8 @@ type Tx struct {
 	ctx   context.Context
 	now   time.Time
 	after []func()
+	stmts map[string]*sql.Stmt // the transaction's prepared statements; it closes them
+	mark  *rollupMark          // token_rollup_state, once MergeTokenRow has read it
 }
 
 // AfterCommit runs fn once the transaction has committed (never when it rolls back), on
@@ -166,6 +168,39 @@ func (tx *Tx) exec(q string, args ...any) (sql.Result, error) {
 
 func (tx *Tx) queryRow(q string, args ...any) *sql.Row {
 	return tx.QueryRowContext(tx.ctx, q, args...)
+}
+
+// prepared compiles q once per transaction. A statement that runs for every row of a batch
+// goes through execPrepared or rowPrepared: compiling it costs more than running it.
+func (tx *Tx) prepared(q string) (*sql.Stmt, error) {
+	if st, ok := tx.stmts[q]; ok {
+		return st, nil
+	}
+	st, err := tx.PrepareContext(tx.ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	if tx.stmts == nil {
+		tx.stmts = map[string]*sql.Stmt{}
+	}
+	tx.stmts[q] = st
+	return st, nil
+}
+
+func (tx *Tx) execPrepared(q string, args ...any) (sql.Result, error) {
+	st, err := tx.prepared(q)
+	if err != nil {
+		return nil, err
+	}
+	return st.ExecContext(tx.ctx, args...)
+}
+
+func (tx *Tx) rowPrepared(q string, args ...any) *sql.Row {
+	st, err := tx.prepared(q)
+	if err != nil {
+		return tx.queryRow(q, args...) // the Row carries the error
+	}
+	return st.QueryRowContext(tx.ctx, args...)
 }
 
 // Savepoint runs fn inside a savepoint: if fn fails, only its changes are rolled back and

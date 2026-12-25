@@ -42,6 +42,9 @@ machine), **Alerts** (rules, quiet hours, recent notifications), **Analytics**
 ([usage.md](usage.md)), **Peers** ([peers.md](peers.md)), **Keys** ([peers.md](peers.md)),
 **Devices** (owner: paired phones, browsers and machines; rename, revoke, add), **Settings**.
 
+**Settings → Appearance** switches the board between System (the default, following your
+device), Light and Dark. The choice stays on that browser or installed app.
+
 The search box on **Sessions** finds sessions by folder, title, name or Claude's last message,
 ignoring case and accents ("cafe" finds "Café"), and marks what it found. It searches only the
 list already on the screen (the last 2 days) on your device; nothing is sent to the hub, and

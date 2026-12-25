@@ -267,46 +267,45 @@ func connect(ctx context.Context, deps connectDeps, args []string, stdout, stder
 			return fmt.Errorf("store token: %w", err)
 		}
 	}
-	f, err := config.Load(deps.dirs.Config.Path)
-	if err != nil {
-		return err
-	}
-	if err := f.Set("hub.url", []string{url}); err != nil {
-		return err
-	}
-	if *insecure {
-		if err := f.Set("hub.insecure_lan", []string{"true"}); err != nil {
+	f, err := config.Update(deps.dirs.Config.Path, deps.dirs.State.Path, func(f *config.File) error {
+		if err := f.Set("hub.url", []string{url}); err != nil {
 			return err
 		}
-	}
-	// hub.dial and hub.reach are written only when they change, so a plain connect leaves a
-	// config.toml exactly as before. --keep-token changes only hub.url (machines.md
-	// 8.3) unless --dial or --reach is given: then that is saved too (a repoint of a forward
-	// machine passes them), never silently dropped.
-	if !*keepToken || *dial != "" || *reach != "" {
-		cur := config.Defaults()
-		if c, err := f.Typed(); err == nil {
-			cur = c
-		}
-		if (!*keepToken || *dial != "") && *dial != cur.Hub.Dial && (*dial != "" || cur.Hub.Dial != "") {
-			if err := f.Set("hub.dial", []string{*dial}); err != nil {
+		if *insecure {
+			if err := f.Set("hub.insecure_lan", []string{"true"}); err != nil {
 				return err
 			}
 		}
-		want := *reach
-		if want == "" {
-			want = config.ReachDirect
-			if *dial != "" {
-				want = config.ReachForward
+		// hub.dial and hub.reach are written only when they change, so a plain connect leaves a
+		// config.toml exactly as before. --keep-token changes only hub.url (machines.md
+		// 8.3) unless --dial or --reach is given: then that is saved too (a repoint of a forward
+		// machine passes them), never silently dropped.
+		if !*keepToken || *dial != "" || *reach != "" {
+			cur := config.Defaults()
+			if c, err := f.Typed(); err == nil {
+				cur = c
+			}
+			if (!*keepToken || *dial != "") && *dial != cur.Hub.Dial && (*dial != "" || cur.Hub.Dial != "") {
+				if err := f.Set("hub.dial", []string{*dial}); err != nil {
+					return err
+				}
+			}
+			want := *reach
+			if want == "" {
+				want = config.ReachDirect
+				if *dial != "" {
+					want = config.ReachForward
+				}
+			}
+			if want != cur.Hub.Reach {
+				if err := f.Set("hub.reach", []string{want}); err != nil {
+					return err
+				}
 			}
 		}
-		if want != cur.Hub.Reach {
-			if err := f.Set("hub.reach", []string{want}); err != nil {
-				return err
-			}
-		}
-	}
-	if err := f.Save(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return err
 	}
 	if *keepToken {
@@ -381,10 +380,9 @@ func disconnect(deps connectDeps, args []string, stdout, stderr io.Writer) error
 		return err
 	}
 	if _, statErr := os.Stat(f.Path()); statErr == nil {
-		if err := f.Set("hub.url", []string{""}); err != nil {
-			return err
-		}
-		if err := f.Save(); err != nil {
+		if _, err := config.Update(deps.dirs.Config.Path, deps.dirs.State.Path, func(f *config.File) error {
+			return f.Set("hub.url", []string{""})
+		}); err != nil {
 			return err
 		}
 		fmt.Fprintln(stdout, "Cleared hub.url. Queued records stay in the outbox.")

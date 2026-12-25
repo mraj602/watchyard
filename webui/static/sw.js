@@ -81,6 +81,7 @@ const ASSETS = [
   'pwa.js',
   'route.js',
   'store.js',
+  'theme.js',
   'styles/base.css',
   'styles/components.css',
   'styles/fonts.css',

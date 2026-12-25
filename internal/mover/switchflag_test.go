@@ -86,3 +86,10 @@ func TestKnowsFlagAskedOncePerVersion(t *testing.T) {
 		t.Fatalf("new version: asked %d times", asked)
 	}
 }
+
+// Two accounts whose organisation is not known are not of the same one.
+func TestSwitchAllowedUnknownOrg(t *testing.T) {
+	if SwitchAllowed(SwitchSameOrg, "acct:a/", "acct:b/") || SwitchAllowed(SwitchSameOrg, "a", "b") {
+		t.Fatal("an unknown organisation was taken as the same one")
+	}
+}

@@ -202,19 +202,14 @@ func runProviderAccountAdd(id, defHome string, args []string, stdout, stderr io.
 			return badArg(fmt.Errorf("--home %s is the CLI's own folder, already named account %q", home, other.Key))
 		}
 	}
-	f, err := config.Load(d.Config.Path)
-	if err != nil {
-		return err
-	}
-	if err := f.Set("providers."+id+".accounts."+key+".home", []string{home}); err != nil {
-		return err
-	}
 	if !own {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
 	}
-	if err := f.Save(); err != nil {
+	if _, err := config.Update(d.Config.Path, d.State.Path, func(f *config.File) error {
+		return f.Set("providers."+id+".accounts."+key+".home", []string{home})
+	}); err != nil {
 		return err
 	}
 	if own {

@@ -147,6 +147,7 @@ td.muted, .muted { color: var(--muted); }
 }
 .field input[type="color"] { width: 44px; height: 34px; padding: 2px; border: 1px solid var(--btn-border); border-radius: 8px; background: var(--panel); }
 .field input:disabled { opacity: 0.6; }
+.field select { font: inherit; font-size: 14px; color: var(--ink); background: var(--panel); border: 1px solid var(--btn-border); border-radius: 8px; padding: 6px 10px; }
 .err { color: var(--failed); font-size: 12px; }
 .switches { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; }
 

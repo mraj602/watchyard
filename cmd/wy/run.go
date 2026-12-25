@@ -14,6 +14,7 @@ import (
 
 	"github.com/mraj602/watchyard/internal/mover"
 	"github.com/mraj602/watchyard/internal/paths"
+	"github.com/mraj602/watchyard/internal/picker"
 )
 
 // shimMark is in every claude shim wy writes, so --remove-shim removes only its own.
@@ -60,6 +61,11 @@ func runRun(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if e, err := accountEnv(io.Discard, stderr); err == nil {
+		if note := offNote(e, os.Getenv("CLAUDE_CONFIG_DIR")); note != "" {
+			fmt.Fprintln(stderr, "wy run: "+note)
+		}
+	}
 	code, err := wrap(mover.NewState(d.State.Path), args, os.Environ(), stderr)
 	if err != nil {
 		return err
@@ -68,6 +74,32 @@ func runRun(args []string, stdout, stderr io.Writer) error {
 		return exitWith(code, nil)
 	}
 	return nil
+}
+
+// offNote is the line wy run prints when the folder claude starts in (configDir; "": the
+// default one) belongs to an Off account; "" otherwise, or when that cannot be told. It reads
+// what is kept on this machine only, so a launch is not held up: no `claude auth status`, no hub.
+func offNote(e nextEnv, configDir string) string {
+	cfg := moveEnv{nextEnv: e}.config()
+	e.lookPath = func(string) (string, error) { return "", exec.ErrNotFound }
+	slots, err := nextSlots(e, cfg)
+	if err != nil {
+		return ""
+	}
+	settings := picker.SettingsFrom(cfg.Next)
+	settings.Proposed = cfg.Slots.Modes
+	for _, s := range slots {
+		if (configDir == "" && !s.Default) || (configDir != "" && filepath.Clean(configDir) != s.Dir) {
+			continue
+		}
+		c := []picker.Candidate{{Folder: s.Folder, Label: s.Label, Account: s.Account, Org: s.Org, Email: s.Email}}
+		picker.UseHubModes(c, picker.LoadHubModes(filepath.Join(e.dirs.State.Path, "next", "modes.json")))
+		if p, _ := settings.PolicyFor(c[0]); p.Off() {
+			return s.Label + " is Off (owner): nothing is picked for it or moved into it; this launch goes on"
+		}
+		return ""
+	}
+	return ""
 }
 
 // wrap runs argv, and again with a relaunch order each time the mover leaves one, until the
@@ -81,13 +113,47 @@ func wrap(st mover.State, argv, env []string, stderr io.Writer) (int, error) {
 	fwd := make(chan os.Signal, 4)
 	signal.Notify(fwd, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(fwd)
-	// fallback is the last order's: taken when its claude fails within fallbackWithin.
+	// fallback is the last order's: taken when its claude fails within fallbackWithin, unless
+	// someone ended it (the terminal was closed, wy run was told to stop).
 	var fallback *mover.RunOrder
 	var ordered time.Time
+	var size int64 // the session's transcript there when it was ordered
+	ended := false
+	take := func(o mover.RunOrder) {
+		if o.Message != "" {
+			fmt.Fprintf(stderr, "\n%s\n\n", o.Message)
+		} else {
+			fmt.Fprintf(stderr, "wy run: Watchyard moved this session to %s; resuming it\n", o.ConfigDir)
+		}
+		if o.FromDir != "" {
+			if err := mover.CarryTranscript(o.FromDir, o.ConfigDir, o.SessionID); err != nil {
+				fmt.Fprintf(stderr, "wy run: the transcript could not be copied to %s: %v\n", o.ConfigDir, err)
+			}
+		}
+		fallback, ordered, size = o.Fallback, time.Now(), mover.TranscriptSize(o.ConfigDir, o.SessionID)
+		if fallback != nil {
+			f := *fallback
+			f.FromDir = o.ConfigDir
+			fallback = &f
+		}
+		argv, env = o.Argv, mover.CleanEnv(env)
+	}
+	// back is the fallback order; what the session did before it failed goes back with it.
+	back := func() mover.RunOrder {
+		f := *fallback
+		if mover.TranscriptSize(f.FromDir, f.SessionID) <= size {
+			f.FromDir = ""
+		}
+		return f
+	}
 	for {
 		cmd := exec.Command(argv[0], argv[1:]...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr, cmd.Env = os.Stdin, os.Stdout, os.Stderr, env
 		if err := cmd.Start(); err != nil {
+			if fallback != nil {
+				take(back())
+				continue
+			}
 			return 127, err
 		}
 		dir, _ := os.Getwd()
@@ -99,29 +165,19 @@ func wrap(st mover.State, argv, env []string, stderr io.Writer) (int, error) {
 		for {
 			select {
 			case s := <-fwd:
+				ended = true
 				_ = cmd.Process.Signal(s)
 			case werr = <-done:
 				break wait
 			}
 		}
 		o, ok := st.TakeOrder(me)
-		if !ok && fallback != nil && werr != nil && time.Since(ordered) < fallbackWithin {
-			o, ok = *fallback, true
+		if !ok && fallback != nil && werr != nil && !ended && time.Since(ordered) < fallbackWithin {
+			o, ok = back(), true
 		}
 		fallback = nil
 		if ok {
-			fallback, ordered = o.Fallback, time.Now()
-			if o.Message != "" {
-				fmt.Fprintf(stderr, "\n%s\n\n", o.Message)
-			} else {
-				fmt.Fprintf(stderr, "wy run: Watchyard moved this session to %s; resuming it\n", o.ConfigDir)
-			}
-			if o.FromDir != "" {
-				if err := mover.CarryTranscript(o.FromDir, o.ConfigDir, o.SessionID); err != nil {
-					fmt.Fprintf(stderr, "wy run: the transcript could not be copied to %s: %v\n", o.ConfigDir, err)
-				}
-			}
-			argv, env = o.Argv, mover.CleanEnv(env)
+			take(o)
 			continue
 		}
 		var ee *exec.ExitError

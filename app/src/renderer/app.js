@@ -8,6 +8,7 @@
 // page, so anything the person must see while a tab is selected (dialogs) first asks main to
 // show the shell (selectView 'settings'), and restores the view when the dialog closes.
 
+import { CATEGORIES } from './shared/notify-categories.js';
 import { WARNING_VERSION } from '../shared/constants.js';
 import { barWidth, pct, bytes, plural } from '../shared/format.js';
 import {
@@ -76,7 +77,7 @@ const errText = (e) => String((e && e.message) || e || 'Something went wrong').r
 export function start({ wy, root }) {
   let state = emptyState();
   const ui = {
-    v: 0, overlayFor: null, returnView: null, dialog: null, drafts: {}, errors: {}, busy: new Set(),
+    v: 0, overlayPending: 0, overlayFor: null, returnView: null, dialog: null, drafts: {}, errors: {}, busy: new Set(),
     dismissed: new Set(), toast: null, folders: null, foldersError: '', foldersLoading: false,
     section: 'computer', pairCode: '', pairError: '', useCode: false, connectUrl: '', connectCode: '', connectError: '', connectInsecure: false,
   };
@@ -97,6 +98,8 @@ export function start({ wy, root }) {
     if (!s || typeof s !== 'object') return;
     ready = true;
     state = { ...emptyState(), ...s, tabs: Array.isArray(s.tabs) ? s.tabs : [], hub: { ...emptyState().hub, ...(s.hub || {}) }, settings: s.settings || {} };
+    // A push made before main had our switch to Settings for the dialog is old news, not a new view.
+    if (ui.overlayFor && ui.overlayPending && state.view !== 'settings') state = { ...state, view: 'settings' };
     if (ui.overlayFor && state.view !== 'settings') {
       // The view changed under an open dialog (a menu shortcut): the dialog no longer owns the screen.
       const d = ui.dialog;
@@ -664,6 +667,7 @@ export function start({ wy, root }) {
     ['tabs', 'Account tabs'],
     ['folders', 'Claude Code folders'],
     ['login', 'Start at login'],
+    ['appearance', 'Appearance'],
     ['about', 'About'],
   ];
 
@@ -685,7 +689,7 @@ export function start({ wy, root }) {
     const main = h('div', { class: 'page-main' },
       h('h1', { text: 'App settings' }),
       banners.length ? h('div', { class: 'banners' }, banners) : null,
-      sectionComputer(), sectionNotify(), sectionTabs(), sectionFolders(), sectionLogin(), sectionAbout());
+      sectionComputer(), sectionNotify(), sectionTabs(), sectionFolders(), sectionLogin(), sectionAppearance(), sectionAbout());
     return h('div', { class: 'page' }, nav, main);
   }
 
@@ -945,8 +949,19 @@ export function start({ wy, root }) {
       h('div', { class: 'card card-pad' },
         h('div', { class: 'switches' },
           sw('set-notifications', 'Notify me when a session needs me', s.notifications, settingSwitch('notifications'), { hint: 'From hub alerts only. The hub decides what and when, including quiet hours.' }),
-          sw('set-keep_running', 'Keep running in the tray when the window is closed', s.keep_running, settingSwitch('keep_running')))));
+          sw('set-keep_running', 'Keep running in the tray when the window is closed', s.keep_running, settingSwitch('keep_running')))),
+      h('p', { class: 'hint small', text: 'Turn a kind of notification off on this computer.' }),
+      h('div', { class: 'card card-pad' }, h('div', { class: 'switches', fk: 'notify-cats' }, CATEGORIES.map((c) => {
+        const muted = s.mute_categories || [];
+        const on = !muted.includes(c.id);
+        return sw(`cat-${c.id}`, c.label, on, () => setMuted(on ? [...muted, c.id] : muted.filter((x) => x !== c.id)), { disabled: !s.notifications, hint: c.sub });
+      }))));
   }
+
+  const setMuted = (mute_categories) => act('set-mute_categories', async () => {
+    const r = await wy.setSettings({ mute_categories });
+    if (r && typeof r === 'object') state = { ...state, settings: { ...state.settings, ...r } };
+  });
 
   // -- start at login
 
@@ -956,6 +971,17 @@ export function start({ wy, root }) {
       h('div', { class: 'card card-pad' },
         h('div', { class: 'switches' },
           sw('set-autostart', 'Start Watchyard when I log in', s.autostart, settingSwitch('autostart'), { hint: 'Off by default. A login start goes to the tray; any other start shows the window.' }))));
+  }
+
+  // -- appearance
+
+  function sectionAppearance() {
+    const current = state.settings.theme || 'system';
+    return section('appearance', 'Appearance', null,
+      h('div', { class: 'card card-pad' }, h('div', { class: 'fields' }, h('label', { class: 'field' }, 'Theme',
+        h('select', { fk: 'set-theme', disabled: busy('set-theme'), onchange: (e) => settingSwitch('theme')(e.target.value) },
+          [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, label]) => h('option', { value: v, text: label, selected: v === current })))))),
+      h('p', { class: 'hint small', text: 'For this computer: the app, the Hub view and the account tabs. System follows your light or dark setting.' }));
   }
 
   // -- about
@@ -1013,7 +1039,8 @@ export function start({ wy, root }) {
     if (overlay && state.view !== 'settings') {
       ui.overlayFor = state.view;
       ui.returnView = state.view;
-      wy.selectView({ view: 'settings' }).catch(() => {});
+      ui.overlayPending += 1;
+      wy.selectView({ view: 'settings' }).catch(() => {}).finally(() => { ui.overlayPending -= 1; });
       state = { ...state, view: 'settings' };
     }
     root.append(dlg);

@@ -68,7 +68,7 @@ type Config struct {
 	Now func() time.Time
 	// Backoff overrides link.md 8's delays (tests); PingEvery the ping interval (default
 	// the welcome's ping_s, at most MaxPingEvery); PongWait how long a ping may go
-	// unanswered (default PongWait).
+	// unanswered before it is asked again (default PongWait).
 	Backoff   []time.Duration
 	PingEvery time.Duration
 	PongWait  time.Duration
@@ -415,11 +415,9 @@ func (c *Client) session(ctx context.Context) (int, error) {
 	}
 }
 
-// pinger pings every interval of wall-clock time and drops the connection when a pong does
-// not come within wait. It looks at the wall clock on a short tick, because Go's timers stand
-// still while the machine is suspended: the first tick after a resume pings at once. busy is
-// odd while a frame is being processed and moves with every frame; a pong missed then says
-// nothing about the network.
+// pinger pings every interval of wall-clock time and drops the connection when the
+// hub is silent (link.Silent). It looks at the wall clock on a short tick, because Go's timers stand
+// still while the machine is suspended: the first tick after a resume pings at once.
 func (c *Client) pinger(ctx context.Context, ws *websocket.Conn, every, wait time.Duration, busy *atomic.Int64) {
 	t := time.NewTicker(min(every, 5*time.Second))
 	defer t.Stop()
@@ -435,17 +433,10 @@ func (c *Client) pinger(ctx context.Context, ws *websocket.Conn, every, wait tim
 			continue
 		}
 		last = now
-		before := busy.Load()
-		pctx, cancel := context.WithTimeout(ctx, wait)
-		err := ws.Ping(pctx)
-		cancel()
-		if err == nil || ctx.Err() != nil {
+		if !link.Silent(ctx, ws.Ping, wait, busy) {
 			continue
 		}
-		if before%2 == 1 || busy.Load() != before {
-			continue
-		}
-		c.log.Printf("link: no pong from the hub in %s; dropping the connection", wait)
+		c.log.Printf("link: no pong from the hub in %s; dropping the connection", 2*wait)
 		_ = ws.CloseNow()
 		return
 	}
