@@ -6,6 +6,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`wy update` no longer replaces a source build with the older release it was built on.** A
+  version like `v1.4.0-12-gabc1234` counted as a pre-release of 1.4.0, so 1.4.0 was offered as an
+  update.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.
