@@ -38,7 +38,9 @@ func localAt(d time.Time, mins int, loc *time.Location) time.Time {
 	h, m := mins/60, mins%60
 	t := time.Date(y, mo, dd, h, m, 0, 0, loc)
 	if t.Hour() != h || t.Minute() != m {
-		_, offBefore := time.Date(y, mo, dd, 0, 0, 0, 0, loc).Zone()
+		// The offset from before the gap: noon of the day before, since midnight itself is
+		// skipped in some zones (Cairo, Beirut).
+		_, offBefore := time.Date(y, mo, dd-1, 12, 0, 0, 0, loc).Zone()
 		return time.Date(y, mo, dd, h, m, 0, 0, time.FixedZone("", offBefore)).In(loc)
 	}
 	for _, back := range []time.Duration{time.Hour, 30 * time.Minute} {
