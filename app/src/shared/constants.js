@@ -198,6 +198,8 @@ export const TRAY_SESSIONS_MAX = 5;
 // ---- C11 running wy
 
 export const WY_TIMEOUT_MS = 15_000;
+// `desktop info` asks a hub that does not answer twice, 8 s each, before it says so.
+export const WY_INFO_TIMEOUT_MS = 30_000;
 export const WY_LONG_TIMEOUT_MS = 60_000; // flush, desktop token, desktop owner-link
 export const WY_STDOUT_MAX = 1024 * 1024;
 export const WY_STDERR_MAX = 64 * 1024;

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { build, PURPOSES } from './commands.js';
@@ -122,4 +123,10 @@ test('providers: a fixed argv; web-reading takes a validated account and the rea
   assert.deepEqual(b.argv, ['providers', 'web-reading', '--provider', 'grok', '--account', 'grok-1', '--stdin', '--json']);
   assert.equal(b.stdin, true);
   for (const bad of [undefined, '', '-x', '--json', 'a b', 'a;b', 'x'.repeat(41), 5]) assert.throws(() => build('webreading', { account: bad }), /wy:/);
+});
+
+test('desktop info outlasts wy\u2019s own two health checks of a hub that does not answer', () => {
+  const go = fs.readFileSync(new URL('../../../../internal/desktop/desktop.go', import.meta.url), 'utf8');
+  const health = Number(/InfoHealthTimeout\s*=\s*(\d+) \* time\.Second/.exec(go)[1]) * 1000;
+  assert.ok(build('info').timeout >= 2 * health + 10_000, `${build('info').timeout} ms for two checks of ${health} ms`);
 });

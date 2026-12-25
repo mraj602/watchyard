@@ -658,8 +658,9 @@ Watchyard menu: Hub, Account 1…9, Refresh usage, Run at login, Keep running, Q
   `process.resourcesPath/wy/wy[.exe]`. The bundled copy is never installed onto `PATH`.
 - `child_process.execFile` (never a shell), with these environment changes: drop
   `ELECTRON_*`, `NODE_OPTIONS`, `NODE_*` and `WY_APP_*`; keep `HOME`, `PATH`, `WY_*` and the
-  XDG and Windows profile variables. Timeouts: 15 s, except 60 s for `flush`, `desktop token`
-  and `desktop owner-link`. stdout is capped at 1 MiB and stderr at 64 KiB. A non-zero exit
+  XDG and Windows profile variables. Timeouts: 15 s, except 30 s for `desktop info` (it
+  asks a silent hub twice, 8 s each) and 60 s for `flush`, `desktop token` and
+  `desktop owner-link`. stdout is capped at 1 MiB and stderr at 64 KiB. A non-zero exit
   becomes `{ok: false, exit, error: <first stderr line>}`.
 - **Argv allow-list** (`main/wy/commands.js`, the only builder; any other argv throws):
 
