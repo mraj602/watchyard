@@ -510,6 +510,11 @@ func (s State) TrustAlertDue(keys []string, now time.Time, every time.Duration) 
 	return s.alertDue("trust-alerts.json", keys, now, every)
 }
 
+// FailAlertDue is StaleAlertDue for sessions whose moves keep failing.
+func (s State) FailAlertDue(keys []string, now time.Time, every time.Duration) []string {
+	return s.alertDue("fail-alerts.json", keys, now, every)
+}
+
 func (s State) alertDue(file string, keys []string, now time.Time, every time.Duration) []string {
 	p := s.path(file)
 	last := map[string]time.Time{}
