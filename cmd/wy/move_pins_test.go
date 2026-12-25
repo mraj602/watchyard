@@ -147,7 +147,7 @@ func TestMoveNativePin(t *testing.T) {
 	if strings.Contains(out, "1 pinned") || !strings.Contains(out, "1 session(s) in") || !strings.Contains(out, "are not pinned: pins come from Claude Code only") {
 		t.Fatalf("plan with only the old pins file:\n%s", out)
 	}
-	if _, errOut, code := run("--pin-account", "pin-b"); code == 0 || !strings.Contains(errOut, "pin or unpin the session in Claude Code") {
+	if _, errOut, code := run("--pin-account", "pin-b"); code == 0 || !strings.Contains(errOut, "pin the session in Claude Code") || strings.Contains(errOut, "--unpin") {
 		t.Fatalf("--pin-account: %d %q", code, errOut)
 	}
 
@@ -298,5 +298,53 @@ func TestKeptPinReleasedWhenEnded(t *testing.T) {
 	loadPins(nil, st, nil).release(st, nil, now.Add(time.Hour))
 	if len(st.KeptPins()) != 0 {
 		t.Fatal("kept after it ended")
+	}
+}
+
+// A registry that cannot be read does not say its sessions ended: their kept pins stay.
+func TestKeptPinStaysWhileRegistryUnreadable(t *testing.T) {
+	st := mover.NewState(t.TempDir())
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	torn, notDir := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(torn, "sessions"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(torn, "sessions", "7.json"), []byte(`{"pid":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(notDir, "sessions"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for id, dir := range map[string]string{"a": torn, "b": notDir} {
+		if err := keepPin(st, "old"+id, id, dir, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	loadPins(nil, st, nil).release(st, nil, now.Add(time.Hour))
+	if got := st.KeptPins(); len(got) != 2 {
+		t.Fatalf("dropped: %+v", got)
+	}
+}
+
+// --unpin drops a kept pin, by id or id prefix, and only that.
+func TestUnpinKept(t *testing.T) {
+	st := mover.NewState(t.TempDir())
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for _, id := range []string{"aaaa1111-x", "aaaa2222-x"} {
+		if err := keepPin(st, "old-"+id, id, "/x", now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out strings.Builder
+	for _, q := range []string{"aaaa", "bbbb", "aa"} {
+		if err := unpinKept(st, q, &out); err == nil {
+			t.Fatalf("%q: no error", q)
+		}
+	}
+	if err := unpinKept(st, "aaaa1", &out); err != nil || !strings.Contains(out.String(), "unpinned") {
+		t.Fatalf("%v %q", err, out.String())
+	}
+	if got := st.KeptPins(); len(got) != 1 || got[0].Session != "aaaa2222-x" {
+		t.Fatalf("left: %+v", got)
 	}
 }

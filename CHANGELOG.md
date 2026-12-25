@@ -6,6 +6,15 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`wy move --unpin <session id>`** drops the pin Watchyard keeps for a pinned session it moved.
+
+### Fixed
+
+- **A session registry that could not be read dropped the pins Watchyard keeps** for moved
+  sessions, 15 minutes after their move.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

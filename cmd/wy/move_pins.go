@@ -1,10 +1,14 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mraj602/watchyard/internal/ccjobs"
@@ -61,7 +65,7 @@ func (p pinSet) release(st mover.State, launches []mover.Launch, now time.Time) 
 	dropped := false
 	for id, k := range p.kept {
 		l, running := live[id]
-		if (running && l.Slot == k.Dir && p.nativePinned(l)) || (!running && now.Sub(k.At) > mover.KeptPinGrace) {
+		if (running && l.Slot == k.Dir && p.nativePinned(l)) || (!running && now.Sub(k.At) > mover.KeptPinGrace && registryRead(k.Dir)) {
 			delete(p.kept, id)
 			dropped = true
 			continue
@@ -72,6 +76,49 @@ func (p pinSet) release(st mover.State, launches []mover.Launch, now time.Time) 
 		sort.Slice(keep, func(i, j int) bool { return keep[i].Session < keep[j].Session })
 		_ = st.SaveKeptPins(keep)
 	}
+}
+
+// registryRead says whether folder dir's session registry was read whole: a session not
+// found in one that was not is not known to have ended.
+func registryRead(dir string) bool {
+	ents, err := os.ReadDir(filepath.Join(dir, "sessions"))
+	if err != nil {
+		return errors.Is(err, os.ErrNotExist)
+	}
+	for _, d := range ents {
+		pid, err := strconv.Atoi(strings.TrimSuffix(d.Name(), ".json"))
+		if err != nil || d.IsDir() || !strings.HasSuffix(d.Name(), ".json") {
+			continue
+		}
+		if _, err := peerspkg.ReadRegistryPID(identity.OSFS{}, identity.Slot{Dir: dir}, pid); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+	}
+	return true
+}
+
+// unpinKept drops the pin Watchyard keeps for the session whose id is q, or starts with it
+// (setup.md 8.6, Pinned sessions). Claude Code's own pins are only removed there.
+func unpinKept(st mover.State, q string, stdout io.Writer) error {
+	var keep, hits []mover.KeptPin
+	for _, k := range st.KeptPins() {
+		if k.Session == q || (len(q) >= 4 && strings.HasPrefix(k.Session, q)) {
+			hits = append(hits, k)
+		} else {
+			keep = append(keep, k)
+		}
+	}
+	switch len(hits) {
+	case 0:
+		return fmt.Errorf("wy keeps no pin for %s: a pin made in Claude Code is removed there (its account's jobs/pins.json)", q)
+	case 1:
+		if err := st.SaveKeptPins(keep); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "unpinned %s: Smart Account Switch may move it again\n", short(hits[0].Session))
+		return nil
+	}
+	return fmt.Errorf("%s matches %d kept pins: give more of the id", q, len(hits))
 }
 
 // keepPin records the pin of a pinned session moved from id to newID on folder dir.
