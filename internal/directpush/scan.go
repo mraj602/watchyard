@@ -123,23 +123,19 @@ func Scan(outboxDir, machine string, now time.Time) ([]Episode, error) {
 	for id, s := range sessions {
 		var f state.Session
 		var enter string
-		var last time.Time
 		for _, in := range s.Inputs {
 			before, beforeSince := f.State, f.Since
 			f.Apply(in)
 			if f.State != before || !f.Since.Equal(beforeSince) {
 				enter = in.ID
 			}
-			if in.TS.After(last) {
-				last = in.TS
-			}
 		}
 		trig, ok := triggerOf(&f)
-		if !ok || enter == "" || now.Sub(last) > Recent {
+		if !ok || enter == "" || now.Sub(s.LastAt) > Recent {
 			continue
 		}
 		e := Episode{Key: EpisodeKey(id, string(f.State), f.Since), Trigger: trig, Session: id, Since: f.Since, Record: enter,
-			Slot: s.Slot, Project: projectOf(s.Cwd), Detail: f.Detail, Peers: f.Peers, Question: f.Question, LastMsg: f.LastMessage, LastAt: last}
+			Slot: s.Slot, Project: projectOf(s.Cwd), Detail: f.Detail, Peers: f.Peers, Question: f.Question, LastMsg: f.LastMessage, LastAt: s.LastAt}
 		if l, ok := where[enter]; ok {
 			e.Answered = l.answered(cur)
 		}
