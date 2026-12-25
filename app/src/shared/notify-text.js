@@ -154,7 +154,9 @@ export function notifyText({ alert, session = null, seat = null, machine_name = 
   const route = routeFor(alert, session);
   let title;
   if (alert?.trigger === 'machine_silent') {
-    const name = machine_name ?? session?.machine_name ?? alert?.machine ?? 'A machine';
+    // The machine's name, never its id: `alert.machine` is the id, the hub's title has the name.
+    const named = /^(.+) silent for /.exec(String(alert?.title ?? ''))?.[1];
+    const name = machine_name ?? session?.machine_name ?? named ?? 'A machine';
     title = `${name}${SEP}silent`;
   } else if (byMachine(alert?.trigger)) {
     // The machine's name, never its id: the hub's title starts with it ("gpu-box · Moved …").
