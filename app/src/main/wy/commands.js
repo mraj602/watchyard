@@ -3,7 +3,7 @@
 // argv can be produced. Every parameter is validated against its anchored pattern before it
 // is placed in argv, and no secret ever goes into argv (the pairing code travels on stdin).
 
-import { WY_TIMEOUT_MS, WY_LONG_TIMEOUT_MS } from '../../shared/constants.js';
+import { WY_INFO_TIMEOUT_MS, WY_TIMEOUT_MS, WY_LONG_TIMEOUT_MS } from '../../shared/constants.js';
 import { SHARE_FOLDER_PATTERN, SHARE_SPEC_PATTERN } from '../../shared/ipc.js';
 
 // No spaces: through an ssh admin channel the name is a remote command word (wy's CheckWord).
@@ -25,7 +25,7 @@ const TABLE = {
   machine: () => ({ argv: ['machine', 'show', '--json'], stdin: false, timeout: WY_TIMEOUT_MS }),
   append: () => ({ argv: ['outbox', 'append'], stdin: true, timeout: WY_TIMEOUT_MS }),
   flush: () => ({ argv: ['flush', '--quiet'], stdin: false, timeout: WY_LONG_TIMEOUT_MS }),
-  info: () => ({ argv: ['desktop', 'info', '--json'], stdin: false, timeout: WY_TIMEOUT_MS }),
+  info: () => ({ argv: ['desktop', 'info', '--json'], stdin: false, timeout: WY_INFO_TIMEOUT_MS }),
   token: (p) => {
     const name = need(TOKEN_NAME_RE, p.name, 'token name');
     const argv = ['desktop', 'token', '--json', '--name', name];

@@ -103,6 +103,30 @@ test('no wy: the status says so and nothing else happens', async () => {
   await t.close();
 });
 
+test('one failed wy desktop info keeps the hub, the pairing and the board; a second one drops them', async () => {
+  const t = await harness();
+  await t.h.start();
+  await t.handlers['hub:pair']({});
+  await until(() => lastHub(t).status === 'ok' && t.hub.streamCount() === 1);
+  await t.h.ensureView();
+  const good = t.wy.state.info;
+  t.wy.state.info = { ok: false, exit: -1, error: 'wy timed out or was stopped (SIGTERM)' };
+  await t.handlers['hub:retry']();
+  assert.equal(lastHub(t).status, 'ok');
+  assert.ok(t.h.view(), 'the board stays');
+  assert.equal(t.winCalls.filter((c) => c[0] === 'removeView').length, 0);
+  // A good check in between starts the count again.
+  t.wy.state.info = good;
+  await t.handlers['hub:retry']();
+  t.wy.state.info = { ok: false, exit: -1, error: 'wy timed out or was stopped (SIGTERM)' };
+  await t.handlers['hub:retry']();
+  assert.equal(lastHub(t).status, 'ok');
+  await t.handlers['hub:retry']();
+  assert.equal(lastHub(t).status, 'not_connected');
+  assert.equal(t.h.view(), null);
+  await t.close();
+});
+
 test('wy not connected to a hub, and forward mode (dial) are refused', async () => {
   const t = await harness();
   t.wy.state.info = info(null, { hub: { connected: false, url: null, reachable: false } });

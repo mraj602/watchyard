@@ -6,6 +6,13 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Desktop app:** a hub that stops answering shows as Unreachable, not as "Not connected":
+  the app no longer stops `wy` before it has finished asking.
+- **Desktop app:** one failed check of `wy` no longer closes the board and shows "Not
+  connected" until the next check.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

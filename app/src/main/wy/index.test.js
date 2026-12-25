@@ -242,7 +242,7 @@ test('timeouts per purpose reach execFile', async () => {
   await wy.ownerLink();
   await wy.token({ name: 'n' });
   await wy.run('flush');
-  assert.equal(seen['desktop info --json'], 15_000);
+  assert.equal(seen['desktop info --json'], 30_000);
   assert.equal(seen['desktop owner-link --json'], 60_000);
   assert.equal(seen['desktop token --json --name n'], 60_000);
   assert.equal(seen['flush --quiet'], 60_000);
