@@ -411,7 +411,8 @@ func accountAdd(ctx context.Context, e *setupEnv, f accountFlags) error {
 			}
 			return a, false
 		case model.OpWriteFile:
-			return a, strings.HasSuffix(a.Note, " for "+nt)
+			// The new folder's launchers, and the primary's settings.json it links to.
+			return a, strings.HasSuffix(a.Note, " for "+nt) || a.ContentSHA256 == launcher.Hash([]byte(plan.EmptySettings))
 		case model.OpConfigSet:
 			return onlyKeys(a, func(k string) bool {
 				_, mode := c.Modes[k] // next.accounts.<label>.mode does not end in the folder

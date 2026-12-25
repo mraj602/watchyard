@@ -36,6 +36,7 @@ import (
 	"github.com/mraj602/watchyard/internal/setup/detect"
 	"github.com/mraj602/watchyard/internal/setup/launcher"
 	"github.com/mraj602/watchyard/internal/setup/model"
+	"github.com/mraj602/watchyard/internal/setup/plan"
 	"github.com/mraj602/watchyard/internal/setup/pluginmkt"
 	"github.com/mraj602/watchyard/internal/share"
 	"github.com/mraj602/watchyard/internal/timer"
@@ -470,6 +471,9 @@ func (e *setupEnv) contentsFor(st model.State, p model.Plan) func(a model.Action
 		}
 	}
 	return func(a model.Action) ([]byte, error) {
+		if a.ContentSHA256 == launcher.Hash([]byte(plan.EmptySettings)) {
+			return []byte(plan.EmptySettings), nil
+		}
 		for _, f := range folders {
 			body := launcher.Render(st.OS, launcher.Spec{Slot: f, Label: labels[f]})
 			if launcher.Hash(body) == a.ContentSHA256 {
