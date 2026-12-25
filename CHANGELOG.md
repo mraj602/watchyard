@@ -10,6 +10,8 @@ All notable changes to Watchyard are recorded here. The format follows
 
 - The outbox no longer keeps the empty `spill-*.jsonl` files that a killed writer or a full disk
   leaves. Old ones are removed too.
+- `wy doctor` now says when the hub refused records, how many and why. They are not sent again, and
+  until now only `rejected.jsonl` said so.
 
 ## [1.4.0] - 2026-12-22
 

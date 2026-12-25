@@ -20,7 +20,7 @@ All under `<state>/outbox/` ([paths.md](paths.md)). The folder is mode `0700`, f
 | `cap.stamp` | Mtime of the last size-cap check made by `wy flush` when no hub is configured (at most every 10 minutes). |
 | `flush.stamp` | Its mtime is the last flush start, for debouncing. Empty file. `wy hook` and the flusher both touch it; the hook starts a flush only if it is older than 2 s. |
 | `flush.status.json` | The last flush run's outcome for `wy doctor`: `time`, `ok`, `error`, `auth_failed` ("token rejected"), `refuses_records` ("hub refuses records"), `last_success`, `token_fp`. |
-| `rejected.jsonl` | Records the hub rejected, with the reason. Kept for `wy doctor`; capped at 5 MB, then rotated to `rejected.1.jsonl`. |
+| `rejected.jsonl` | Records the hub rejected, with the reason. Kept for `wy doctor`, which reports how many there are and the newest one's reason (a warning for 7 days after it); capped at 5 MB, then rotated to `rejected.1.jsonl`. |
 | `corrupt.jsonl` | Lines that could not be parsed, with file and offset. Same cap. Each corrupt line is logged once: `corrupt.marks.json` remembers, per day file, the end offset of the last one logged, so a failed flush that re-reads the line does not log it again (compaction forgets the file's mark). A spill file with no trailing newline and untouched for 10 minutes (`TornSpillAge`) is a crashed writer's leftover: it is copied here and deleted. An empty spill file that old holds no record; the pruning of section 6 deletes it. |
 
 ## 2. Line format
