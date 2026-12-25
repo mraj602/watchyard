@@ -519,6 +519,8 @@ folders are added to everyone (union), and same-name differences resolve to the 
    exists and its mtime is older than 10 s it is stale and removed; wait up to 5 s, else skip
    this file until the next sync. **Uncertain**: whether every Claude Code write path takes
    this lock.
+   On Windows an "access denied" answer is waited out in the same way (the folder is just being
+   removed) and is an error only if it lasts.
 2. Skip the file (until the next sync) if a live session uses that folder
    (`<folder>/sessions/*.json` with a live pid), unless `wy share sync --now` is run by hand.
 3. Read the bytes; tokenize the JSON; find the byte span of the top-level `mcpServers` value

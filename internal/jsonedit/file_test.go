@@ -132,6 +132,34 @@ func TestFreshLockReleasedDuringWait(t *testing.T) {
 	}
 }
 
+// Windows says "access denied" for a lock folder that is just being removed: wait for it, but
+// report a folder that can't be written.
+func TestWindowsLockBeingRemoved(t *testing.T) {
+	p := filepath.Join(t.TempDir(), ".claude.json")
+	write(t, p, claudeDoc, 0o600)
+	t.Cleanup(func() { mkdir, onWindows = os.Mkdir, runtime.GOOS == "windows" })
+	denied, tries := 3, 0
+	mkdir = func(dir string, mode os.FileMode) error {
+		if tries++; tries <= denied {
+			return &os.PathError{Op: "mkdir", Path: dir, Err: os.ErrPermission}
+		}
+		return os.Mkdir(dir, mode)
+	}
+	op := Op{Pointer: "/mcpServers/a", Value: []byte(`{}`)}
+	onWindows = true
+	if _, err := Apply(p, Options{Claude: true, LockWait: 3 * time.Second}, op); err != nil || tries != 4 {
+		t.Fatalf("tries %d, err %v", tries, err)
+	}
+	denied, tries = 1<<30, 0
+	if _, err := Apply(p, Options{Claude: true, LockWait: 100 * time.Millisecond}, op); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("a folder that can't be written: %v", err)
+	}
+	onWindows, tries = false, 0
+	if _, err := Apply(p, Options{Claude: true, LockWait: 3 * time.Second}, op); !errors.Is(err, os.ErrPermission) || tries != 1 {
+		t.Fatalf("other systems: tries %d, err %v", tries, err)
+	}
+}
+
 func TestLiveSessionSkip(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, ".claude.json")
