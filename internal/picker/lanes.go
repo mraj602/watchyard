@@ -693,6 +693,30 @@ func (p LaneParams) fullAtLastReading(acc LaneAccount, c cleanSample, now time.T
 	return ""
 }
 
+// outliving is how many of acc's running lanes are expected to end after until (their
+// lease's ExpectEnd), and their summed burn in 5-hour points per hour: a lane's measured
+// rate, else newRate.
+func (p LaneParams) outliving(acc LaneAccount, leases []LaneLease, now, until time.Time, newRate float64) (n int, rate float64) {
+	f5 := p.account(acc).F5
+	bw := p.BurnWindow
+	if bw <= 0 {
+		bw = 15 * time.Minute
+	}
+	for _, L := range leases {
+		age := now.Sub(L.T0)
+		if L.Key != acc.Key || L.Ended || age >= p.LeaseTTL || !L.ExpectEnd.After(until) {
+			continue
+		}
+		n++
+		if L.Seen && L.RecentOK && age >= 5*time.Minute {
+			rate += math.Max(0, L.Recent) * f5 / math.Min(age.Hours(), bw.Hours())
+			continue
+		}
+		rate += newRate
+	}
+	return n, rate
+}
+
 // ordinary5 is acc's 5-hour cap without what a drain adds near a reset: the hard limit (no
 // higher than the switch's cap, less the pin reserve), and an aggressive account's own cap_5h.
 func (p LaneParams) ordinary5(acc LaneAccount) float64 {
@@ -1082,10 +1106,15 @@ func RankLanes(in LaneInput) (LaneResult, error) {
 					sl := p.switchLane(lr, lclass, ldur, in.Stats)
 					if t5 := v.fiveRst.Sub(now); sl.dur > t5 {
 						limit := p.ordinary5(acc)
-						if f := v.hM + sl.rate*t5.Hours(); f > limit {
+						// The other lanes that outlive it burn until then too.
+						others, rate := p.outliving(acc, leases, now, v.fiveRst, sl.rate)
+						if f := v.hM + (sl.rate+rate)*t5.Hours(); f > limit {
 							skip, level, capped, soft = true, 3, false, false
 							why = fmt.Sprintf("5h %s%%: a lane of %s min outlives the reset in %s min and would be at %s%% by then, over its cap %s%%",
 								f0(v.hM), f0(sl.dur.Minutes()), f0(math.Ceil(t5.Minutes())), f0(f), f0(limit))
+							if others > 0 {
+								why += fmt.Sprintf(" (running lanes that outlive the reset: %d)", others)
+							}
 							t := v.fiveRst
 							fwdFree = &t
 						}

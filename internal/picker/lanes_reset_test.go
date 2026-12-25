@@ -29,3 +29,18 @@ func TestLanesOutlivingLaneFitsUntilReset(t *testing.T) {
 		t.Fatalf("short lane: %+v", row)
 	}
 }
+
+// Several lanes that outlive the same reset are checked together: each alone fits under the
+// ordinary cap, all of them do not (8 were placed here before, to 114%).
+func TestLanesOutlivingLanesAreSummed(t *testing.T) {
+	s := world(99.5, 99.5)
+	s["claude-2"] = LaneSample{TS: hrs(-1.0 / 60), Weekly: fp(40), FiveHour: fp(90),
+		FiveHourReset: hrs(15.0 / 60), WeeklyReset: hrs(12)}
+	in := laneIn(s, 8)
+	in.Params, in.Stats = DefaultLaneParams, LaneStats{Rate: 16, NRate: 20}
+	// 90% with 15 minutes left, a medium lane at 12 points/h (3 points each): two end at 96.
+	r := rank(t, in)
+	if len(r.Picks) != 2 {
+		t.Fatalf("placed %d lanes that outlive the reset, want 2", len(r.Picks))
+	}
+}

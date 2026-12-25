@@ -850,7 +850,11 @@ func pickLeases(ps []LanePick, now time.Time) []LaneLease {
 	out := make([]LaneLease, 0, len(ps))
 	for _, pk := range ps {
 		c5, cf := pk.C5, pk.CF
-		out = append(out, LaneLease{Key: pk.Key, T0: now, SID: pk.SID, C5: &c5, CF: &cf})
+		l := LaneLease{Key: pk.Key, T0: now, SID: pk.SID, C5: &c5, CF: &cf}
+		if pk.SwitchDur > 0 {
+			l.ExpectEnd = now.Add(pk.SwitchDur)
+		}
+		out = append(out, l)
 	}
 	return out
 }

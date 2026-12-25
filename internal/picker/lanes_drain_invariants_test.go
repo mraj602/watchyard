@@ -200,6 +200,11 @@ func stepwise(t *testing.T, in LaneInput) ([]LaneResult, []LanePick) {
 		if in.Params.UseEstimate {
 			e := in.Params.estimate(x, accOf(in, p.Key), in.Stats)
 			L.Expect, L.EstRate = hoursDur(e.dur), e.rate()
+			cls, d := "", time.Duration(0)
+			if e.given {
+				cls, d = e.class, hoursDur(e.dur)
+			}
+			L.ExpectEnd = in.Now.Add(in.Params.switchLane(0, cls, d, in.Stats).dur)
 		}
 		ls = append(ls, L)
 	}
