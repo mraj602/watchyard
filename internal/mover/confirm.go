@@ -22,6 +22,10 @@ var (
 	SlowStart = 3 * time.Minute
 )
 
+// WrapperFallback: a `wy run` wrapper starts a moved session on its own account again only
+// when its claude fails this soon.
+const WrapperFallback = time.Minute
+
 // Moved is what a move did.
 type Moved struct {
 	// Argv is the command line started on the new account.
@@ -62,12 +66,17 @@ type wrapperHost interface {
 
 // stillStarting: the wrapper's claude is the one this move started, and it is running.
 func stillStarting(h Host, l Launch, s started) bool {
+	return l.Kind == KindWrapped && wrapperRuns(h, l.Wrapper, s.argv)
+}
+
+// wrapperRuns: the wrapper's child was started with argv and is running.
+func wrapperRuns(h Host, wrapper int, argv []string) bool {
 	wh, ok := h.(wrapperHost)
-	if !ok || l.Kind != KindWrapped || len(s.argv) == 0 {
+	if !ok || len(argv) == 0 {
 		return false
 	}
-	argv, alive := wh.WrapperChild(l.Wrapper)
-	return alive && slices.Equal(argv, s.argv)
+	got, alive := wh.WrapperChild(wrapper)
+	return alive && slices.Equal(got, argv)
 }
 
 // refusals are the lines claude prints when it will not resume a session.
@@ -308,7 +317,7 @@ func Relocate(h Host, l Launch, t Target, back Back, template, note, log string)
 	reason, out := splitPrinted(err)
 	why := fmt.Sprintf("resume on %s failed: %s", t.Label, reason)
 	if l.Kind == KindWrapped {
-		return m, fmt.Errorf("%s; its wy run wrapper starts it again on %s if claude ended%s", why, back.Label, out)
+		return m, wrappedFailure(h, l, s, fallback, why, back.Label, out)
 	}
 	if fork := copyOf(logSince(s.log, s.off)); fork != "" && (l.Kind == KindBackground || l.Kind == KindTerminal) {
 		stopCopies(h, t.Dir, fork, l.PID)
@@ -323,6 +332,15 @@ func Relocate(h Host, l Launch, t Target, back Back, template, note, log string)
 		_ = h.WriteTTY(s.tty, back.Message)
 	}
 	return m, fmt.Errorf("%s"+startedAgain+"%s%s", why, back.Label, out)
+}
+
+// wrappedFailure is the error of a failed move under `wy run`: whether the wrapper starts the
+// session on its own account (label) again, or its claude ended too late for that.
+func wrappedFailure(h Host, l Launch, s started, fallback *RunOrder, why, label, out string) error {
+	if time.Since(s.since) >= WrapperFallback && !wrapperRuns(h, l.Wrapper, fallback.Argv) {
+		return fmt.Errorf("%s; it ended too late for its wy run wrapper to start it again"+byHand+"cd %s && %s)%s", why, Shell([]string{l.CWD}), Shell(fallback.Argv), out)
+	}
+	return fmt.Errorf("%s; its wy run wrapper starts it again on %s if claude ended%s", why, label, out)
 }
 
 // startedAgain is in the error of a failed move whose session runs on its own account again.

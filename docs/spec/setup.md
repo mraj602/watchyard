@@ -1988,7 +1988,8 @@ written to the transcript or left a session in the registry. For every other kin
 appears in the destination's registry and is still there 5 s later (a background session not
 seen whose transcript moved on is kept, with a warning). Under `wy run`, while the wrapper's
 claude is the one the move started and is still running, the wait goes on past 45 s, up to 3
-minutes; one still running then is kept as moved, with a warning. When it is not confirmed, the move is
+minutes; one still running then is kept as moved, with a warning, and one that ended after the
+wrapper's minute (below) is not started again: the error says so, with the command to do it by hand. When it is not confirmed, the move is
 recorded in `moves.jsonl` as failed with the reason (no account addresses), reported like any
 failed move, anything of it on the destination is stopped (a launch still running too, and for
 30 minutes each pass stops a background copy that comes up there late), what it added to its

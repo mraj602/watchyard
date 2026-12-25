@@ -292,3 +292,23 @@ func TestWrappedSlowStartIsNotFailed(t *testing.T) {
 		t.Fatal("a claude that ended was taken as moved")
 	}
 }
+
+// A wrapped claude that ends after the wrapper's minute is not started again: the error says
+// so and how to do it by hand, unless the wrapper did start it on its own account.
+func TestWrappedLateEndSaysSo(t *testing.T) {
+	l := Launch{PID: 42, SessionID: "s1", Slot: "/a", CWD: "/w", Kind: KindWrapped, Wrapper: 7}
+	back := &RunOrder{Argv: []string{"claude", "--resume", "s1"}}
+	late, soon := time.Now().Add(-2*WrapperFallback), time.Now()
+	msg := func(h *slowWrapper, since time.Time) string {
+		return wrappedFailure(h, l, started{since: since}, back, "failed", "claude-1", "").Error()
+	}
+	if s := msg(&slowWrapper{}, late); !strings.Contains(s, "too late") || !strings.Contains(s, byHand) || strings.Contains(ErrorForHub(s), "--resume") {
+		t.Errorf("late: %q", s)
+	}
+	if s := msg(&slowWrapper{}, soon); !strings.Contains(s, "wrapper starts it again on claude-1") {
+		t.Errorf("soon: %q", s)
+	}
+	if s := msg(&slowWrapper{order: back.Argv, alive: true}, late); strings.Contains(s, "too late") {
+		t.Errorf("started again: %q", s)
+	}
+}
