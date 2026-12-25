@@ -35,7 +35,7 @@ func TestSetupWritesMissingSettings(t *testing.T) {
 	if !strings.Contains(string(b), "statusLine") {
 		t.Errorf("no status line:\n%s", b)
 	}
-	if out := s.mustWy(t, "setup", "--yes", "--hub", "later", "--no-timer"); !strings.Contains(out, "0 changes") {
+	if out := s.mustWy(t, "setup", "--yes", "--hub", "later", "--no-timer"); !strings.HasPrefix(out, "0 changes") {
 		t.Errorf("second run: %s", out)
 	}
 	s.mustWy(t, "setup", "--undo", "--yes")
