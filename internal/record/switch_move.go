@@ -31,7 +31,7 @@ type SwitchMovePayload struct {
 	// Kind is how the session ran: tmux, wy-run, terminal, background or headless.
 	Kind string `json:"kind"`
 	// Interactive: a human-facing session (tmux, wy-run, terminal): it got a message where
-	// its owner sees it, and is never restarted without that notice.
+	// its owner sees it, and is restarted like any other, with that notice.
 	Interactive bool `json:"interactive,omitempty"`
 	// From and To are the accounts' labels (the folder's own name when it has none).
 	From string `json:"from"`
