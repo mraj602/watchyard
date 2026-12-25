@@ -10,14 +10,10 @@ All notable changes to Watchyard are recorded here. The format follows
 
 - `wy status`, `wy open` and `wy move` read the local outbox faster: each record is decoded once. On a
   300 MB week of records `wy status` used about a third less CPU time.
-- `wy account next`, `wy burn`, `wy move`, `wy tick`, `wy status` and the board parse each record,
-  seat and token row once instead of twice. On a 300 MB week of records `wy account next` went from
-  11.3 to 4.5 CPU seconds and `wy burn` from 17.4 to 10.1.
-- `wy account next` decodes token rows in one pass and orders them more cheaply, which takes about
-  another 1.4 CPU seconds off on the same week of records (4.5 to 3.1).
-- `wy burn` and `wy move` (which the timer runs at every tick) read the outbox once instead of twice
-  and leave out the session lists. Together with the above, on the same week of records `wy burn`
-  went from 17.4 to 4.5 CPU seconds and from 1.0 GB to 0.2 GB of peak memory.
+- `wy account next`, `wy burn`, `wy move`, `wy tick`, `wy status` and the board parse each record
+  once instead of twice, and `wy burn` and `wy move` read the outbox once. On a 300 MB week of
+  records `wy account next` went from 11.0 to 3.2 CPU seconds, and `wy burn` from 20.6 to 5.2 and
+  from 1.0 GB to 0.2 GB of peak memory.
 
 ### Fixed
 
