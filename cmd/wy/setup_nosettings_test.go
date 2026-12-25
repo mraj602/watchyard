@@ -5,6 +5,7 @@ package main
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/mraj602/watchyard/internal/setup/detect/detecttest"
@@ -25,8 +26,16 @@ func freshHome(t *testing.T) (*setupHome, *detecttest.Home) {
 func TestSetupWritesMissingSettings(t *testing.T) {
 	s, h := freshHome(t)
 	s.mustWy(t, "setup", "--yes", "--hub", "later", "--no-timer")
-	if _, err := os.Stat(h.Abs(".claude/settings.json")); err != nil {
+	b, err := os.ReadFile(h.Abs(".claude/settings.json"))
+	if err != nil {
 		t.Fatal(err)
+	}
+	// One run does it all: nothing is left for a second one.
+	if !strings.Contains(string(b), "statusLine") {
+		t.Errorf("no status line:\n%s", b)
+	}
+	if out := s.mustWy(t, "setup", "--yes", "--hub", "later", "--no-timer"); !strings.Contains(out, "0 changes") {
+		t.Errorf("second run: %s", out)
 	}
 	s.mustWy(t, "setup", "--undo", "--yes")
 	if _, err := os.Lstat(h.Abs(".claude/settings.json")); !os.IsNotExist(err) {
