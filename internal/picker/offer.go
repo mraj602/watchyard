@@ -1,6 +1,7 @@
 package picker
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"sort"
@@ -60,6 +61,7 @@ type Alternative struct {
 	DrainUntil *time.Time `json:"drain_until,omitempty"`
 	Caps       []OfferCap `json:"caps,omitempty"`
 	CapNote    string     `json:"cap_note,omitempty"`
+	Key        string     `json:"-"` // what --account takes (Account is the label)
 	rank       Ranked     // for the kind definitions of --explain
 	protected  bool
 	off        bool
@@ -80,10 +82,12 @@ type OfferCap struct {
 // OfferInput is one signed-in provider account as read from `wy providers`.
 type OfferInput struct {
 	Provider, Account, Email string
-	SignedIn                 bool
-	Windows                  []OfferWindowIn
-	Models                   []OfferModelIn
-	DefaultModel             string // config providers.<id>.default_model, when set
+	// Key is what the provider's --account takes; Account is the label shown. "": the same.
+	Key          string
+	SignedIn     bool
+	Windows      []OfferWindowIn
+	Models       []OfferModelIn
+	DefaultModel string // config providers.<id>.default_model, when set
 	// HubMode and HubDrain are the account's seat settings on the hub ("" / nil: none or the
 	// hub was not read); SeatID is that seat's id.
 	SeatID   string
@@ -122,7 +126,7 @@ func BuildAlternatives(in []OfferInput, s Settings, kind string, kinds []string)
 		}
 		pol, _ := s.PolicyFor(cand)
 		r := Ranked{Label: a.Account, LoggedIn: true, Mode: pol.Mode, ModeFrom: pol.ModeFrom, policy: pol, Kind: laneKind(pol), cand: cand}
-		alt := Alternative{Provider: a.Provider, Account: a.Account, SignedIn: true, Usable: true,
+		alt := Alternative{Provider: a.Provider, Account: a.Account, Key: cmp.Or(a.Key, a.Account), SignedIn: true, Usable: true,
 			Kind: KindText(r), Windows: []OfferWindow{}, Models: []OfferModel{}, Guidance: OfferGuidance, rank: r,
 			protected: pol.Protected(), off: pol.Off(), room: 100}
 		if pol.ModeFrom != ModeFromNone {
@@ -203,9 +207,9 @@ func BuildAlternatives(in []OfferInput, s Settings, kind string, kinds []string)
 		}
 		switch a.Provider {
 		case "agy":
-			alt.RunCommand = "wy agy run --account " + a.Account + " --model <id> --task-kind " + k + " \"<prompt>\"  (add --dir <folder>; --effort low|medium|high|xhigh|max; --yolo auto-approves tools)"
+			alt.RunCommand = "wy agy run --account " + alt.Key + " --model <id> --task-kind " + k + " \"<prompt>\"  (add --dir <folder>; --effort low|medium|high|xhigh|max; --yolo auto-approves tools)"
 		default:
-			alt.RunCommand = "wy " + a.Provider + " run --account " + a.Account + " --model <id> --task-kind " + k + " \"<prompt>\"  (add --dir <folder>; --effort <level>; --yolo auto-approves tools)"
+			alt.RunCommand = "wy " + a.Provider + " run --account " + alt.Key + " --model <id> --task-kind " + k + " \"<prompt>\"  (add --dir <folder>; --effort <level>; --yolo auto-approves tools)"
 		}
 		alt.RecordWith = "--task-kind " + k
 		if kind == "" && len(kinds) > 0 {

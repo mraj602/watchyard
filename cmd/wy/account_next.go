@@ -7,6 +7,7 @@ package main
 // caller names, with CLAUDE_CONFIG_DIR set for the pick: an explicit action of the caller.
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -297,7 +298,7 @@ func accountNext(e nextEnv, args []string) error {
 				return bad(err.Error())
 			}
 			fmt.Fprintf(e.stderr, "wy: using %s account %s (%s)\n", *provFlag, pick.Account, pick.Why)
-			run = []string{"--account", pick.Account, "--task-kind", *taskKind}
+			run = []string{"--account", cmp.Or(pick.Key, pick.Account), "--task-kind", *taskKind}
 		}
 		if *model != "" {
 			run = append(run, "--model", *model)

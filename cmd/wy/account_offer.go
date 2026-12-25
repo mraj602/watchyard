@@ -90,7 +90,7 @@ func nextAlternatives(cfg config.Config, dirs paths.Dirs, s picker.Settings, kin
 	hubRead := false
 	for _, rep := range offerReports(context.Background(), cfg, dirs, only) {
 		for _, ar := range rep.Accounts {
-			a := picker.OfferInput{Provider: string(rep.ID), Account: ar.Account.Label, Email: ar.Account.Email,
+			a := picker.OfferInput{Provider: string(rep.ID), Account: ar.Account.Label, Key: ar.Account.Key, Email: ar.Account.Email,
 				SignedIn: ar.Account.SignedIn, DefaultModel: cfg.Provider(string(rep.ID)).DefaultModel}
 			if a.Account == "" {
 				a.Account = ar.Account.Key
@@ -106,7 +106,8 @@ func nextAlternatives(cfg config.Config, dirs paths.Dirs, s picker.Settings, kin
 			if hs := hubSeatFor(hubSeats, a.Provider, ar.Account.Key, a.Account); hs != nil {
 				a.SeatID, a.HubMode, a.HubDrain = hs.ID, hs.Mode, hs.DrainUntil
 			}
-			a.JobPct = jobPct[string(rep.ID)+"/"+a.Account]
+			// Jobs are recorded under the account key, not the label.
+			a.JobPct = jobPct[string(rep.ID)+"/"+ar.Account.Key]
 			for _, m := range rep.Models {
 				a.Models = append(a.Models, picker.OfferModelIn{ID: m.ID, Name: m.Name, Group: m.QuotaGroup, Default: m.Default, Hidden: m.Hidden})
 			}
