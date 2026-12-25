@@ -18,9 +18,9 @@ All notable changes to Watchyard are recorded here. The format follows
 - **Board:** leaving Analytics stops the report requests still running.
 ### Fixed
 
-- Analytics in a time zone where daylight saving starts at midnight (America/Santiago,
-  America/Havana): one day was listed twice, the days after it were named one day early and
-  the last day of the range was missing.
+- Analytics and `wy report` in a time zone where daylight saving starts at midnight
+  (America/Santiago, America/Havana): one day was listed twice, the days after it were named one
+  day early and the last day of the range was missing.
 
 ## [1.4.0] - 2026-12-22
 

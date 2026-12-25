@@ -276,16 +276,19 @@ func (s *Server) anaSummary(ctx context.Context, head anaHead, rg anaRange, peri
 		days = 30
 	}
 	now := s.now().In(rg.loc)
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, rg.loc)
-	from := today.AddDate(0, 0, 1-days)
+	// Calendar days at midnight UTC, turned into instants by dayStart: a day may have no 00:00.
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	firstDay := today.AddDate(0, 0, 1-days)
+	prevFirst := firstDay.AddDate(0, 0, -days)
+	from, prevFrom := dayStart(firstDay, rg.loc), dayStart(prevFirst, rg.loc)
 	// Ends on a quarter hour, so the rollup can answer.
 	end := time.UnixMilli((now.UnixMilli()/store.BucketMS + 1) * store.BucketMS).In(rg.loc)
-	prevFrom, prevEnd := from.AddDate(0, 0, -days), end.AddDate(0, 0, -days)
+	prevEnd := end.AddDate(0, 0, -days)
 
-	head.From, head.To = from.Format(dayFmt), today.Format(dayFmt)
+	head.From, head.To = firstDay.Format(dayFmt), today.Format(dayFmt)
 	out := anaSummary{anaHead: head, Period: period, Through: store.Time(end.UnixMilli()),
 		// The last day it holds: from 23:45 its end is the midnight this week starts on.
-		Previous: sumPeriod{From: prevFrom.Format(dayFmt), To: prevEnd.Add(-time.Millisecond).Format(dayFmt), Through: store.Time(prevEnd.UnixMilli())},
+		Previous: sumPeriod{From: prevFirst.Format(dayFmt), To: prevEnd.Add(-time.Millisecond).Format(dayFmt), Through: store.Time(prevEnd.UnixMilli())},
 		Compare:  "none", Limits: []sumLimit{}, Hits: sumHitList{Latest: []anaHit{}},
 		BusiestHours: []sumHour{}, Changes: []sumChange{}}
 	cur := store.AnalyticsFilter{FromMS: from.UnixMilli(), ToMS: end.UnixMilli(), Seat: rg.seat}

@@ -181,6 +181,31 @@ func TestAnalyticsSummaryLateEvening(t *testing.T) {
 	}
 }
 
+// Where daylight saving starts at midnight the first day has no 00:00: the week still starts
+// on that day, not at 23:00 of the one before.
+func TestAnalyticsSummaryMidnightSkipped(t *testing.T) {
+	old := anaNow
+	t.Cleanup(func() { anaNow = old })
+	for _, c := range []struct{ now, from, prevFrom, prevTo string }{
+		{"2026-09-12T15:00:00Z", "2026-09-06", "2026-08-30", "2026-09-05"}, // this week starts on the day of the change
+		{"2026-09-19T15:00:00Z", "2026-09-13", "2026-09-06", "2026-09-12"}, // the week before does
+	} {
+		anaNow = time.UnixMilli(ms(c.now))
+		h, tok := anaHub(t, "America/Santiago", false)
+		// 23:30 on the evening before the change: in neither week, or in the one before.
+		h.exec(sumTokenRow, "k", "s", nil, ms("2026-09-06T03:30:00Z"), "/p", "claude-sonnet-5", 100)
+		h.rollup()
+		_, m := h.report("/v1/analytics/summary", tok)
+		prev, total := m["previous"].(map[string]any), m["totals"].(map[string]any)
+		if m["from"] != c.from || prev["from"] != c.prevFrom || prev["to"] != c.prevTo {
+			t.Errorf("%s: from %v, previous %v", c.now, m["from"], prev)
+		}
+		if total["tokens"].(float64) != 0 || total["prev_tokens"].(float64) != 0 {
+			t.Errorf("%s: the evening before counts: %v", c.now, total)
+		}
+	}
+}
+
 // Every analytics report has its reply schema among the route's `oneOf` in api.yaml.
 func TestAnalyticsReplySchemasListed(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(repo, "docs/spec/api.yaml"))
