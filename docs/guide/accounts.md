@@ -16,8 +16,8 @@ account, how to treat that account:
 
 - **Protected**: kept for you. Used last: new sessions go here only when no aggressive account can take them, or for room
   that would expire unused anyway. Choose it for the account you use yourself: in Chrome, the
-  Claude app, or interactively in a terminal. Agents then only borrow what you would not use
-  anyway, and nothing ever falls back onto it when the other accounts are full.
+  Claude app, or interactively in a terminal. When no aggressive account can take a session, it
+  still goes to a protected one, up to 98%. Choose **Off** to keep an account out entirely.
 - **Aggressive**: use it up. Sessions go here until 98% of the week or 5 hours. Choose it for
   accounts that only run agents.
 - **Off**: never picked and nothing is moved into it; sessions already there stay. Stricter
@@ -42,12 +42,12 @@ hub's. Settings made this way before this release keep working unchanged; to sha
 the same mode on the board and delete the `mode` line from this machine's config.toml (`wy paths`
 shows where it is).
 
-**At the limits.** A protected account stops taking new sessions as soon as its week gets
-ahead of an even pace (plus 10 points, never above 85%) or its 5 hours reach 45%, and takes
-at most 2 new sessions an hour; it frees up when the pace catches up or the window resets. An
-aggressive account stops at 98% of either window and takes at most 6 new sessions an hour.
-When no account can take a session, `wy account next` exits 4 and says when the first one
-frees up: sessions never spill onto a protected account.
+**At the limits.** A protected account steps back as soon as its week gets ahead of an even
+pace (plus 10 points, never above 85%) or its 5 hours reach 45%, or after 2 new sessions in an
+hour. An aggressive account takes at most 6 new sessions an hour. These limits only set the
+order: when every account is past one of them, the session still goes to an aggressive account,
+then to a protected one, and the pick says "over". The hard limit is 98% of either window. When
+no account is under it, `wy account next` exits 4 and says when the first one frees up.
 
 ## What Watchyard never touches
 
@@ -106,7 +106,7 @@ that read, and then only this machine's own readings are used (or the board's to
 
 Each pick is recorded as a lease in a ledger on this machine (and sent to the hub, without
 waiting for it), so ten agents started within a minute spread over your accounts instead of
-all landing on one: an account takes at most 6 new sessions an hour (2 for a protected one).
+all landing on one: an account takes about 6 new sessions an hour (2 for a protected one) while another has room.
 Give each session the id you will start it with (`--session-id`, a UUID; `--exec` passes it to
 `claude`), and the lease follows that session until it ends. A pick whose session never starts
 stops counting after 10 minutes. `--no-reserve` asks without recording anything, and
