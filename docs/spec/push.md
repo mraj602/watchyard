@@ -601,6 +601,9 @@ to fit (title 80, body 180 characters, with `…`).
 | snooze re-push | as the trigger, title prefixed `Still waiting · 19 min · ` | as the trigger |
 | summary | `3 sessions need you` | up to four `work · api — asked` lines, then `+2 more` |
 
+A rate-limit failure's reset time is the session's newest limit hit that resets after the
+failure, else the account's current 5-hour window: never the reset of a limit it hit earlier.
+
 Question and message text appear only when the hub has them, which needs last messages
 allowed; otherwise the generic body is used.
 

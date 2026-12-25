@@ -183,7 +183,7 @@ type AlertSessionRow struct {
 	SeatName                                string // the board's name of the seat (SeatDisplayNames)
 	Project, MachineID, MachineName, Remote string
 	Tool, Message, LastMessage              string
-	LimitResetsAt                           int64  // newest limit_hit resets_at of the session
+	LimitResetsAt                           int64  // newest limit_hit resets_at of the session still ahead of its state
 	Peers                                   string // session_state.peers (states.md 3.1)
 }
 
@@ -200,7 +200,8 @@ func (tx *Tx) AlertSession(id string) (AlertSessionRow, bool, error) {
 		(SELECT r.body ->> '$.payload.message' FROM hook_event h JOIN record r ON r.id = h.record_id
 		   WHERE h.session_id = s.id AND h.event = 'Notification' AND h.ts >= coalesce(st.since_at, 0) ORDER BY h.ts DESC LIMIT 1),
 		(SELECT h.last_message FROM hook_event h WHERE h.session_id = s.id AND h.event IN ('Stop', 'StopFailure') ORDER BY h.ts DESC LIMIT 1),
-		(SELECT l.resets_at FROM limit_hit l WHERE l.session_id = s.id ORDER BY l.ts DESC LIMIT 1), st.peers
+		(SELECT l.resets_at FROM limit_hit l WHERE l.session_id = s.id AND l.resets_at > coalesce(st.since_at, 0)
+		   ORDER BY l.ts DESC LIMIT 1), st.peers
 		FROM session s LEFT JOIN session_state st ON st.session_id = s.id LEFT JOIN seat se ON se.id = s.seat_id
 		LEFT JOIN account a ON a.uuid = se.account_uuid LEFT JOIN machine m ON m.id = s.machine_id WHERE s.id = ?`, id).
 		Scan(&r.ID, &r.State, &detail, &question, &needs, &r.SinceAt, &seat, &label, &email, &project, &machine, &mname, &remote,
