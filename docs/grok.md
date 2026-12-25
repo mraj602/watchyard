@@ -85,7 +85,8 @@ approximate cost from `grok usage <id>`). More Grok accounts: `wy grok account a
 the `grok login --device-auth` command for you to run), `wy grok account list`, and
 `--account <key>` on `wy grok run|status|usage|adopt`. `wy account next` still picks Claude accounts only; to route a task to Grok see
 "Routing work across providers" in guide/agents.md. The
-board's accounts section is not fed by this (it reads hub data, which has no Grok seat).
+board's Accounts screen has a Grok tab when the machine is connected to a hub
+([providers.md](providers.md#board)).
 
 ## Not built
 

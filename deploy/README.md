@@ -162,8 +162,8 @@ on the laptop, add `--public-url https://<laptop>.<tailnet>.ts.net` to `ExecStar
 over Tailscale: start it with `--listen <tailscale ip>:8787 --insecure-lan` (edit `ExecStart`)
 and connect them as in section A, step 3.
 
-On macOS use a LaunchAgent for the hub instead of the systemd unit (`wy setup` does not install
-one yet).
+On macOS, `wy setup` (choose "Just this computer") installs the hub as a LaunchAgent; use that
+instead of the systemd unit.
 
 ### Check list when nothing shows up
 
