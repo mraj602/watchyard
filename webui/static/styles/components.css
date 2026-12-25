@@ -351,7 +351,10 @@ mark { background: var(--warn-bg); color: inherit; border-radius: 2px; box-shado
 .drain-form input.drain-until { width: auto; min-width: 15.5em; height: auto; min-height: 36px; padding: 6px 8px; border: 1px solid var(--btn-border); border-radius: 8px; background: var(--panel); color: var(--ink); font-variant-numeric: tabular-nums; }
 .mode-opt label { cursor: pointer; font-size: 14px; }
 .mode-def { grid-column: 2; margin: 2px 0 0; }
-.ana-list { list-style: none; padding: 0; margin: 0; }
+.ana-list, .ana-week-list { list-style: none; padding: 0; margin: 0; }
+.ana-week { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.ana-week h3, .ana-week p { margin: 4px 0 0; }
+.ana-week > .linkish { align-self: flex-start; }
 .ana-row { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--hair-soft); }
 .ana-row:first-child { border-top: 0; }
 .ana-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--selected); border-radius: 0 6px 6px 0; }

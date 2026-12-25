@@ -222,12 +222,13 @@ type WindowSummary struct {
 	ResetsAt, StartedAt int64
 	Peak, Final, Unused *float64
 	Samples             int64
+	UpdatedAt           int64 // time of the newest reading
 }
 
 // UsageWindowsBetween lists limit windows that reset in [FromMS, ToMS), oldest first.
 func (s *Store) UsageWindowsBetween(ctx context.Context, f AnalyticsFilter) ([]WindowSummary, error) {
 	sc, args := f.seatClause("seat_id")
-	rows, err := s.r.QueryContext(ctx, `SELECT seat_id, window_key, resets_at, coalesce(started_at, 0), peak_pct, final_pct, unused_pct, samples
+	rows, err := s.r.QueryContext(ctx, `SELECT seat_id, window_key, resets_at, coalesce(started_at, 0), peak_pct, final_pct, unused_pct, samples, updated_at
 		FROM usage_window WHERE resets_at >= ? AND resets_at < ?`+sc+`
 		ORDER BY resets_at, seat_id, window_key`, append([]any{f.FromMS, f.ToMS}, args...)...)
 	if err != nil {
@@ -238,7 +239,7 @@ func (s *Store) UsageWindowsBetween(ctx context.Context, f AnalyticsFilter) ([]W
 	for rows.Next() {
 		var w WindowSummary
 		var peak, final, unused sql.NullFloat64
-		if err := rows.Scan(&w.Seat, &w.Key, &w.ResetsAt, &w.StartedAt, &peak, &final, &unused, &w.Samples); err != nil {
+		if err := rows.Scan(&w.Seat, &w.Key, &w.ResetsAt, &w.StartedAt, &peak, &final, &unused, &w.Samples, &w.UpdatedAt); err != nil {
 			return nil, err
 		}
 		w.Peak, w.Final, w.Unused = nf(peak), nf(final), nf(unused)

@@ -75,6 +75,7 @@ hub made before a migration (`hub.db.pre-v*.bak`) are listed by `wy hub prune` a
 | `sessions` | `sessions` | Per session: seat, project, models, first and last reply, the 50 dearest. |
 | `limits` | `windows` | `usage_window` rows that reset inside the range: peak, final, unused percent. |
 | `hits` | `hits` | "You've hit your limit" replies, one per seat, type and reset time; `wait_s` is the time to the reset. |
+| `summary` | see section 7 | This week or month against the one before. |
 
 Every counter row is `input`, `output`, `cache_5m`, `cache_1h`, `cache_read`, `replies`,
 `api_usd`, `unpriced_replies`. Lists are never null. Ties in cost sort by name or id so the
@@ -110,3 +111,53 @@ only (tokens.md 3) and is never sent to this endpoint; the command uses the boar
 `wy board connect` saves (terminal.md T3), and says so when there is none. Exit codes: 0; 1 any
 other failure (a 400 or 404 shows the hub's message); 2 usage; 3 the hub refused the token (401,
 403); 4 no `hub.url` or no board token; 5 hub unreachable.
+
+## 7. The summary report, `wy report` and "This week"
+
+`GET /v1/analytics/summary?period=week|month` (default `week`; anything else is `400`) puts this
+week or month next to the one before, from the data the other reports already use. Nothing new
+is collected or stored, and nothing leaves the hub. `seat` and `tz` work as in section 2;
+`from`, `to` and `days` do not choose its range.
+
+**Periods.** `week` is the 7 days ending today and `month` the 30 days ending today (not a
+calendar week or month), in the zone of section 3. Today is not over, so the current period runs
+to now (rounded up to the next quarter hour, `through`) and the period before it, `previous`,
+runs to the same time of day 7 or 30 days earlier. Both are the same length, give or take a
+change to daylight saving time.
+
+**What is exact and what is an estimate.**
+
+- `tokens` (all five counters added) and `replies` are exact counts of what Claude Code wrote to
+  transcripts on machines that report to this hub. Chat, cowork and machines without `wy` are not
+  in them, and neither are imported history days (section 4).
+- `api_usd` is an estimate: the API list price of the same tokens, not a bill. Replies of models
+  with no known price are counted in `unpriced_replies` and cost 0.
+- Limit percentages are the numbers claude.ai and Claude Code reported. "Used at reset" is the
+  last reading seen before the reset. When that reading is more than 1 h older than the reset
+  (`stale`), more may have been used and less left unused.
+
+**How far back the comparison reaches.** `data_since` is the hub's first reply. `compare` is
+`full` when it is at or before the start of the previous period, `partial` when it falls inside
+it, `none` when there is nothing before the current period (a new hub, or no data at all).
+Changes and percentages are given only when `full`. A machine or account added to an older hub
+part way still reads as growth.
+
+**Contents.**
+
+| Field | What |
+| --- | --- |
+| `totals`, `accounts`, `projects`, `models` | Rows of `id`, `name`, `tokens`, `replies`, `api_usd`, `unpriced_replies` and `prev_tokens`, `prev_replies`, `prev_api_usd`, dearest first. A row that only the previous period has is listed, with zeros now. `projects` and `models` list 10 and add the rest up in one more row (`id` `"+other"`). Projects show their last path part, the full path where two share one; subagent folders (`agent-<hex>`) are one row. |
+| `limits` | One entry per seat and 7-day window key: `current` (the window still open: `used_pct`, `resets_at`, `read_at`; null when none is known) and `resets`, the windows that reset inside the current period (`used_pct`, `unused_pct`, `read_at`, `stale`). 5-hour windows are not listed. |
+| `hits` | `count` and `previous_count` of limit hits (counted as the `hits` report does), and `latest`, the newest 10 of the current period. |
+| `busiest_hours` | Up to 3 hours of the day (0-23), summed over the period's days, most replies first. |
+| `changes` | Up to 3, only when `compare` is `full`: the accounts, projects and models whose estimated cost moved most against the previous period, each with a sentence (`text`). A kind with only one entry says nothing the total does not, so it is left out; when that leaves nothing, the total's change is given. Changes under 1 cent are none. |
+
+**`wy report [--week|--month] [--json|--md]`** (default `--week`) prints this report in plain
+words and aligned tables; `--md` prints the same as Markdown; `--json` prints the hub's reply.
+It needs the same token as `wy analytics` and has the same exit codes (section 6). A hub too old
+to serve the report answers 404, which is shown.
+
+**"This week"** is a card at the top of the board's Analytics screen with the same numbers:
+`period=week`, every account, days in the hub's zone (not the viewer's, so it agrees with
+`wy report`). It does not follow the range chips or the account picker. A hub that does not
+know the report shows no card.

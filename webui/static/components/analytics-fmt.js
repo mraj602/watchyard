@@ -86,3 +86,43 @@ export function groupProjects(list, limit = 10) {
   out.sort((x, y) => (y.api_usd || 0) - (x.api_usd || 0));
   return { shown: out.slice(0, limit), rest: out.slice(limit) };
 }
+
+// The "This week" card (analytics.md 7), worded as `wy report` words it.
+
+// The move from before to now: "+12%", "new", "none now" or "same".
+export function change(now, before) {
+  if (!before) return now ? 'new' : 'same';
+  if (!now) return 'none now';
+  const p = Math.round(((now - before) / before) * 100);
+  return `${p < 0 ? '' : '+'}${p}%`;
+}
+
+// What the week is compared with, or why it is not.
+export function compareText(r) {
+  if (r.compare === 'full') return `Compared with ${shortDay(r.previous.from)} to ${shortDay(r.previous.to)}, up to the same time of day.`;
+  if (r.compare === 'partial') return 'The hub has only part of the 7 days before, so no changes are given.';
+  return 'Nothing to compare with: the hub has no data from before this week.';
+}
+
+// A row of the card: its tokens and estimated cost, with the move when there is a comparison.
+export function rowText(x, full) {
+  const cost = x.unpriced_replies && x.unpriced_replies === x.replies ? 'unpriced' : `${usd(x.api_usd)} est.`;
+  const now = `${tokens(x.tokens)} tokens · ${cost}`;
+  return full ? `${now} · cost ${change(x.api_usd, x.prev_api_usd)} on ${usd(x.prev_api_usd)}` : now;
+}
+
+// The lines of one weekly limit: the window still open, then those that reset this week.
+// `at` formats a time.
+export function limitLines(l, at) {
+  const out = [];
+  const c = l.current;
+  if (c && c.used_pct != null) out.push(`${Math.round(c.used_pct)}% used so far (read ${at(c.read_at)}), resets ${at(c.resets_at)}`);
+  for (const x of l.resets || []) {
+    if (x.used_pct == null || x.unused_pct == null) out.push(`reset ${at(x.resets_at)}, use not known`);
+    else if (x.stale) out.push(`reset ${at(x.resets_at)}, at least ${Math.round(x.used_pct)}% used and at most ${Math.round(x.unused_pct)}% unused (last reading ${at(x.read_at)})`);
+    else out.push(`reset ${at(x.resets_at)}, ${Math.round(x.used_pct)}% used, ${Math.round(x.unused_pct)}% unused`);
+  }
+  return out;
+}
+
+export const hourRange = (h) => `${String(h).padStart(2, '0')}:00-${String((h + 1) % 24).padStart(2, '0')}:00`;

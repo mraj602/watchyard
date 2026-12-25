@@ -121,6 +121,17 @@ Reports: `daily`, `models`, `projects`, `heatmap`, `sessions`, `limits`, `hits`.
 `--days N`, `--from D`, `--to D`, `--seat S` (an account), `--json`. Times print in the hub's
 time zone, which the range line names.
 
+### This week in words
+
+```sh
+wy report                             # the last 7 days against the 7 before
+wy report --month --md                # 30 days, as Markdown
+```
+
+It needs the same read token. Tokens and replies are exact counts; costs are estimates at API
+list prices. The board shows the same week as the **This week** card on Analytics. See
+[analytics.md](../spec/analytics.md#7-the-summary-report-wy-report-and-this-week).
+
 ## Keeping or trimming history
 
 The hub keeps raw records by default. To keep less, on the hub:

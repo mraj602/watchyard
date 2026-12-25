@@ -139,8 +139,11 @@ type anaHit struct {
 type anaRange struct {
 	loc      *time.Location
 	tz       string
-	from, to time.Time // local midnights; to is the day after the last day
-	seat     string
+	from, to time.Time // local day starts; to is the day after the last day
+	// first and last are the range's calendar days (inclusive), at midnight UTC: days are
+	// counted on these, never by adding 24 h or a date to a local day start.
+	first, last time.Time
+	seat        string
 }
 
 // analyticsSlots is how many analytics reports run at once. analyticsWait is how long one
@@ -161,10 +164,21 @@ const (
 func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 	report := r.PathValue("report")
 	switch report {
-	case "daily", "models", "projects", "heatmap", "sessions", "limits", "hits":
+	case "daily", "models", "projects", "heatmap", "sessions", "limits", "hits", "summary":
 	default:
 		auth.WriteError(w, http.StatusNotFound, "not_found", "unknown report "+strconv.Quote(report))
 		return
+	}
+	period := r.URL.Query().Get("period")
+	if report == "summary" {
+		switch period {
+		case "":
+			period = "week"
+		case "week", "month":
+		default:
+			auth.WriteError(w, http.StatusBadRequest, "bad_request", "period must be week or month")
+			return
+		}
 	}
 	wait, stopWait := context.WithTimeout(r.Context(), analyticsWait)
 	select {
@@ -195,7 +209,7 @@ func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	head := anaHead{Report: report, From: rg.from.Format(dayFmt), To: rg.to.AddDate(0, 0, -1).Format(dayFmt), TZ: rg.tz}
+	head := anaHead{Report: report, From: rg.first.Format(dayFmt), To: rg.last.Format(dayFmt), TZ: rg.tz}
 	if rg.seat != "" {
 		head.Seat = &rg.seat
 	}
@@ -219,6 +233,8 @@ func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 		out, err = s.anaLimits(r, head, f)
 	case "hits":
 		out, err = s.anaHits(r, head, f)
+	case "summary":
+		out, err = s.anaSummary(ctx, head, rg, period)
 	}
 	if err != nil {
 		auth.WriteError(w, http.StatusServiceUnavailable, "unavailable", "database unavailable")
@@ -243,13 +259,13 @@ func (s *Server) analyticsRange(r *http.Request) (rg anaRange, msg string) {
 	rg.loc = rules.Location(rg.tz)
 	rg.seat = q.Get("seat")
 	now := s.now().In(rg.loc)
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, rg.loc)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	day := func(key string, def time.Time) (time.Time, bool) {
 		v := q.Get(key)
 		if v == "" {
 			return def, true
 		}
-		t, err := time.ParseInLocation(dayFmt, v, rg.loc)
+		t, err := time.Parse(dayFmt, v)
 		return t, err == nil
 	}
 	to, ok := day("to", today)
@@ -274,8 +290,20 @@ func (s *Server) analyticsRange(r *http.Request) (rg anaRange, msg string) {
 	if to.After(from.AddDate(0, 0, analyticsMaxDays-1)) {
 		return rg, "the range is at most " + strconv.Itoa(analyticsMaxDays) + " days"
 	}
-	rg.from, rg.to = from, to.AddDate(0, 0, 1)
+	rg.first, rg.last = from, to
+	rg.from, rg.to = dayStart(from, rg.loc), dayStart(to.AddDate(0, 0, 1), rg.loc)
 	return rg, ""
+}
+
+// dayStart is the first instant of the calendar day d (given at midnight UTC) in loc. Where
+// daylight saving starts at midnight (America/Santiago, America/Havana) that day has no
+// 00:00 and time.Date answers 23:00 of the day before; the day then starts an hour later.
+func dayStart(d time.Time, loc *time.Location) time.Time {
+	t := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, loc)
+	if t.Day() != d.Day() {
+		t = t.Add(time.Hour)
+	}
+	return t
 }
 
 func seatLabel(names map[string]string, id string) string {
@@ -300,7 +328,7 @@ func (s *Server) anaDaily(r *http.Request, head anaHead, rg anaRange, f store.An
 	}
 	days := map[string]*anaDay{}
 	var order []string
-	for d := rg.from; d.Before(rg.to); d = d.AddDate(0, 0, 1) {
+	for d := rg.first; !d.After(rg.last); d = d.AddDate(0, 0, 1) {
 		k := d.Format(dayFmt)
 		days[k] = &anaDay{Day: k, Source: "transcripts"}
 		order = append(order, k)
@@ -530,7 +558,18 @@ func (s *Server) anaLimits(r *http.Request, head anaHead, f store.AnalyticsFilte
 // anaHits lists limit hits, one per seat, type and reset time (several sessions of one
 // seat hit the same window).
 func (s *Server) anaHits(r *http.Request, head anaHead, f store.AnalyticsFilter) (any, error) {
-	ctx := r.Context()
+	list, err := s.limitHits(r.Context(), f)
+	if err != nil {
+		return nil, err
+	}
+	return struct {
+		anaHead
+		Hits []anaHit `json:"hits"`
+	}{head, list}, nil
+}
+
+// limitHits is the hits report's list, oldest first.
+func (s *Server) limitHits(ctx context.Context, f store.AnalyticsFilter) ([]anaHit, error) {
 	rows, err := s.store.LimitHitsBetween(ctx, f)
 	if err != nil {
 		return nil, err
@@ -557,8 +596,5 @@ func (s *Server) anaHits(r *http.Request, head anaHead, f store.AnalyticsFilter)
 		}
 		list = append(list, x)
 	}
-	return struct {
-		anaHead
-		Hits []anaHit `json:"hits"`
-	}{head, list}, nil
+	return list, nil
 }

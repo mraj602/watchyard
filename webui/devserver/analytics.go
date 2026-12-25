@@ -97,6 +97,24 @@ func (s *Server) analyticsRoutes() {
 		case "limits":
 			out = with(head("limits"), M{"windows": []M{{"seat": "seat_work", "seat_name": "work", "key": "five_hour", "label": "5-hour",
 				"started_at": ts(now.Add(-9 * time.Hour)), "resets_at": ts(now.Add(-4 * time.Hour)), "peak_pct": 92.0, "final_pct": 88.0, "unused_pct": 12.0, "samples": 40}}})
+		case "summary":
+			row := func(id, name string, usd, prev float64) M {
+				return M{"id": id, "name": name, "tokens": int(usd * 832000), "replies": int(usd * 4), "api_usd": usd, "unpriced_replies": 0,
+					"prev_tokens": int(prev * 832000), "prev_replies": int(prev * 4), "prev_api_usd": prev}
+			}
+			day := func(n int) string { return now.AddDate(0, 0, n).Format("2006-01-02") }
+			out = with(head("summary"), M{"from": day(-6), "period": "week", "through": ts(now), "compare": "full", "data_since": ts(now.AddDate(0, -2, 0)),
+				"previous": M{"from": day(-13), "to": day(-7), "through": ts(now.AddDate(0, 0, -7))},
+				"totals":   row("", "All", 120, 90),
+				"accounts": []M{row("seat_work", "work", 84, 60), row("", "Unattributed", 36, 30)},
+				"projects": []M{row("/home/u/watchyard", "watchyard", 80, 40), row("/home/u/api", "api", 40, 50)},
+				"models":   []M{row("claude-opus-4-6", "Opus 4.6", 100, 80), row("claude-sonnet-5", "Sonnet 5", 20, 10)},
+				"limits": []M{{"seat": "seat_work", "seat_name": "work", "key": "seven_day", "label": "7-day",
+					"current": M{"used_pct": 42.0, "resets_at": ts(now.Add(48 * time.Hour)), "read_at": ts(now.Add(-time.Hour))},
+					"resets":  []M{{"resets_at": ts(now.Add(-120 * time.Hour)), "used_pct": 78.0, "unused_pct": 22.0, "read_at": ts(now.Add(-121 * time.Hour)), "stale": false}}}},
+				"hits":          M{"count": 1, "previous_count": 2, "latest": []M{{"ts": ts(now.Add(-6 * time.Hour)), "seat_name": "work", "type": "five_hour"}}},
+				"busiest_hours": []M{{"hour": 14, "replies": 80, "api_usd": 21.0}},
+				"changes":       []M{{"kind": "project", "name": "watchyard", "api_usd": 80.0, "prev_api_usd": 40.0, "text": "Project watchyard: up $40.00, from $40.00 to $80.00 (+100%)"}}})
 		case "hits":
 			out = with(head("hits"), M{"hits": []M{{"ts": ts(now.Add(-6 * time.Hour)), "seat": "seat_work", "seat_name": "work", "session_id": "s_1",
 				"type": "five_hour", "status": "rejected", "resets_at": ts(now.Add(-4 * time.Hour)), "wait_s": 7200}}})

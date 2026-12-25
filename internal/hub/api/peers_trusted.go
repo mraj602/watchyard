@@ -31,7 +31,7 @@ func (s *Server) trustedEntry(r *http.Request, t store.PeerTrustRow, labels map[
 		loc = time.UTC
 	}
 	n := now.In(loc)
-	midnight := time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, loc)
+	midnight := dayStart(time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, time.UTC), loc)
 	use, err := s.Store().PeerTrustUse(r.Context(), t.Machine, peers.ServiceDoorbell, midnight.UnixMilli(),
 		now.Add(-trustedRecentTags).UnixMilli())
 	if err != nil {

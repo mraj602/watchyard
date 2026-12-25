@@ -78,39 +78,10 @@ func runAnalytics(args []string, stdout, stderr io.Writer) error {
 		}
 	}
 
-	me, err := osMachineEnv()
+	hub, hubURL, err := analyticsHub()
 	if err != nil {
 		return err
 	}
-	f, err := config.Load(me.dirs.Config.Path)
-	if err != nil {
-		return err
-	}
-	cfg, err := f.Typed()
-	if err != nil {
-		return err
-	}
-	if cfg.Hub.URL == "" {
-		return exitWith(4, errors.New("no hub is set (hub.url); connect to one with `wy connect` first"))
-	}
-	hubURL, _, err := client.CheckURL(cfg.Hub.URL, cfg.Hub.InsecureLAN)
-	if err != nil {
-		return exitWith(4, fmt.Errorf("hub.url: %v", err))
-	}
-	tok, err := board.LoadToken(me.dirs.State.Path, cfg.Hub.URL)
-	if err != nil {
-		if !errors.Is(err, board.ErrNoToken) {
-			return err
-		}
-		return exitWith(4, errors.New("this machine has no token that can read the hub: its own token (wy connect) may only write.\n"+
-			"Run `wy board connect` to get a read token, then try again"))
-	}
-	hub, err := client.ForConfig(cfg, tok.Token)
-	if err != nil {
-		return fmt.Errorf("hub.dial: %w", err)
-	}
-	hub.BaseURL = hubURL
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	raw, err := hub.Analytics(ctx, report, q)
@@ -128,6 +99,45 @@ func runAnalytics(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	return renderAnalytics(stdout, report, raw)
+}
+
+// analyticsHub is the client that reads the hub's analytics with the board token, and the
+// hub's URL for messages.
+func analyticsHub() (*client.Client, string, error) {
+	me, err := osMachineEnv()
+	if err != nil {
+		return nil, "", err
+	}
+	f, err := config.Load(me.dirs.Config.Path)
+	if err != nil {
+		return nil, "", err
+	}
+	cfg, err := f.Typed()
+	if err != nil {
+		return nil, "", err
+	}
+	if cfg.Hub.URL == "" {
+		return nil, "", exitWith(4, errors.New("no hub is set (hub.url); connect to one with `wy connect` first"))
+	}
+	hubURL, _, err := client.CheckURL(cfg.Hub.URL, cfg.Hub.InsecureLAN)
+	if err != nil {
+		return nil, "", exitWith(4, fmt.Errorf("hub.url: %v", err))
+	}
+	tok, err := board.LoadToken(me.dirs.State.Path, cfg.Hub.URL)
+	if err != nil {
+		if !errors.Is(err, board.ErrNoToken) {
+			return nil, "", err
+		}
+		return nil, "", exitWith(4, errors.New("this machine has no token that can read the hub: its own token (wy connect) may only write.\n"+
+			"Run `wy board connect` to get a read token, then try again"))
+	}
+	hub, err := client.ForConfig(cfg, tok.Token)
+	if err != nil {
+		return nil, "", fmt.Errorf("hub.dial: %w", err)
+	}
+	hub.BaseURL = hubURL
+
+	return hub, hubURL, nil
 }
 
 // analyticsError turns a client error into the message and exit code described above.

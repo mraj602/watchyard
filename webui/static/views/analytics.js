@@ -11,6 +11,7 @@ import { seatIndex, seatName } from '../components/seat.js';
 import { dateTime, plural, num, tzLabel, localTz, sameTz } from '../format.js';
 import {
   usd, tokens, tokenSum, cacheSum, cacheHit, barHeights, heatLevel, WEEKDAYS, shortDay, params, hitText, groupProjects,
+  change, compareText, rowText, limitLines, hourRange,
 } from '../components/analytics-fmt.js';
 
 const RANGES = [7, 30, 90];
@@ -22,8 +23,37 @@ const LIMIT_MS = 180000;
 const st = { days: 30, seat: '', data: null, shown: null, error: null, loading: false, slow: false, bar: null, allProjects: false, allHits: false };
 const again = () => window.dispatchEvent(new Event('wy-rerender'));
 let run = null; // the AbortController of the load in progress
+// "This week" loads by itself: it does not follow the range or the account, and a failure
+// does not take the rest of the screen with it.
+const week = { data: null, error: null, run: null, open: false };
+
+async function loadWeek() {
+  if (week.run) return;
+  const my = week.run = new AbortController();
+  const timer = setTimeout(() => my.abort(new DOMException('no answer', 'TimeoutError')), LIMIT_MS);
+  week.error = null;
+  try {
+    // No ?tz: days in the hub's zone, the same numbers as `wy report`.
+    week.data = await getAnalytics('summary', { period: 'week' }, my.signal);
+  } catch (e) {
+    if (week.run !== my) return; // the page was left
+    // A hub that does not know the report shows no card.
+    if (e.status === 404) week.data = null;
+    else if (e.name !== 'AuthError') week.error = e.name === 'TimeoutError' ? 'The hub did not answer in 3 minutes.' : e.message;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (week.run !== my) return;
+  week.run = null;
+  again();
+}
 
 export async function load() {
+  loadWeek();
+  return loadReports();
+}
+
+async function loadReports() {
   if (run) run.abort();
   const my = run = new AbortController();
   const want = { days: st.days, seat: st.seat };
@@ -73,6 +103,8 @@ function cancel() {
 // Leaving the page stops its requests: a long range is real work for the hub. No redraw and
 // no "Cancelled." line, and the figures stay: coming back loads again.
 export function leave() {
+  if (week.run) week.run.abort();
+  week.run = null;
   if (run) run.abort();
   run = null;
   st.loading = false;
@@ -82,7 +114,7 @@ export function leave() {
 const pick = (days, seat) => {
   st.days = days;
   st.seat = seat;
-  load();
+  loadReports();
 };
 
 // What is going on: working (with Cancel), or why the report is not here (with Retry).
@@ -96,8 +128,46 @@ function status() {
   const old = st.data && st.shown && (st.shown.days !== st.days || st.shown.seat !== st.seat);
   return h('div', { class: 'ana-status', role: 'status', 'data-key': 'ana-error' },
     h('span', { class: 'status-warn' }, st.error, old ? ` The figures below are still the ${st.shown.days}-day report${st.shown.seat === st.seat ? '' : ' for the earlier account choice'}.` : ''),
-    h('button', { type: 'button', class: 'btn btn-sm', 'data-key': 'ana-retry', onclick: () => load() }, 'Retry'));
+    h('button', { type: 'button', class: 'btn btn-sm', 'data-key': 'ana-retry', onclick: () => loadReports() }, 'Retry'));
 }
+
+function weekList(items) {
+  return h('ul', { class: 'panel ana-week-list' }, items.map(([name, ...lines]) => h('li', { class: 'ana-row' },
+    h('span', { class: 'ana-name' }, h('span', { class: 'strong' }, name), lines.map((l) => h('span', { class: 'muted small' }, l))))));
+}
+
+function thisWeek() {
+  const r = week.data;
+  if (!r) {
+    return week.error ? section('This week', h('div', { class: 'ana-status', role: 'status', 'data-key': 'ana-week-error' },
+      h('span', { class: 'status-warn' }, week.error),
+      h('button', { type: 'button', class: 'btn btn-sm', onclick: () => loadWeek() }, 'Retry'))) : null;
+  }
+  const full = r.compare === 'full';
+  const t = r.totals;
+  const part = (title, items, none) => [h('h3', { class: 'small' }, title), items.length ? weekList(items) : h('p', { class: 'muted small' }, none)];
+  const rows = (list) => list.map((x) => [x.name, rowText(x, full)]);
+  const hitKind = (x) => `${x.seat_name}${x.type ? ` · ${String(x.type).replace(/_/g, ' ')} limit` : ''}`;
+  return section('This week', h('div', { class: 'ana-week', 'data-key': 'ana-week' },
+    h('p', { class: 'muted small' }, `${shortDay(r.from)} to ${shortDay(r.to)} so far, all accounts${r.tz ? ` · days in ${tzLabel(r.tz)}` : ''}. ${compareText(r)}`),
+    week.error ? h('p', { class: 'status-warn small' }, `${week.error} These are the earlier figures.`) : null,
+    h('div', { class: 'ana-tiles' },
+      tile('Estimated cost', usd(t.api_usd), full ? `${change(t.api_usd, t.prev_api_usd)} on ${usd(t.prev_api_usd)}` : null),
+      tile('Tokens', tokens(t.tokens), full ? `${change(t.tokens, t.prev_tokens)} on ${tokens(t.prev_tokens)}` : null),
+      tile('Replies', num(t.replies), t.unpriced_replies ? `${num(t.unpriced_replies)} not priced` : null),
+      tile('Limit hits', num(r.hits.count), full ? `${num(r.hits.previous_count)} the week before` : null)),
+    r.changes.length ? part('Biggest changes (estimated cost)', r.changes.map((c) => [c.text]), '') : null,
+    h('button', { type: 'button', class: 'linkish', 'data-key': 'ana-week-more', 'aria-expanded': String(week.open),
+      onclick: () => { week.open = !week.open; again(); } }, week.open ? 'Hide the details' : 'Show the details'),
+    week.open ? h('div', { class: 'ana-week', 'data-key': 'ana-week-details' }, part('By account', rows(r.accounts), 'No token data this week.'),
+    part('By project', rows(r.projects), 'No token data this week.'),
+    part('By model', rows(r.models), 'No token data this week.'),
+    part('Weekly limits', r.limits.map((l) => [`${l.seat_name}, ${l.label}`, ...limitLines(l, dateTime)]), 'No weekly limit readings.'),
+    r.hits.latest.length ? part('Latest limit hits', r.hits.latest.map((x) => [hitKind(x), dateTime(x.ts)]), '') : null,
+    part('Busiest hours of the day', r.busiest_hours.map((x) => [hourRange(x.hour), `${plural(x.replies, 'reply', 'replies')} · ${usd(x.api_usd)} est.`]), 'No replies this week.')) : null,
+    h('p', { class: 'muted small' }, 'Tokens and replies are exact counts from Claude Code transcripts. Costs are estimates at API list prices, not a bill.')));
+}
+
 
 function tile(label, value, sub) {
   return h('div', { class: 'ana-tile' },
@@ -212,7 +282,9 @@ export function render({ store }) {
     h('div', { class: 'chips ana-controls' },
       RANGES.map((n) => h('button', { type: 'button', class: 'chip-btn', 'aria-pressed': String(st.days === n), 'data-key': `ana-days-${n}`, onclick: () => pick(n, st.seat) }, `${n} days`)),
       seatSel),
+    // Right under the chips and the account picker: their loading, failure and Retry line.
     status(),
+    thisWeek(),
     !d ? null : h('div', { class: st.loading ? 'ana-body is-loading' : 'ana-body' },
       totals(d.daily),
       section('Cost per day', bars(d.daily)),

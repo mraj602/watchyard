@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-test('leave() aborts the five requests of the load in progress', async () => {
+test('leave() aborts the six requests of the load in progress', async () => {
   const signals = [];
   let redraws = 0;
   globalThis.window = { dispatchEvent: () => { redraws++; } };
@@ -14,10 +14,10 @@ test('leave() aborts the five requests of the load in progress', async () => {
   });
   const view = await import('./views/analytics.js');
   const loading = view.load();
-  assert.equal(signals.length, 5);
+  assert.equal(signals.length, 6); // five reports and This week
   const before = redraws;
   view.leave();
-  assert.deepEqual(signals.map((s) => s.aborted), [true, true, true, true, true]);
+  assert.deepEqual(signals.map((s) => s.aborted), Array(6).fill(true));
   await loading;
   assert.equal(redraws, before, 'the page that was left does not redraw');
   view.leave(); // nothing running: nothing happens
