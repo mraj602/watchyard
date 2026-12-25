@@ -81,7 +81,8 @@ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''
 // `[ -x '/home/u/.local/bin/wy' ] && '/home/u/.local/bin/wy' hook Stop || true`.
 // On Windows the path is written with forward slashes (hooks run under a POSIX shell).
 func HookCommand(cmd, wyPath string) (string, error) {
-	rest, ok := strings.CutPrefix(cmd, hookPrefix)
+	// A guard before it (the step hooks' steps-off test) stays as it is.
+	guard, rest, ok := strings.Cut(cmd, hookPrefix)
 	if !ok {
 		return "", fmt.Errorf("pluginmkt: unrecognised hook command %q", cmd)
 	}
@@ -90,7 +91,7 @@ func HookCommand(cmd, wyPath string) (string, error) {
 		p = filepath.ToSlash(p)
 	}
 	q := shellQuote(p)
-	return "[ -x " + q + " ] && " + q + " " + rest, nil
+	return guard + "[ -x " + q + " ] && " + q + " " + rest, nil
 }
 
 // RewriteHooks returns hooksJSON with every hook command passed through HookCommand. Only

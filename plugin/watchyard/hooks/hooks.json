@@ -106,7 +106,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v wy >/dev/null 2>&1 && wy hook --step PreToolUse || true",
+            "command": "[ -z \"$WY_STATE_DIR$WY_HOME\" ] && [ -e \"${XDG_STATE_HOME:-$HOME/.local/state}/watchyard/move/steps-off\" ] && exit 0; command -v wy >/dev/null 2>&1 && wy hook --step PreToolUse || true",
             "async": true
           }
         ]
@@ -118,7 +118,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v wy >/dev/null 2>&1 && wy hook --step PostToolUse || true",
+            "command": "[ -z \"$WY_STATE_DIR$WY_HOME\" ] && [ -e \"${XDG_STATE_HOME:-$HOME/.local/state}/watchyard/move/steps-off\" ] && exit 0; command -v wy >/dev/null 2>&1 && wy hook --step PostToolUse || true",
             "async": true
           }
         ]
@@ -130,7 +130,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v wy >/dev/null 2>&1 && wy hook --step PostToolUseFailure || true",
+            "command": "[ -z \"$WY_STATE_DIR$WY_HOME\" ] && [ -e \"${XDG_STATE_HOME:-$HOME/.local/state}/watchyard/move/steps-off\" ] && exit 0; command -v wy >/dev/null 2>&1 && wy hook --step PostToolUseFailure || true",
             "async": true
           }
         ]

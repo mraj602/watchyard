@@ -82,12 +82,7 @@ func runTick(args []string, stdout, stderr io.Writer) error {
 	if detach.Debounce(filepath.Join(d.State.Path, "agents.stamp"), agentsEvery, time.Now()) {
 		keep("agents", runAgents(nil, out, errw))
 	}
-	cfg := config.Defaults()
-	if f, err := config.Load(d.Config.Path); err == nil {
-		if c, err := f.Typed(); err == nil {
-			cfg = c
-		}
-	}
+	cfg, cfgErr := tickConfig(d)
 	ctx := context.Background()
 	keep("hub info", tickHubInfo(ctx, d, cfg, time.Now()))
 	if _, err := machineinfo.Send(machineInfoOptions(d, pe.Home, cfg), false); err != nil {
@@ -103,7 +98,9 @@ func runTick(args []string, stdout, stderr io.Writer) error {
 		fa = append(fa, "--quiet")
 	}
 	keep("flush", runFlush(fa, out, errw))
-	// Smart Account Switch (setup.md 8.6): one pass every moveEvery while it is on.
+	// Smart Account Switch (setup.md 8.6): one pass every moveEvery while it is on. While it is
+	// off the step hooks start nothing.
+	keep("step hooks", tickSteps(d, cfg, cfgErr))
 	if cfg.Account.SmartSwitch && detach.Debounce(filepath.Join(d.State.Path, "move.stamp"), moveEvery, time.Now()) {
 		keep("smart account switch", tickMove(out, errw))
 	}
@@ -123,6 +120,28 @@ func runTick(args []string, stdout, stderr io.Writer) error {
 		atomicfile.RemoveStale(d.State.Path, 24*time.Hour, time.Now())
 	}
 	return quietErr(*quiet, first)
+}
+
+// tickConfig is the config, or the defaults and why it could not be read.
+func tickConfig(d paths.Dirs) (config.Config, error) {
+	f, err := config.Load(d.Config.Path)
+	if err != nil {
+		return config.Defaults(), err
+	}
+	c, err := f.Typed()
+	if err != nil {
+		return config.Defaults(), err
+	}
+	return c, nil
+}
+
+// tickSteps keeps the step hooks' marker as the switch is set. A config that could not be read
+// (cfgErr) does not say the switch is off: the marker stays as it is.
+func tickSteps(d paths.Dirs, cfg config.Config, cfgErr error) error {
+	if cfgErr != nil {
+		return nil
+	}
+	return mover.NewState(d.State.Path).SetStepsOff(!cfg.Account.SmartSwitch)
 }
 
 // tickMove starts one Smart Account Switch pass in the background: a pass may wait minutes
