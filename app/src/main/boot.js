@@ -46,6 +46,7 @@ import { THEMES } from '../shared/constants.js';
 import * as menu from './menu.js';
 import * as autostart from './autostart.js';
 import * as background from './background.js';
+import * as recover from './recover.js';
 
 /** The order of the create() calls (see the header). */
 export const START_ORDER = Object.freeze([
@@ -143,6 +144,7 @@ export async function boot(electron, opts = {}) {
   made.paths = m.paths.create({ app, path, env, testHooks });
   made.security = m.security.create({ electron, log, env, testHooks, claudeOrigin });
   made.security.applyGlobal();
+  app.on('web-contents-created', (_event, wc) => recover.watch(wc, { log }));
   made.protocol = m.protocol.create({ electron, fs, path, srcDir: SRC_DIR, log });
   made.protocol.registerSchemes();
   made.ipc = m.ipc.create({ electron, log, getShell: () => made.window?.shell ?? null });
