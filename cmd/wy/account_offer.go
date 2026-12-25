@@ -124,7 +124,7 @@ func nextProviderOffer(e nextEnv, cfg config.Config, s picker.Settings, prov, ki
 	if account != "" { // --account: that account only (setup.md 8.5, Flags)
 		var named []picker.Alternative
 		for _, a := range alts {
-			if a.Account == account {
+			if a.Account == account || a.Key == account { // the names --exec takes
 				named = append(named, a)
 			}
 		}
