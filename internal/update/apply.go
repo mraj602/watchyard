@@ -732,10 +732,11 @@ func StartPostUpdate(ctx context.Context, exe, oldVersion string, stdout, stderr
 // it names seems to run (its number may belong to another one by now).
 const updateLockStale = 15 * time.Minute
 
-// lockUpdate takes <StateDir>/update.lock so two `wy update` runs cannot race on wy.old. It
-// is a create-exclusive file (works on every OS) holding the process id; it is stale when that
-// process is gone (Ctrl-C, a kill) or it is older than updateLockStale.
-// An empty stateDir takes no lock.
+// lockUpdate makes `wy update` runs take turns, so two cannot race on wy.old. Two files in
+// stateDir: update.flock carries a kernel lock that ends with the process, so an interrupted
+// update never holds it and only one run at a time gets to judge update.lock. update.lock
+// holds the process id; an older wy knows only that one. It is stale when its process is gone
+// (Ctrl-C, a kill) or it is older than updateLockStale. An empty stateDir takes no lock.
 func lockUpdate(stateDir string) (unlock func(), err error) {
 	if stateDir == "" {
 		return func() {}, nil
@@ -743,6 +744,18 @@ func lockUpdate(stateDir string) (unlock func(), err error) {
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return nil, fail(ExitFailed, "%v", err)
 	}
+	release, held, err := tryLock(filepath.Join(stateDir, "update.flock"))
+	if err != nil {
+		return nil, fail(ExitFailed, "cannot take the update lock: %v", err)
+	}
+	if held {
+		return nil, fail(ExitFailed, "another wy update is running; wait for it")
+	}
+	defer func() {
+		if err != nil {
+			release()
+		}
+	}()
 	p := filepath.Join(stateDir, "update.lock")
 	for attempt := 0; attempt < 2; attempt++ {
 		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -754,7 +767,10 @@ func lockUpdate(stateDir string) (unlock func(), err error) {
 			for _, part := range parts {
 				_ = os.Remove(part)
 			}
-			return func() { _ = os.Remove(p) }, nil
+			return func() {
+				_ = os.Remove(p)
+				release()
+			}, nil
 		}
 		if !errors.Is(err, os.ErrExist) {
 			return nil, fail(ExitFailed, "%v", err)
