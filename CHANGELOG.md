@@ -6,6 +6,11 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `wy tick` no longer exits while it is still saving what it read from Grok or Antigravity. A slow
+  read left a `.provider-upload.json.*.tmp` file in the state folder and sent the readings again.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

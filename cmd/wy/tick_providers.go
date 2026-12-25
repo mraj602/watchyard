@@ -18,12 +18,12 @@ import (
 // provider_usage and job_outcome records (record.md 4.14, 4.15).
 const providerUploadEvery = 5 * time.Minute
 
-// providerUploadTimeout bounds each provider read of one tick. providerUploadGrace is how much
-// longer the tick waits for all of them, so a read that ran out of time still hands back the
-// others. tickGather is a test seam.
+// providerUploadTimeout bounds the provider reads of one tick, all together. providerUploadGrace
+// is how much longer the tick waits for what was read by then: more than the 2 s a killed CLI's
+// child may hold the pipe open (WaitDelay). tickGather is a test seam.
 var (
 	providerUploadTimeout = 15 * time.Second
-	providerUploadGrace   = 2 * time.Second
+	providerUploadGrace   = 3 * time.Second
 	tickGather            = gatherProviders
 )
 
@@ -55,8 +55,10 @@ func tickProviderUpload(ctx context.Context, d paths.Dirs, cfg config.Config, no
 	}
 	enabled := registerProviders(&setupEnv{dirs: d}, cfg, nil)
 	enabled[provider.Claude] = false // Claude's usage is limit_sample and web_usage
-	ctx, cancel := context.WithTimeout(ctx, providerUploadTimeout+providerUploadGrace)
+	ctx, cancel := context.WithTimeout(ctx, providerUploadTimeout)
 	defer cancel()
+	giveUp := time.NewTimer(providerUploadTimeout + providerUploadGrace)
+	defer giveUp.Stop()
 	// Only the reads run off to the side: whatever a stuck CLI does, the hub flush that follows
 	// waits no longer than this (a straggler is abandoned; tick is short-lived). What is read is
 	// queued and saved here, never there: the process exits with an abandoned goroutine, and one
@@ -71,7 +73,7 @@ func tickProviderUpload(ctx context.Context, d paths.Dirs, cfg config.Config, no
 		if _, err := upload.Usage(o, reps); err != nil {
 			errs = append(errs, err)
 		}
-	case <-ctx.Done():
+	case <-giveUp.C:
 		errs = append(errs, errors.New("provider usage read timed out"))
 	}
 	return errors.Join(errs...)
