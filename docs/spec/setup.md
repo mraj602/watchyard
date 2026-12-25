@@ -477,9 +477,11 @@ The primary named is the one that counts.
 
 P/X may be a link of the person's own (dotfiles). It then counts as the item itself and is
 never moved or replaced: F/X links to P/X, `folder` (and `merge` of `history.jsonl`) is not
-applied to it and the conflict stays `keep`, with a note. A P/X that links to F/X, or to
-something inside it, leaves that F/X as it is (a link back would be a loop), with a note. A
-P/X link whose target is missing is not shared, with a note.
+applied to it and the conflict stays `keep`, with a note. An item of P that links
+to an item of F (whatever its name), or to something inside it, leaves that item of F as it is (a
+link back would be a loop), with a note. A P/X link whose target is missing is not shared, with a
+note. An entry with a relative link that would point elsewhere from P/X is not merged: it stays a
+conflict.
 
 `projects/` merges entry by entry at the project level and then the session file level, so
 a merge of two large histories is a series of renames, not copies. All moves are renames

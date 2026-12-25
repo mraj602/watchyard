@@ -46,19 +46,23 @@ func (x *detector) detectItems() {
 		}
 	}
 
-	// The primary's item may link to (or into) another folder's: that folder holds the real one.
-	for _, spec := range model.ShareItems {
-		if pi < 0 || raw[pi][spec.Name].st.LinkRaw == "" || raw[pi][spec.Name].resolved == "" {
+	// The primary's item may link to (or into) another folder's, under the same name or another
+	// one: that folder holds the real one.
+	for _, ps := range model.ShareItems {
+		if pi < 0 || raw[pi][ps.Name].st.LinkRaw == "" || raw[pi][ps.Name].resolved == "" {
 			continue
 		}
-		target := raw[pi][spec.Name].resolved
+		target := raw[pi][ps.Name].resolved
 		for i := range folders {
-			it := raw[i][spec.Name]
-			if i == pi || (it.st.State != model.ItemFile && it.st.State != model.ItemDir) {
-				continue
+			for _, it := range raw[i] {
+				if i == pi || (it.st.State != model.ItemFile && it.st.State != model.ItemDir) {
+					continue
+				}
+				own, err := filepath.EvalSymlinks(it.resolved)
+				if err == nil && (target == own || strings.HasPrefix(target, own+string(filepath.Separator))) {
+					it.st.HoldsPrimary = true
+				}
 			}
-			own, err := filepath.EvalSymlinks(it.resolved)
-			it.st.HoldsPrimary = err == nil && (target == own || strings.HasPrefix(target, own+string(filepath.Separator)))
 		}
 	}
 

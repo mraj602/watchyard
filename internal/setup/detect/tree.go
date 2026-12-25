@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/mraj602/watchyard/internal/identity"
 	"github.com/mraj602/watchyard/internal/setup/model"
@@ -157,7 +158,11 @@ func diffInto(fsys identity.FS, f, p, rel string, depth int, d *model.DirDiff) e
 		}
 		ip, err := os.Lstat(pa)
 		if os.IsNotExist(err) {
-			d.Missing = append(d.Missing, r)
+			if linksBreak(fa, p) {
+				d.Differ = append(d.Differ, r)
+			} else {
+				d.Missing = append(d.Missing, r)
+			}
 			continue
 		}
 		if err != nil {
@@ -182,4 +187,49 @@ func diffInto(fsys identity.FS, f, p, rel string, depth int, d *model.DirDiff) e
 		}
 	}
 	return nil
+}
+
+// linksBreak reports whether moving entry into the folder to would make a relative link in it
+// (or the entry itself) point somewhere else: the two folders may lie at different depths, for
+// example when the primary's folder is a link into a dotfiles repository. Links that stay
+// inside a moved folder keep working.
+func linksBreak(entry, to string) bool {
+	from, err := filepath.EvalSymlinks(filepath.Dir(entry))
+	if err != nil {
+		return true
+	}
+	if to, err = filepath.EvalSymlinks(to); err != nil {
+		return true
+	}
+	root := filepath.Join(from, filepath.Base(entry))
+	breaks := false
+	err = filepath.WalkDir(root, func(path string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if e.Type()&fs.ModeSymlink == 0 {
+			return nil
+		}
+		raw, err := os.Readlink(path)
+		if err != nil {
+			return err
+		}
+		if filepath.IsAbs(raw) {
+			return nil
+		}
+		rel, err := filepath.Rel(from, filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		old := filepath.Join(from, rel, raw)
+		if old == root || strings.HasPrefix(old, root+string(filepath.Separator)) {
+			return nil
+		}
+		if old != filepath.Join(to, rel, raw) {
+			breaks = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return breaks || err != nil
 }

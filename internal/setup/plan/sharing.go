@@ -142,7 +142,7 @@ func (p *planner) shareItem(spec model.ItemSpec) {
 		path := filepath.Join(o.f.Dir, name)
 		target := p.pItemPath(name)
 		if it.HoldsPrimary {
-			p.warn("%s: %s/%s is a link into %s; left as it is (a link back would be a loop)", p.prim.f.Folder, p.prim.f.Folder, name, o.f.Folder)
+			p.warn("%s: a link in %s points into %s/%s; that one is left as it is (a link back would be a loop)", o.f.Folder, p.prim.f.Folder, o.f.Folder, name)
 			continue
 		}
 		switch it.State {
@@ -295,7 +295,7 @@ func (p *planner) conflict(spec model.ItemSpec, o *fnode, it, pIt model.ItemStat
 				Note: "merge " + name + "/" + rel, Pre: pres(preAbsent(to))})
 		}
 		if len(it.Diff.Differ) > 0 {
-			p.warn("%s:%s not linked: %s differ in both folders", o.f.Folder, name, strings.Join(it.Diff.Differ, ", "))
+			p.warn("%s:%s not linked: %s differ in both folders, or hold a relative link that would break when moved", o.f.Folder, name, strings.Join(it.Diff.Differ, ", "))
 			return
 		}
 		p.add(model.StepSharing, model.Action{Op: model.OpReplaceWithLink, Path: path, Target: target, Kind: p.linkKind(spec),

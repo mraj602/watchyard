@@ -148,3 +148,36 @@ func TestSetupFolderIsALink(t *testing.T) {
 		})
 	}
 }
+
+// The primary's item links to an item of another name in the other account.
+func TestSetupPrimaryLinksToAnotherItem(t *testing.T) {
+	s, abs := setupLinkedHome(t)
+	putFile(t, abs(".claude/skills/one/SKILL.md"), "1\n")
+	putFile(t, abs(".claude-2/skills/two/SKILL.md"), "2\n")
+	putLink(t, "../.claude-2/skills", abs(".claude/commands"))
+	s.mustWy(t, append(linkedSetupArgs, "--conflicts", "primary")...)
+	linkTo(t, abs(".claude/commands"), "../.claude-2/skills")
+	if _, err := os.Stat(abs(".claude/commands/two/SKILL.md")); err != nil {
+		t.Errorf("the primary's own link is broken: %v", err)
+	}
+}
+
+// Merging into a primary folder that is a link elsewhere must not break a relative link.
+func TestSetupMergeKeepsRelativeLinksWorking(t *testing.T) {
+	s, abs := setupLinkedHome(t)
+	putFile(t, abs("deep/er/dot/skills/one/SKILL.md"), "1\n")
+	putFile(t, abs("shared/two/SKILL.md"), "2\n")
+	putFile(t, abs(".claude-2/skills/three/SKILL.md"), "3\n")
+	putLink(t, "SKILL.md", abs(".claude-2/skills/three/again.md"))
+	putLink(t, "../../shared/two", abs(".claude-2/skills/two"))
+	putLink(t, abs("deep/er/dot/skills"), abs(".claude/skills"))
+	out := s.mustWy(t, append(linkedSetupArgs, "--conflicts", "merge")...)
+	if !strings.Contains(out, "relative link") {
+		t.Errorf("no note:\n%s", out)
+	}
+	for _, f := range []string{".claude-2/skills/two/SKILL.md", ".claude/skills/three/again.md"} {
+		if _, err := os.Stat(abs(f)); err != nil {
+			t.Error(err)
+		}
+	}
+}
