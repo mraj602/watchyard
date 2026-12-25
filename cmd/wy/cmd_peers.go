@@ -380,7 +380,7 @@ func peersDeliver(pe peerEnv, caller peerspkg.Caller, to, text string, ttl time.
 		res := peerspkg.SendResult{Msg: rep.Msg, Thread: rep.Thread, Target: peerspkg.Session{Handle: rep.To}, HeldLikely: rep.HeldLikely, Via: rep.Via}
 		if rep.Status == "queued" {
 			res.Status, res.Offline, res.Unconfirmed = "queued", rep.Detail == "offline", rep.Detail == "unconfirmed"
-			res.Copy = rep.Detail == "copy"
+			res.Copy, res.Busy = rep.Detail == "copy", rep.Detail == "busy"
 			res.Expires, _ = time.Parse(time.RFC3339, rep.Expires)
 		}
 		return res, nil, nil

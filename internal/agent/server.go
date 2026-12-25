@@ -323,7 +323,13 @@ func (s *server) waitFinal(req Request, res peers.SendResult) Reply {
 		wait = min(time.Duration(req.WaitS)*time.Second, MaxWait)
 	}
 	from, to := res.Sender.Entry.SessionID, res.Target.Entry.SessionID
-	if f, ok := res.Pending.Wait(wait); ok {
+	// A send queued on this machine (a busy host) has nothing pending: no final status.
+	var f peers.Final
+	ok := false
+	if res.Pending != nil {
+		f, ok = res.Pending.Wait(wait)
+	}
+	if ok {
 		s.logf("send msg=%s thread=%s from=%s to=%s status=%s detail=%s", res.Msg, res.Thread, from, to, f.Status, f.Detail)
 		if f.Status == "delivered" {
 			return Reply{Msg: res.Msg, Thread: res.Thread, Status: "delivered", To: res.Target.Handle, HeldLikely: f.Detail == "held_likely", Via: res.Via}
@@ -339,6 +345,8 @@ func (s *server) waitFinal(req Request, res peers.SendResult) Reply {
 	r := Reply{Msg: res.Msg, Thread: res.Thread, Status: "queued", To: res.Target.Handle,
 		Expires: res.Expires.UTC().Format(time.RFC3339), Via: res.Via}
 	switch {
+	case res.Busy:
+		r.Detail = "busy"
 	case res.Offline:
 		r.Detail = "offline"
 	case res.Copy:

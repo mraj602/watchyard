@@ -323,7 +323,7 @@ func peersSendService(pe peerEnv, notASession *peerspkg.Refusal, to, text string
 		res := peerspkg.SendResult{Msg: l.Msg, Thread: l.Thread, Target: peerspkg.Session{Handle: l.To}, HeldLikely: l.HeldLikely}
 		if l.Status == "queued" {
 			res.Status, res.Offline, res.Unconfirmed = "queued", l.Detail == "offline", l.Detail == "unconfirmed"
-			res.Copy = l.Detail == "copy"
+			res.Copy, res.Busy = l.Detail == "copy", l.Detail == "busy"
 			res.Expires, _ = time.Parse(time.RFC3339, l.Expires)
 		}
 		fmt.Fprintln(stdout, res.Line())

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"go/parser"
 	"go/token"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -393,5 +394,16 @@ func TestAcceptErrorEndsRun(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("Run hung after an accept error (its goroutines were never told to stop)")
+	}
+}
+
+// A same-machine send that a host queued behind a running turn (a busy Grok session) has no
+// final status to wait for: the agent answers queued, busy.
+func TestWaitFinalBusyHost(t *testing.T) {
+	s := &server{log: io.Discard, cfg: Config{Now: time.Now}}
+	rep := s.waitFinal(Request{}, peers.SendResult{Msg: "m", Status: "queued", Busy: true, Expires: time.Now().Add(time.Hour),
+		Target: peers.Session{Handle: "g@grok.box"}})
+	if rep.Status != "queued" || rep.Detail != "busy" || rep.To != "g@grok.box" || rep.Error != nil {
+		t.Errorf("reply: %+v", rep)
 	}
 }
