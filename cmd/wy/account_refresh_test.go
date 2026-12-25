@@ -25,7 +25,8 @@ func TestAppendUsageIsReadByThePicker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := picker.ReadLocal(dir, now.Add(-time.Hour))
+	o, err := picker.ReadOutbox(dir, now.Add(-time.Hour), false)
+	got := o.Samples
 	if err != nil || len(got) != 1 {
 		t.Fatal(err, got)
 	}
