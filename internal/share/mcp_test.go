@@ -350,3 +350,26 @@ func TestNaturalLess(t *testing.T) {
 		t.Fatal("natural order")
 	}
 }
+
+// A folder that was out of the last synced set (logged out for a while, say) comes back with
+// an old definition: that is not a change, and must not be written over the current one.
+func TestMCPReturningFolderDoesNotBringBackAnOldDefinition(t *testing.T) {
+	old, cur := `{"s":{"command":"old"}}`, `{"s":{"command":"new"}}`
+	e := newMCPEnv(t, old, old)
+	all := e.files
+	e.sync()
+	// ~/.claude-2 leaves the set; the server is changed and synced without it.
+	e.files = all[:1]
+	e.edit(0, cur)
+	e.sync()
+	e.files = all
+	r := e.sync()
+	for i := range all {
+		if got := string(e.servers(i)["s"]); !strings.Contains(got, `"new"`) {
+			t.Errorf("folder %d: %s", i, got)
+		}
+	}
+	if len(r.Conflicts) != 1 || r.Conflicts[0] != "s" {
+		t.Errorf("conflicts %v, want [s]", r.Conflicts)
+	}
+}

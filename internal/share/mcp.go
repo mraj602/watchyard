@@ -434,6 +434,7 @@ func (s *Sharer) MCPSync(ctx context.Context, req model.MCPSyncRequest) (model.M
 				key     string
 			}
 			var votes []vote
+			var late []vote // different definitions from files the base has never seen
 			for _, f := range files {
 				v, in := f.cur.vals[n]
 				switch {
@@ -443,7 +444,28 @@ func (s *Sharer) MCPSync(ctx context.Context, req model.MCPSyncRequest) (model.M
 					votes = append(votes, vote{f, true, "\x00deleted"})
 				case inBase && in && f.cur.canon(n) != bc:
 					_ = v
-					votes = append(votes, vote{f, false, f.cur.canon(n)})
+					// A file that was not in the last synced set did not "change" the server:
+					// it may simply be old.
+					if known[f.f.StateFile] {
+						votes = append(votes, vote{f, false, f.cur.canon(n)})
+					} else {
+						late = append(late, vote{f, false, f.cur.canon(n)})
+					}
+				}
+			}
+			result, winner := bc, ""
+			for _, f := range files {
+				if known[f.f.StateFile] {
+					winner = f.f.Folder
+					break
+				}
+			}
+			if len(votes) > 0 {
+				result, winner = votes[0].key, votes[0].f.f.Folder
+			}
+			for _, v := range late {
+				if v.key != result {
+					logConflict(n, v.f.f.Folder, winner)
 				}
 			}
 			if len(votes) == 0 {
