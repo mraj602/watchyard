@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/mraj602/watchyard/internal/setup/model"
 )
@@ -42,6 +43,22 @@ func (x *detector) detectItems() {
 	for i := range folders {
 		if i != pi {
 			raw[i] = x.rawItems(folders[i].Dir, pResolved)
+		}
+	}
+
+	// The primary's item may link to (or into) another folder's: that folder holds the real one.
+	for _, spec := range model.ShareItems {
+		if pi < 0 || raw[pi][spec.Name].st.LinkRaw == "" || raw[pi][spec.Name].resolved == "" {
+			continue
+		}
+		target := raw[pi][spec.Name].resolved
+		for i := range folders {
+			it := raw[i][spec.Name]
+			if i == pi || (it.st.State != model.ItemFile && it.st.State != model.ItemDir) {
+				continue
+			}
+			own, err := filepath.EvalSymlinks(it.resolved)
+			it.st.HoldsPrimary = err == nil && (target == own || strings.HasPrefix(target, own+string(filepath.Separator)))
 		}
 	}
 

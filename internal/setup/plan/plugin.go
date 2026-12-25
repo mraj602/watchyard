@@ -136,7 +136,7 @@ func (p *planner) sharePluginRoots() {
 		case o.isNew:
 			if layoutLinks && p.hasRegular(pIt) {
 				p.add(model.StepSharing, model.Action{Op: model.OpLink, Path: own, Target: p.pItemPath("plugins"), Kind: p.linkKind(model.ItemSpec{Kind: model.KindDir}),
-					Note: "match the layout already in use", Pre: pres(preAbsent(own), preType(p.pItemPath("plugins"), model.TypeDir))})
+					Note: "match the layout already in use", Pre: pres(preAbsent(own), preItemType(p.pItemPath("plugins"), pIt))})
 				o.links["plugins"] = true
 				p.rootOf[o.f.Folder] = primRoot
 			} else {
@@ -168,7 +168,7 @@ func (p *planner) sharePluginRoots() {
 			own := filepath.Join(o.f.Dir, "plugins")
 			if p.hasRegular(pIt) && o.item("plugins").State == model.ItemAbsent {
 				p.add(model.StepSharing, model.Action{Op: model.OpLink, Path: own, Target: p.pItemPath("plugins"), Kind: p.linkKind(model.ItemSpec{Kind: model.KindDir}),
-					Pre: pres(preAbsent(own), preType(p.pItemPath("plugins"), model.TypeDir))})
+					Pre: pres(preAbsent(own), preItemType(p.pItemPath("plugins"), pIt))})
 				o.links["plugins"] = true
 				p.rootOf[o.f.Folder] = primRoot
 			}

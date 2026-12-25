@@ -140,6 +140,9 @@ type ItemState struct {
 	// Diff is set by detect for a regular directory that differs from the reference and has a
 	// "dir" merge (5.3): which entries a merge would move and which stay conflicts.
 	Diff *DirDiff `json:"diff,omitempty"`
+	// HoldsPrimary marks a real file or folder that the primary's own item links to (or into):
+	// replacing it with a link to the primary would make a loop, so it is never touched.
+	HoldsPrimary bool `json:"holds_primary,omitempty"`
 }
 
 // DirDiff lists, for a differing directory F/X against the reference P/X, the entries of F

@@ -470,6 +470,12 @@ Resolutions:
 | `folder` | P/X moved into the backup set (`move_to_backup`), then F/X moved to the now absent P/X, then F/X linked. Undo restores both exactly | same |
 | `merge` | Only `history.jsonl`: union of lines, de-duplicated by exact bytes, ordered by each line's `timestamp` field (lines without one keep their relative order at the end); written to P, F's copy backed up, F linked. Other files: refused (use `primary` or `folder`) | Union: every entry of F missing from P is moved into P (one `move` per entry, each journaled; for `projects/` down to the session file); entries present in both and identical are dropped from F; entries present in both and different stay a conflict, and the directory is then **not** linked (F keeps the remainder; the report lists the entries). `settings.json` is never merged. |
 
+P/X may be a link of the person's own (dotfiles). It then counts as the item itself and is
+never moved or replaced: F/X links to P/X, `folder` (and `merge` of `history.jsonl`) is not
+applied to it and the conflict stays `keep`, with a note. A P/X that links to F/X, or to
+something inside it, leaves that F/X as it is (a link back would be a loop), with a note. A
+P/X link whose target is missing is not shared, with a note.
+
 `projects/` merges entry by entry at the project level and then the session file level, so
 a merge of two large histories is a series of renames, not copies. All moves are renames
 inside one filesystem; if F and P are on different filesystems the plan says so and `merge`
