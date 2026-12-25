@@ -97,7 +97,8 @@ test('a server retry: field sets the next delay; the backoff grows 20, 40, 80 an
 
 test('connection failures back off (1, 2, 4 … up to the cap) when the hub is down', async () => {
   const delays = [];
-  const timers = { setTimeout: (fn, ms) => { delays.push(ms); return setTimeout(fn, 1); }, clearTimeout };
+  // The 60 s silence timer is not a retry delay: it stays out of the list and does not fire here.
+  const timers = { setTimeout: (fn, ms) => { if (ms === 60_000) return setTimeout(fn, ms); delays.push(ms); return setTimeout(fn, 1); }, clearTimeout };
   const { s } = mk({ timers, retryMs: [1000, 2000, 4000], getAuth: () => ({ url: 'http://127.0.0.1:1', token: 'wy_d_good' }) });
   s.start();
   await until(() => delays.filter((d) => d >= 1000).length >= 5);
@@ -160,4 +161,22 @@ test('a broken data line is skipped and the stream continues', async () => {
   await until(() => got.events.some((e) => e.type === 'usage'));
   assert.ok(!got.events.some((e) => e.type === 'session'));
   s.stop();
+});
+
+test('a connect that is never answered is given up like a silent stream', async () => {
+  let calls = 0;
+  const { s, got } = mk({
+    pingTimeoutMs: 40,
+    fetch: (url, init) => new Promise((_resolve, reject) => {
+      calls += 1;
+      init.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    }),
+  });
+  s.start();
+  try {
+    await until(() => calls >= 3, 2000);
+    assert.ok(got.conn.every((up) => up === false));
+  } finally {
+    s.stop();
+  }
 });
