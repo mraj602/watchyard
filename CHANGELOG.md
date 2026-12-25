@@ -6,6 +6,11 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Quiet hours on a clock change at midnight**: in zones that skip midnight (Cairo, Beirut,
+  and others) quiet hours ending at 00:00 were not applied at all on that evening.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

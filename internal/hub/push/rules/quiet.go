@@ -58,7 +58,9 @@ func localAt(d time.Time, mins int, loc *time.Location) time.Time {
 		// Go normalised a time in a gap; the wall clock reads differently from what was
 		// asked. Moving forward means: the same instant measured from the earlier offset
 		// plus the gap, which is what wall-clock arithmetic in the new offset gives.
-		_, offBefore := time.Date(y, mo, dd, 0, 0, 0, 0, loc).Zone()
+		// The offset from before the gap: noon of the day before, since midnight itself is
+		// skipped in some zones (Cairo, Beirut).
+		_, offBefore := time.Date(y, mo, dd-1, 12, 0, 0, 0, loc).Zone()
 		t = time.Date(y, mo, dd, h, m, 0, 0, time.FixedZone("", offBefore)).In(loc)
 		return t
 	}
