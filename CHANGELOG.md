@@ -6,6 +6,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A drain counted a restarting moved session as one hour of work.** The move log now keeps
+  the session's expected end, so a long session on its way to a draining account counts in that
+  account's week until it ends.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.
