@@ -126,7 +126,7 @@ func moveCmd(e moveEnv, args []string) error {
 	case *unpin != "":
 		return unpinKept(mover.NewState(e.dirs.State.Path), *unpin, e.stdout)
 	case *pin != "":
-		return errors.New("wy move --pin-account and --unpin are gone: pin or unpin the session in Claude Code itself (its account's jobs/pins.json); Smart Account Switch reads those pins")
+		return errors.New("wy move --pin-account is gone: pin the session in Claude Code itself (its account's jobs/pins.json); Smart Account Switch reads those pins")
 	case *list:
 		span, err := parseDigestSpan(*since)
 		if err != nil {

@@ -147,7 +147,7 @@ func TestMoveNativePin(t *testing.T) {
 	if strings.Contains(out, "1 pinned") || !strings.Contains(out, "1 session(s) in") || !strings.Contains(out, "are not pinned: pins come from Claude Code only") {
 		t.Fatalf("plan with only the old pins file:\n%s", out)
 	}
-	if _, errOut, code := run("--pin-account", "pin-b"); code == 0 || !strings.Contains(errOut, "pin or unpin the session in Claude Code") {
+	if _, errOut, code := run("--pin-account", "pin-b"); code == 0 || !strings.Contains(errOut, "pin the session in Claude Code") || strings.Contains(errOut, "--unpin") {
 		t.Fatalf("--pin-account: %d %q", code, errOut)
 	}
 
