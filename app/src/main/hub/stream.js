@@ -1,6 +1,6 @@
 // The hub stream (C6): `GET /v1/stream` with `Last-Event-ID`, parsed by shared/sse.js.
 // It reconnects after 1, 2, 4 … 60 s (the delay resets after a `hello`), reconnects when the
-// hub sends nothing for 60 s (the hub pings every 25 s), calls onReset on `reset` (the caller
+// hub sends nothing for 60 s, the answer to the request included (the hub pings every 25 s), calls onReset on `reset` (the caller
 // refetches /v1/overview), and stops on 401 (onUnauthorized: pair again). A 403 does not mean
 // the token is dead: onForbidden reports it and the stream retries with its backoff.
 
@@ -96,6 +96,7 @@ export function createStream(deps) {
     });
 
     try {
+      armPing(); // a request that is never answered (a half-dead connection after sleep) counts too
       const res = await deps.fetch(url, { method: 'GET', headers, redirect: 'manual', signal: ctl.signal });
       if (gen !== generation) return;
       if (res.status === 401) {
@@ -110,6 +111,7 @@ export function createStream(deps) {
         // a reason to drop the token. Retry with the backoff.
         log.warn?.('hub stream: the hub answered 403 (forbidden), retrying');
         deps.onForbidden?.(res.status);
+        clearTimers();
         scheduleReconnect(gen);
         return;
       }

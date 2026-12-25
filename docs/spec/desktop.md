@@ -482,7 +482,7 @@ scripts. Claude tabs are unchanged. `challenges.cloudflare.com` frames are allow
     (for example `wy hub tls-fingerprint`); until then the openssl line above is the way.
 - Stream: `GET /v1/stream` with `Last-Event-ID`. It is parsed by `shared/sse.js` and reconnects
   after 1, 2, 4 … 60 s. On `reset` it refetches `/v1/overview`. If the hub sends no `ping` for
-  60 s, it reconnects. A `401` stops the stream and asks to pair again. Only a `401` (here or on
+  60 s, or does not answer the request within 60 s, it reconnects. A `401` stops the stream and asks to pair again. Only a `401` (here or on
   any desktop-token request) means the token is dead: a `403` is shown as a hub error and the
   stream keeps retrying with its backoff.
 - The needs-you count is `overview.counts.needs_you`. It is refetched (debounced 1 s) after
