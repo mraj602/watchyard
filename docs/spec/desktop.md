@@ -132,7 +132,8 @@ both enforce it.
 - A view that did not load comes back by itself (the window, account tabs, the hub view,
   `main/recover.js`): a main-frame load that failed, for example with no network at login, is
   loaded again after 5, 10, 20, 40 and then every 60 s until a page arrives; another
-  navigation in that view ends the retries.
+  navigation in that view ends the retries. A page whose renderer process crashed or was
+  killed is reloaded after 1 s, at most 3 times in 5 minutes.
 - The crash reporter is not started. No telemetry of any kind is sent.
 - Packaged fuses: `RunAsNode` off, `EnableNodeOptionsEnvironmentVariable` off,
   `EnableNodeCliInspectArguments` off, `EnableEmbeddedAsarIntegrityValidation` on,
