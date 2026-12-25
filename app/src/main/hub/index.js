@@ -239,6 +239,7 @@ export function create(deps) {
 
   let mode = 'no_wy'; // 'no_wy' | 'dial' | null: what wy reported before any hub logic applies
   let unreachableStreak = 0;
+  let infoFailures = 0; // `wy desktop info` calls that failed in a row
 
   /**
    * A hub that was reachable must fail two info checks in a row before the app says Unreachable
@@ -271,6 +272,10 @@ export function create(deps) {
     const info = await wy.info();
     if (stopped) return;
     await direct.load();
+    // One failed check of wy (a busy computer, an update replacing wy) says nothing about the
+    // hub: keep what the app has, and the next check comes sooner.
+    if (info.ok || info.code === 'no_wy') infoFailures = 0;
+    else if (++infoFailures < 2 && state.url && !state.direct) return;
     // wy (when there is one) wins; without wy, or with a wy that has no hub, the app uses the
     // hub address it remembers itself.
     const wyHasHub = info.ok && typeof info.hub?.url === 'string' && info.hub.url !== '' && !!info.hub.connected;
@@ -387,7 +392,7 @@ export function create(deps) {
         log.warn?.(`hub: info refresh failed: ${err?.message ?? err}`);
       }
       if (started) schedulePoll();
-    }, state.status === 'ok' && unreachableStreak === 0 ? INFO_POLL_MS : INFO_POLL_BAD_MS);
+    }, state.status === 'ok' && unreachableStreak === 0 && infoFailures === 0 ? INFO_POLL_MS : INFO_POLL_BAD_MS);
     infoTimer?.unref?.();
   }
 
