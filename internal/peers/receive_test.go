@@ -119,3 +119,25 @@ func TestReceiveServiceReceivingClass(t *testing.T) {
 		t.Errorf("session send to bypass: %+v", w.a.All())
 	}
 }
+
+// A message queued for the id a session had before a move resumed it under a new one is
+// still delivered to it (peers.md 3.3).
+func TestReceiveForOldSessionID(t *testing.T) {
+	w := newWorld(t, peers.ModeBypass, peers.ModeBypass)
+	w.allow([][]string{{"acc-remote", "acc-personal"}}, nil)
+	e := w.env()
+	const old = "99999999-aaaa-4000-8000-000000000001"
+	e.PastIDs = func(sid string) []string {
+		if sid == "sess-b" {
+			return []string{old}
+		}
+		return nil
+	}
+	env := peers.Envelope{V: 1, Msg: "m-1", Thread: "t_old1", Kind: peers.KindStart,
+		From: peers.EnvFrom{Session: "sess-x", Device: "dev_r", Machine: "m_R", Account: "acc-remote", Label: "remote", Handle: "x@remote.desk", Mode: peers.ModeBypass},
+		To:   peers.EnvTo{Session: old, Device: "dev_b", Machine: "m_TEST", Account: "acc-personal"}}
+	res := e.Receive(peers.Incoming{Env: env, MachineName: "desk", Open: func() (string, error) { return "hi", nil }})
+	if res.Status != "delivered" || !w.b.Wait(1, 2*time.Second) {
+		t.Fatalf("receive: %+v", res)
+	}
+}
