@@ -77,7 +77,20 @@ application id and tell users to reinstall.
 ### 1. Before tagging
 
 - `main` is green in all workflows (`ci`, `app`, `phone`).
-- `CHANGELOG.md` has a section for the version.
+- `CHANGELOG.md` has a section for the version. Build it on the release branch:
+
+  ```sh
+  git fetch origin
+  scripts/release/changelog.py rebuild X.Y.Z   # --date YYYY-MM-DD, --base <ref>
+  ```
+
+  Released sections are copied from `origin/main` exactly. Every other entry, also one a merge
+  left inside an old section, is listed once under the version's Added, Changed, Removed or
+  Fixed heading. It refuses (and changes nothing) when a line is not part of a list entry,
+  because it would be lost. Then write the highlights, the plain text between the
+  `## [X.Y.Z]` line and its first heading, and read `git diff`.
+- The GitHub release notes are that section, highlights first:
+  `scripts/release/changelog.py notes X.Y.Z` shows them.
 - Set the version in `app/package.json` and `phone/package.json`, and commit it to `main`
   through the normal flow.
 - Test by hand on real machines: follow `docs/TESTING.md`.
@@ -90,9 +103,10 @@ git tag -s vX.Y.Z -m "vX.Y.Z"      # -a if you don't sign tags
 git push origin vX.Y.Z
 ```
 
-`release.yml` checks the tag, runs `make check`, builds the six archives and the desktop app
+`release.yml` checks the tag and that `CHANGELOG.md` has its section, runs `make check`, builds the six archives and the desktop app
 packages (section 3), attests their build provenance. It then publishes the GitHub release with
-the install scripts, in one step, only if every build succeeded. After it finishes, check:
+the install scripts, in one step, only if every build succeeded. The release notes are the
+changelog section, not GitHub's generated list. After it finishes, check:
 
 - `curl -fsSL https://github.com/mraj602/watchyard/releases/latest/download/install.sh | sh` works
   on a clean machine;

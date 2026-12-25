@@ -56,6 +56,9 @@ jobs:
       - name: spec check (schema load, OpenAPI validation)
         run: make spec-check PYTHON=python
 
+      - name: release notes script
+        run: python scripts/release/changelog_test.py
+
       # A release build has neither the fakeclock nor the fakeopen test seam (builds wy twice,
       # once with the tags as a positive control; never runs it).
       - name: release build has no test seams
