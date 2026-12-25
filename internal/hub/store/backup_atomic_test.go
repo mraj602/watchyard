@@ -38,3 +38,33 @@ func TestBackupNameOnlyWhenComplete(t *testing.T) {
 		t.Fatal("overwrote an existing backup")
 	}
 }
+
+// A service that is killed while it copies and starts again does not fill the disk with
+// partial copies. Complete copies and other files stay.
+func TestMigrationRemovesPartialCopies(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "hub.db")
+	oldHub(t, path, LatestVersion()-1)
+	partial := []string{path + ".pre-v28-20260101T000000Z.bak.part-1", path + ".pre-v28-20260101T000000Z.bak.part-1-journal"}
+	keep := []string{path + ".pre-v28-20260101T000000Z.bak", filepath.Join(dir, "other.db.pre-v28-x.bak.part-1")}
+	for _, p := range append(partial, keep...) {
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := Open(context.Background(), path, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	for _, p := range partial {
+		if _, err := os.Stat(p); err == nil {
+			t.Errorf("%s is still there", p)
+		}
+	}
+	for _, p := range keep {
+		if _, err := os.Stat(p); err != nil {
+			t.Error(err)
+		}
+	}
+}

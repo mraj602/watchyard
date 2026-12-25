@@ -138,6 +138,7 @@ func (s *Store) migrate(ctx context.Context, opt Options) error {
 		}
 	}
 	if cur > 0 && !opt.NoBackupBeforeMigrate {
+		removePartialCopies(s.path)
 		bak := fmt.Sprintf("%s.pre-v%d-%s.bak", s.path, latest, s.now().UTC().Format("20060102T150405Z"))
 		if err := vacuumInto(ctx, s.w, bak); err != nil {
 			return fmt.Errorf("store: copy before migrating: %w", err)
@@ -163,6 +164,18 @@ func (s *Store) migrate(ctx context.Context, opt Options) error {
 		_, err := tx.exec(`INSERT OR IGNORE INTO owner (id, created_at) VALUES ('owner', ?)`, tx.NowMS())
 		return err
 	})
+}
+
+// removePartialCopies removes the unfinished pre-migration copies of attempts that were
+// killed: each can be as big as the database, and a service restarts again and again. If
+// another process is writing one now, its rename fails and it does not migrate.
+func removePartialCopies(db string) {
+	ents, _ := os.ReadDir(filepath.Dir(db))
+	for _, e := range ents {
+		if n := e.Name(); strings.HasPrefix(n, filepath.Base(db)+".pre-v") && strings.Contains(n, ".bak.part-") {
+			_ = os.Remove(filepath.Join(filepath.Dir(db), n))
+		}
+	}
 }
 
 // vacuumIntoStarted is a test seam: it sees the file the copy is being written to.
@@ -201,5 +214,14 @@ func vacuumInto(ctx context.Context, db *sql.DB, to string) (err error) {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(part, to)
+	if err := os.Rename(part, to); err != nil {
+		return err
+	}
+	// Best effort: the copy is complete; this makes its new name survive a power cut
+	// (Windows cannot sync a folder).
+	if d, derr := os.Open(filepath.Dir(to)); derr == nil {
+		_ = d.Sync()
+		d.Close()
+	}
+	return nil
 }
