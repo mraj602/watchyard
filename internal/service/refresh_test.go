@@ -88,3 +88,24 @@ func TestRefreshStoppedService(t *testing.T) {
 		t.Fatalf("stopped unit: %+v %v", res, err)
 	}
 }
+
+// A stopped (booted out) agent is not started by rewriting its plist (machines.md 7.3 step 7).
+func TestRefreshStoppedAgentStaysStoppedWhenRewritten(t *testing.T) {
+	r := &rec{}
+	s := New(envFor("darwin", t.TempDir(), r))
+	ctx := context.Background()
+	if err := s.Install(ctx, model.ServiceSpec{Name: "watchyard-hub"}); err != nil {
+		t.Fatal(err)
+	}
+	s.Env.WyPath = "/opt/wy/bin/wy"
+	r.fail, r.calls = map[string]bool{"launchctl print": true}, nil
+	res, err := s.Refresh(ctx, "watchyard-hub")
+	if err != nil || !res.Rewritten || !res.Stopped || res.Restarted {
+		t.Fatalf("%+v %v", res, err)
+	}
+	for _, l := range r.lines() {
+		if strings.Contains(l, "bootstrap") || strings.Contains(l, "kickstart") {
+			t.Errorf("started a stopped agent: %s", l)
+		}
+	}
+}

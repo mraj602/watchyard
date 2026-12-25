@@ -83,6 +83,10 @@ func (s *Service) Refresh(ctx context.Context, name string) (RefreshResult, erro
 					return res, err
 				}
 				res.Rewritten = true
+				if _, err := s.run("launchctl", "print", label); err != nil {
+					res.Stopped = true // not loaded: the new plist waits for the next start
+					return res, nil
+				}
 				_, _ = s.run("launchctl", "bootout", label)
 				if out, err := s.run("launchctl", "bootstrap", fmt.Sprintf("gui/%d", e.UID), p); err != nil {
 					return res, fmt.Errorf("launchctl bootstrap: %v: %s", err, strings.TrimSpace(string(out)))
