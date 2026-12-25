@@ -437,3 +437,11 @@ func TestBackfillSwitchMoves(t *testing.T) {
 		t.Fatal("queued without a hub")
 	}
 }
+
+// A move that resumed the session under a new id says so to the hub (peers.md 3.3).
+func TestEntryPayloadResumedAs(t *testing.T) {
+	p, ok := entryPayload(config.Defaults(), mover.LogEntry{At: time.Now(), SessionID: "old", ResumedAs: "new", From: "a", To: "b", Kind: mover.KindBackground})
+	if !ok || p.ResumedAs != "new" {
+		t.Fatalf("payload: %+v %v", p, ok)
+	}
+}

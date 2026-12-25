@@ -45,6 +45,13 @@ func (e Env) Receive(in Incoming) ReceiveResult {
 			target = &dir[i]
 		}
 	}
+	// Queued before a move resumed the session under a new id (this machine's move log):
+	// still this session.
+	for i := range dir {
+		if target == nil && slices.Contains(dir[i].PastIDs, env.To.Session) {
+			target = &dir[i]
+		}
+	}
 	if target == nil {
 		return ReceiveResult{Status: CodeTargetGone, Detail: CodeTargetGone}
 	}

@@ -357,7 +357,13 @@ another session's alias. Several matches in a step (an alias two sessions share,
 A session id also reaches a session that had it before: when Claude Code resumed a session
 under a new id during a move (the move log's `resumed_as`, setup.md 8.6), its own machine
 takes the old id, or a prefix of it, as naming the new one (after the current ids of the same
-step). The hub does not know these ids, so this holds on the session's own machine only.
+step). Other machines learn them from the hub: the move's `switch_move` record carries
+`resumed_as` (record.md 4.13), and for moves of the last 7 days the directory lists the new
+session with the old ids (`past_ids`, the newest 50), taken only when both sessions are of the
+machine that sent the record. The old session's handle under the account it left is an alias of the new one, in
+`moved_from`. The record goes out with the machine's next flush, so until then another machine
+still hears `target_gone`. A message already queued for the old id is delivered to the new
+session by the receiving machine, from its own move log.
 
 When nothing matches, the refusal says what is known, in this order:
 
@@ -777,7 +783,8 @@ answer still counts); a `peer_msg` the link does not take (a reconnect) is tried
 apart; and halfway through the 10 s wait for `peer_ack` the same envelope goes again (the hub
 answers a repeat of a message id with the state of the one it has, 8.3). When a send still
 ends unconfirmed, or refused `hub_unreachable` after the envelope was tried, the agent keeps
-its message id for 5 minutes: the same text from the same session to the same target goes
+its message id for 5 minutes: the same text from the same session to the same target (also when
+a move resumed either under a new id since, 3.3) goes
 under that id, which the hub and the receiver take once, and a queued line then reads `queued
 for <handle>: the same text as your earlier unconfirmed send, so it has the same msg id and
 cannot arrive twice; do not resend (msg …)`. A refusal, a final status other than

@@ -92,6 +92,9 @@ type WireSession struct {
 	Device    *string  `json:"device"`
 	// Tags are the session's tags at the hub (peers.md 3.4), sorted, omitted when none.
 	Tags []string `json:"tags,omitempty"`
+	// PastIDs are the session ids it had before a move resumed it under a new one
+	// (switch_move resumed_as, peers.md 3.3), newest first.
+	PastIDs []string `json:"past_ids,omitempty"`
 }
 
 // PeersReply is the hub's `peers` answer: other machines' sessions and the certificates of

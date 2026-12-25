@@ -1503,7 +1503,7 @@ func (w *moveWorld) reportMove(e moveEnv, cfg config.Config, entry mover.LogEntr
 	p := record.SwitchMovePayload{At: entry.At.UTC().Format(time.RFC3339), SessionID: entry.SessionID, SessionName: cutBytes(entry.Name, record.SwitchMoveMaxLabel),
 		Kind: string(entry.Kind), Interactive: entry.Kind == mover.KindTmux || entry.Kind == mover.KindWrapped || entry.Kind == mover.KindTerminal,
 		From: label(w.labelOfDir[l.Slot], l.Slot, entry.From), To: label(t.Label, t.Dir, t.Key), Auto: entry.Auto,
-		Reason: cutBytes(entry.Reason, record.SwitchMoveMaxText), Window: mv.Window, CrossOrg: mv.OrgChanged, Error: cutBytes(mover.ErrorForHub(entry.Error), record.SwitchMoveMaxError)}
+		Reason: cutBytes(entry.Reason, record.SwitchMoveMaxText), Window: mv.Window, CrossOrg: mv.OrgChanged, ResumedAs: entry.ResumedAs, Error: cutBytes(mover.ErrorForHub(entry.Error), record.SwitchMoveMaxError)}
 	if pr, ok := w.proj[entry.From]; ok {
 		p5, p7, c5, c7, b5 := pr.P5, pr.P7, pr.Cap5, pr.Cap7, pr.R5
 		p.P5, p.P7, p.Cap5, p.Cap7, p.Burn5 = &p5, &p7, &c5, &c7, &b5
