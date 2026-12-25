@@ -2501,7 +2501,8 @@ by hand by the owner from ...". The hook treats both starts as a move note, not 
 "Nothing to do about the move: carry on with your task, or stay idle if it was done.". From its
 second move in 7 days the line carries the whole path once, "(move 3: claude-6 → claude-2 →
 claude-5 → claude-3)", so the latest note alone tells the history and nothing stacks. Nothing
-about the feature is added to any other session's SessionStart text.
+about the feature is added to any other session's SessionStart text. A `wy run` wrapper that
+starts the session on its own account again puts the note for going back in place of the move's.
 
 **Between steps.** A mid-turn move does not stop a session inside a step (one tool call).
 The plugin's step hooks (`wy hook --step` on `PreToolUse`, `PostToolUse` and

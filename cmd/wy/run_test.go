@@ -103,8 +103,12 @@ func TestRunWrapperFallback(t *testing.T) {
 		if c.script == "" {
 			argv = []string{filepath.Join(home, "no-such-launcher")}
 		}
+		// The move's note, not taken: the moved claude never started its session.
+		if err := st.WriteNote("s1", "you were moved", time.Now()); err != nil {
+			t.Fatal(err)
+		}
 		if err := st.WriteOrder(os.Getpid(), mover.RunOrder{SessionID: "s1", FromDir: a, ConfigDir: b, Argv: argv,
-			Fallback: &mover.RunOrder{SessionID: "s1", ConfigDir: a, Argv: []string{"sh", "-c", "exit 4"}}}); err != nil {
+			Fallback: &mover.RunOrder{SessionID: "s1", ConfigDir: a, Argv: []string{"sh", "-c", "exit 4"}, Note: "you are back"}}); err != nil {
 			t.Fatal(err)
 		}
 		var errOut bytes.Buffer
@@ -113,6 +117,13 @@ func TestRunWrapperFallback(t *testing.T) {
 		}
 		if got, _ := os.ReadFile(own); string(got) != c.back {
 			t.Errorf("%s: its own account has %q", c.name, got)
+		}
+		want := "you are back"
+		if c.name == "hangup" {
+			want = "you were moved" // no fallback was taken
+		}
+		if got := st.TakeNote("s1", time.Now()); got != want {
+			t.Errorf("%s: note %q, want %q", c.name, got, want)
 		}
 	}
 }

@@ -111,6 +111,9 @@ type RunOrder struct {
 	FromDir string `json:"from_dir,omitempty"`
 	// Message: the wrapper prints it in its terminal before it relaunches.
 	Message string `json:"message,omitempty"`
+	// Note, on a Fallback: the move note its SessionStart gets, in place of the failed move's
+	// ("": none, its command line carries it).
+	Note string `json:"note,omitempty"`
 	// Fallback: the wrapper starts this instead when the ordered claude fails at once (the
 	// session goes back to its own account).
 	Fallback *RunOrder `json:"fallback,omitempty"`
