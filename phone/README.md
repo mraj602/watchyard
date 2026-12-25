@@ -111,9 +111,10 @@ or as a properties file outside the repo (`storeFile`, `keyAlias`, `storePasswor
 `keyPassword`) named by `WY_ANDROID_SIGNING_PROPERTIES`; an environment variable wins over it.
 The passwords go to Gradle and keytool through the environment only and are never printed.
 
-Output in `phone/dist/`: `watchyard-<version>.apk`, `SHA256SUMS` and `manifest.json` (version,
-versionCode as `build`, size, sha256, the signing certificate's SHA-256 as `cert_sha256`, min
-sdk). Publish the three files as a GitHub release tagged `phone-vX.Y.Z` (the hub mirrors it
+Output in `phone/dist/`: the universal `watchyard-<version>.apk`, one
+`watchyard-<version>-<abi>.apk` for `arm64-v8a`, `armeabi-v7a` and `x86_64`, `SHA256SUMS` and
+`manifest.json` (version, versionCode as `build`, size, sha256, the signing certificate's SHA-256
+as `cert_sha256`, min sdk, and each per-ABI APK under `abis`). Publish all of them as a GitHub release tagged `phone-vX.Y.Z` (the hub mirrors it
 daily, `docs/spec/phone.md` P16.2; the app installs an update only after checking the checksum
 and that the signing key is the one it is already signed with). `WY_RELEASE_NOTES` fills the
 manifest's `notes`. The Android `versionCode` is `MAJOR*10000 + MINOR*100 + PATCH` of the app

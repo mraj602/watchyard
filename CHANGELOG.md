@@ -6,6 +6,14 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Android: smaller APKs, one per CPU type** (phone.md P13, P16). A phone release holds
+  `watchyard-<version>-<abi>.apk` for `arm64-v8a`, `armeabi-v7a` and `x86_64` next to the
+  universal APK. The hub mirrors all of them and the in-app updater takes the one for the phone,
+  else the universal one; older apps and hubs keep using the universal APK. Every file is held
+  to the same checksum and signing-certificate checks (#18).
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

@@ -11,7 +11,8 @@
 # Without them the build refuses to start. Passwords are passed to Gradle and keytool through
 # the environment only and are never printed.
 #
-# Output in phone/dist/: watchyard-<version>.apk, SHA256SUMS, manifest.json.
+# Output in phone/dist/: watchyard-<version>.apk (every CPU type), watchyard-<version>-<abi>.apk
+# for arm64-v8a, armeabi-v7a and x86_64, SHA256SUMS, manifest.json. Every APK is checked.
 # Optional: WY_RELEASE_NOTES (the manifest's notes), WY_GRADLE_ARGS (extra Gradle arguments),
 # WY_SKIP_PREBUILD=1 (reuse phone/android, for a repeat after a Gradle failure).
 set -euo pipefail
@@ -84,57 +85,62 @@ export WY_APP_VARIANT=production
 if [ -z "${WY_SKIP_PREBUILD:-}" ]; then
   npx expo prebuild --platform android --no-install --clean
 fi
-(cd android && ./gradlew --no-daemon -I "$phone/scripts/wy-release-signing.init.gradle" ${WY_GRADLE_ARGS:-} :app:assembleRelease)
+outdir="$phone/android/app/build/outputs/apk/release"
+rm -f "${outdir:?}"/*.apk # nothing from an earlier build may pass for this one
+(cd android && ./gradlew --no-daemon -I "$phone/scripts/wy-release-signing.init.gradle" -Pwy.abiSplits=true ${WY_GRADLE_ARGS:-} :app:assembleRelease)
 
-built="$phone/android/app/build/outputs/apk/release/app-release.apk"
-[ -f "$built" ] || die "Gradle did not produce $built"
+variants="universal arm64-v8a armeabi-v7a x86_64"
+for v in $variants; do
+  [ -f "$outdir/app-$v-release.apk" ] || die "Gradle did not produce app-$v-release.apk"
+done
 
 # --- verify what was built ---------------------------------------------------------------
 # build-tools: the newest installed one.
 bt="$(ls -d "$ANDROID_HOME"/build-tools/*/ 2>/dev/null | sort -V | tail -n 1 || true)"
 [ -n "$bt" ] && [ -x "${bt}apksigner" ] || die "apksigner not found in \$ANDROID_HOME/build-tools"
-signed="$("${bt}apksigner" verify --print-certs "$built")" || die "apksigner refused the APK"
-apk_cert="$(printf '%s\n' "$signed" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
-[ "$apk_cert" = "$cert_sha256" ] || die "the APK is not signed with the keystore's key (apksigner says ${apk_cert:-nothing})"
-# It must be the release application: the release package id (not the .dev one), no cleartext
-# traffic, not debuggable, no backup. Needs aapt2; the release is refused without it.
 [ -x "${bt}aapt2" ] || die "aapt2 not found in \$ANDROID_HOME/build-tools (needed to check the manifest)"
 want_id="${WY_APP_ID:-io.github.mraj602.watchyard}"
-"${bt}aapt2" dump xmltree --file AndroidManifest.xml "$built" | node scripts/check-apk-manifest.mjs "$want_id" \
-  || die "the APK is not a release build of $want_id (see above)"
-# No proprietary Google code in what ships (phone.md P13).
-node scripts/check-no-google.mjs apk "$built" || die "the APK holds proprietary Google classes"
 
 cfg="$(npx expo config --type public --json)"
 version="$(printf '%s' "$cfg" | node -p 'JSON.parse(require("fs").readFileSync(0,"utf8")).version')"
 build="$(printf '%s' "$cfg" | node -p 'JSON.parse(require("fs").readFileSync(0,"utf8")).android.versionCode')"
 min_sdk=31 # the self-hosted profile's minSdkVersion (app.config.ts)
-if [ -x "${bt}aapt2" ]; then
+
+for v in $variants; do
+  built="$outdir/app-$v-release.apk"
+  signed="$("${bt}apksigner" verify --print-certs "$built")" || die "apksigner refused the $v APK"
+  apk_cert="$(printf '%s\n' "$signed" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
+  [ "$apk_cert" = "$cert_sha256" ] || die "the $v APK is not signed with the keystore's key (apksigner says ${apk_cert:-nothing})"
+  # It must be the release application: the release package id (not the .dev one), no cleartext
+  # traffic, not debuggable, no backup. Needs aapt2; the release is refused without it.
+  "${bt}aapt2" dump xmltree --file AndroidManifest.xml "$built" | node scripts/check-apk-manifest.mjs "$want_id" \
+    || die "the $v APK is not a release build of $want_id (see above)"
+  # No proprietary Google code in what ships (phone.md P13).
+  node scripts/check-no-google.mjs apk "$built" || die "the $v APK holds proprietary Google classes"
   badge="$("${bt}aapt2" dump badging "$built" 2>/dev/null || true)"
   b="$(printf '%s\n' "$badge" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)"
   m="$(printf '%s\n' "$badge" | sed -n "s/^sdkVersion:'\([0-9]*\)'.*/\1/p" | head -n 1)"
-  [ -z "$b" ] || [ "$b" = "$build" ] || die "the APK's versionCode is $b, the config says $build"
+  [ -z "$b" ] || [ "$b" = "$build" ] || die "the $v APK's versionCode is $b, the config says $build"
   [ -z "$m" ] || min_sdk="$m"
-fi
+done
 
 # --- publish files -----------------------------------------------------------------------
-apk="watchyard-$version.apk"
+# A fresh list of exactly this release's files; release-manifest.mjs overwrites its two.
 mkdir -p dist
-rm -f "dist/$apk" dist/SHA256SUMS dist/manifest.json
-cp "$built" "dist/$apk"
-(cd dist && sha256sum "$apk" > SHA256SUMS)
-apk_sha="$(cut -d' ' -f1 dist/SHA256SUMS)"
-node -e '
-const [version, build, minSdk, apk, size, sha, cert, notes] = process.argv.slice(1);
-const m = { v: 1, version, build: Number(build), min_sdk: Number(minSdk), apk, size: Number(size),
-  sha256: sha, cert_sha256: cert, notes, published_at: new Date().toISOString() };
-require("fs").writeFileSync("dist/manifest.json", JSON.stringify(m) + "\n");
-' "$version" "$build" "$min_sdk" "$apk" "$(wc -c < "dist/$apk" | tr -d ' ')" "$apk_sha" "$cert_sha256" "${WY_RELEASE_NOTES:-}"
+names="watchyard-$version.apk"
+cp "$outdir/app-universal-release.apk" "dist/watchyard-$version.apk"
+for v in $variants; do
+  [ "$v" = universal ] && continue
+  cp "$outdir/app-$v-release.apk" "dist/watchyard-$version-$v.apk"
+  names="$names watchyard-$version-$v.apk"
+done
+node scripts/release-manifest.mjs dist "$version" "$build" "$min_sdk" "$cert_sha256" "${WY_RELEASE_NOTES:-}"
+files=""
+for n in $names; do files="$files phone/dist/$n"; done
 
 echo
 echo "release $version (build $build, min sdk $min_sdk)"
-echo "  apk          phone/dist/$apk"
-echo "  sha256       $apk_sha"
+echo "  apks        $files"
 echo "  signing cert $cert_sha256   (publish this with the release)"
 echo "  files        phone/dist/SHA256SUMS phone/dist/manifest.json"
-echo "next, by hand: gh release create phone-v$version phone/dist/$apk phone/dist/SHA256SUMS phone/dist/manifest.json"
+echo "next, by hand: gh release create phone-v$version$files phone/dist/SHA256SUMS phone/dist/manifest.json"

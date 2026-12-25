@@ -84,13 +84,13 @@ class UpdateClient(
    * The hub is asked first with the device token; GitHub is used only when the hub has no
    * release or cannot be reached. Throws when neither can be reached.
    */
-  fun check(origin: String?, token: String?, installedBuild: Long, sdk: Int): UpdateOffer? {
+  fun check(origin: String?, token: String?, installedBuild: Long, sdk: Int, abis: List<String> = emptyList()): UpdateOffer? {
     var reached = false
     if (origin != null && token != null) {
       val r = net.get(origin.trimEnd('/') + "/v1/app/android", token)
       if (r.body != null) reached = true
       if (r.status == 200 && r.body != null) {
-        val hub = Updates.hubOffer(origin, r.body)
+        val hub = Updates.hubOffer(origin, r.body, abis)
         if (hub != null) return if (Updates.isOffered(hub.first, installedBuild, sdk)) UpdateOffer(hub.first, hub.second, "hub") else null
       }
       // 404 (nothing mirrored), a mirror turned off, an error or no answer: GitHub next.
@@ -103,8 +103,9 @@ class UpdateClient(
       val mr = if (mu != null) net.get(mu, null) else null
       val m = if (mr != null && mr.status == 200 && mr.body != null) Updates.parseManifest(mr.body) else null
       if (m != null && "phone-v${m.version}" == rel.tag) {
-        val apk = rel.assets[m.apk]
-        if (apk != null && Updates.isOffered(m, installedBuild, sdk)) return UpdateOffer(m, apk, "github")
+        val (chosen, _) = Updates.forAbis(m, abis) { it.apk in rel.assets }
+        val apk = rel.assets[chosen.apk]
+        if (apk != null && Updates.isOffered(chosen, installedBuild, sdk)) return UpdateOffer(chosen, apk, "github")
         return null
       }
     }

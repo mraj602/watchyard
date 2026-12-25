@@ -185,7 +185,7 @@ class WyLinkModule : Module() {
       val installed = ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode
       try {
         val hubOrigin = if (stored != null) stored.trimEnd('/') else null
-        val offer = UpdateClient(OkFetcher()).check(hubOrigin, if (hubOrigin != null) token else null, installed, Build.VERSION.SDK_INT)
+        val offer = UpdateClient(OkFetcher()).check(hubOrigin, if (hubOrigin != null) token else null, installed, Build.VERSION.SDK_INT, Build.SUPPORTED_ABIS.toList())
         updateAuth = if (offer?.source == "hub" && hubOrigin != null) hubOrigin to token else null
         offer?.toMap()
       } catch (e: UpdateException) {

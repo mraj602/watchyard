@@ -28,7 +28,8 @@ func (s *Server) mirrored() (appmirror.Release, bool) {
 	return s.cfg.AppMirror.Current()
 }
 
-// androidRelease serves the manifest as released, plus the hub's download url.
+// androidRelease serves the manifest as released, plus the hub's download urls: `url` for the
+// universal APK and one in each entry of `abis` whose file is mirrored (others are dropped).
 func (s *Server) androidRelease(w http.ResponseWriter, r *http.Request) {
 	rel, ok := s.mirrored()
 	if !ok {
@@ -41,23 +42,42 @@ func (s *Server) androidRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m["url"] = "/v1/app/android/apk"
+	if abis, ok := m["abis"].(map[string]any); ok {
+		for abi, v := range abis {
+			e, isObj := v.(map[string]any)
+			if !isObj || rel.ABIPaths[abi] == "" {
+				delete(abis, abi)
+				continue
+			}
+			e["url"] = "/v1/app/android/apk?abi=" + abi
+		}
+	}
 	writeJSON(w, http.StatusOK, m)
 }
 
-// androidAPK streams the APK unchanged (Range works through ServeContent).
+// androidAPK streams an APK unchanged (Range works through ServeContent): the universal one,
+// or with ?abi= that CPU type's.
 func (s *Server) androidAPK(w http.ResponseWriter, r *http.Request) {
 	rel, ok := s.mirrored()
 	if !ok {
 		auth.WriteError(w, http.StatusNotFound, "not_found", "no app release is mirrored")
 		return
 	}
-	f, err := os.Open(rel.APKPath)
+	path, name, sha := rel.APKPath, rel.Manifest.APK, rel.Manifest.SHA256
+	if abi := r.URL.Query().Get("abi"); abi != "" {
+		if path = rel.ABIPaths[abi]; path == "" {
+			auth.WriteError(w, http.StatusNotFound, "not_found", "no app release is mirrored for this CPU type")
+			return
+		}
+		name, sha = rel.Manifest.ABIs[abi].APK, rel.Manifest.ABIs[abi].SHA256
+	}
+	f, err := os.Open(path)
 	if err != nil {
 		auth.WriteError(w, http.StatusNotFound, "not_found", "no app release is mirrored")
 		return
 	}
 	defer f.Close()
 	w.Header().Set("Content-Type", "application/vnd.android.package-archive")
-	w.Header().Set("ETag", `"`+rel.Manifest.SHA256+`"`)
-	http.ServeContent(w, r, rel.Manifest.APK, time.Time{}, f)
+	w.Header().Set("ETag", `"`+sha+`"`)
+	http.ServeContent(w, r, name, time.Time{}, f)
 }

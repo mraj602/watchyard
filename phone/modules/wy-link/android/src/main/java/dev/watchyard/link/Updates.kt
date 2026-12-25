@@ -19,7 +19,12 @@ data class Manifest(
   val sha256: String,
   val certSha256: String,
   val notes: String,
+  /** The per-CPU APKs next to the universal one, by Android ABI name (P16.1). */
+  val abis: Map<String, AbiApk> = emptyMap(),
 )
+
+/** One per-ABI APK. `url` is only set in the hub's answer. */
+data class AbiApk(val apk: String, val size: Long, val sha256: String, val url: String = "")
 
 /** What the JS side sees (UpdateInfo in WyLink.types.ts). */
 data class UpdateOffer(val manifest: Manifest, val url: String, val source: String) {
@@ -66,12 +71,38 @@ object Updates {
       sha256 = o.getString("sha256"),
       certSha256 = o.getString("cert_sha256"),
       notes = o.optString("notes", ""),
+      abis = parseAbis(o.optJSONObject("abis")),
     )
     if (o.optInt("v", 0) != 1 || m.version.isEmpty() || m.build <= 0 || !FILE.matches(m.apk) ||
       !HEX64.matches(m.sha256) || !HEX64.matches(m.certSha256) || parseVersion(m.version) == null
     ) null else m
   } catch (_: JSONException) {
     null
+  }
+
+  /** A malformed entry is left out, so this phone falls back to the universal APK. */
+  private fun parseAbis(o: JSONObject?): Map<String, AbiApk> {
+    if (o == null) return emptyMap()
+    val out = HashMap<String, AbiApk>()
+    for (abi in o.keys()) {
+      val e = o.optJSONObject(abi) ?: continue
+      val a = AbiApk(e.optString("apk"), e.optLong("size", 0), e.optString("sha256"), e.optString("url"))
+      if (FILE.matches(a.apk) && HEX64.matches(a.sha256)) out[abi] = a
+    }
+    return out
+  }
+
+  /**
+   * P16.3: the manifest narrowed to this phone's APK: the first ABI of `supported` (the order of
+   * `Build.SUPPORTED_ABIS`) that has a `usable` entry, with its file, size and SHA-256; the
+   * manifest unchanged (the universal APK) when there is none. The certificate never changes.
+   */
+  fun forAbis(m: Manifest, supported: List<String>, usable: (AbiApk) -> Boolean): Pair<Manifest, AbiApk?> {
+    for (abi in supported) {
+      val a = m.abis[abi] ?: continue
+      if (usable(a)) return m.copy(apk = a.apk, size = a.size, sha256 = a.sha256) to a
+    }
+    return m to null
   }
 
   /** "1.2.3" to [1, 2, 3]; null for anything else. */
@@ -124,8 +155,11 @@ object Updates {
     return best
   }
 
-  /** The hub's answer: the manifest plus the relative `url`; resolved against the pinned origin. */
-  fun hubOffer(origin: String, body: String): Pair<Manifest, String>? {
+  /**
+   * The hub's answer: the manifest plus the relative `url`; resolved against the pinned origin.
+   * A per-ABI APK is used only when the hub gives it a url of its own (an older hub does not).
+   */
+  fun hubOffer(origin: String, body: String, abis: List<String> = emptyList()): Pair<Manifest, String>? {
     val m = parseManifest(body) ?: return null
     val rel = try {
       JSONObject(body).optString("url")
@@ -133,7 +167,8 @@ object Updates {
       return null
     }
     if (!rel.startsWith("/v1/app/android")) return null
-    return m to origin.trimEnd('/') + rel
+    val (chosen, abi) = forAbis(m, abis) { it.url.startsWith("/v1/app/android") }
+    return chosen to origin.trimEnd('/') + (abi?.url ?: rel)
   }
 
   /**
