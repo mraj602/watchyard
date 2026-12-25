@@ -620,7 +620,7 @@ untyped. A payload the hub cannot type is stored with `typed = 0` and a `type_er
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `trigger` | string | yes | `session_moved` or `switch_digest`. |
-| `episode` | string | yes | 1 to 100 characters naming the notice on this machine: `m:<ms of the batch's first move>`, `d:<local day YYYY-MM-DD>` (the digest), or for a `switch_digest` warning `stale:<ms>` (stale data held back a move) or `trust:<ms>.<n>` (a folder is not trusted). The hub prefixes `sw:<machine id>:`; the same episode twice is one alert. |
+| `episode` | string | yes | 1 to 100 characters naming the notice on this machine: `m:<ms of the batch's first move>`, `d:<local day YYYY-MM-DD>` (the digest), or for a `switch_digest` warning `stale:<ms>` (stale data held back a move), `trust:<ms>.<n>` (a folder is not trusted) or `fail:<ms>` (a session's moves keep failing). The hub prefixes `sw:<machine id>:`; the same episode twice is one alert. |
 | `since_at` | string | yes | RFC 3339 UTC: the batch's first move, or when the digest was made. |
 | `moves` | integer | yes | The moves in the batch (at least 1), or in the digest's 24 hours (0 or more). |
 | `text` | string | yes | What the owner reads, at most 2000 bytes: one move "<session> <from> -> <to>: <reason>", several "3 moves: a x->y; b ...", or the digest's summary line. |

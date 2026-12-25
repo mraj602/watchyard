@@ -11,7 +11,7 @@ import (
 // They are not the daily digest: each says what it is and keeps its own notification.
 func TestSwitchWarningsAreNotTitledDigest(t *testing.T) {
 	h := newHarness(t)
-	for i, ep := range []string{"d:2026-11-24", "stale:1798000000000", "trust:1798000000000.0", "trust:1798000000000.1"} {
+	for i, ep := range []string{"d:2026-11-24", "stale:1798000000000", "trust:1798000000000.0", "trust:1798000000000.1", "fail:1798000000000"} {
 		ts := time.Duration(i) * time.Minute
 		h.advanceTo(ts)
 		h.switchNotice(ts, record.SwitchNoticePayload{Trigger: record.SwitchNoticeDigest, Episode: ep,
@@ -22,6 +22,7 @@ func TestSwitchWarningsAreNotTitledDigest(t *testing.T) {
 		{"gpu-box · Move held back", "wy-u-switch_stale-" + h.machine},
 		{"gpu-box · Trust a folder", "wy-u-switch_trust-" + h.machine + "-1798000000000.0"},
 		{"gpu-box · Trust a folder", "wy-u-switch_trust-" + h.machine + "-1798000000000.1"},
+		{"gpu-box · Move keeps failing", "wy-u-switch_fail-" + h.machine + "-1798000000000"},
 	}
 	got := h.expectSends(len(want))
 	for i, w := range want {

@@ -186,10 +186,12 @@ func URL(a model.Alert) string {
 }
 
 // The kinds of switch_digest notice that are warnings, not the daily digest (setup.md 8.6):
-// stale data held back a move, or a folder is not trusted on an account.
+// stale data held back a move, a folder is not trusted on an account, or a session's moves
+// keep failing.
 const (
 	switchStale = "stale"
 	switchTrust = "trust"
+	switchFail  = "fail"
 )
 
 // switchWarning is the kind of warning a switch_digest alert is, with the rest of the
@@ -199,7 +201,7 @@ func switchWarning(a model.Alert) (kind, rest string) {
 	if a.Trigger != model.TriggerSwitchDigest {
 		return "", ""
 	}
-	if p := strings.SplitN(a.Episode, ":", 4); len(p) == 4 && (p[2] == switchStale || p[2] == switchTrust) {
+	if p := strings.SplitN(a.Episode, ":", 4); len(p) == 4 && (p[2] == switchStale || p[2] == switchTrust || p[2] == switchFail) {
 		return p[2], p[3]
 	}
 	return "", ""
@@ -213,12 +215,15 @@ func Tag(a model.Alert) string {
 		}
 		return *p
 	}
-	// A warning never replaces the digest, nor one folder's trust warning another's.
+	// A warning never replaces the digest, nor one folder's trust warning another's, nor one
+	// session's failing moves another's.
 	switch kind, rest := switchWarning(a); kind {
 	case switchStale:
 		return "wy-u-switch_stale-" + deref(a.Machine)
 	case switchTrust:
 		return "wy-u-switch_trust-" + deref(a.Machine) + "-" + rest
+	case switchFail:
+		return "wy-u-switch_fail-" + deref(a.Machine) + "-" + rest
 	}
 	switch {
 	case IsSessionTrigger(a.Trigger):
@@ -298,6 +303,8 @@ func Render(a model.Alert, o TextOptions) Text {
 			out.Body = "A session move was held back"
 		case switchTrust:
 			out.Body = "A folder needs to be trusted"
+		case switchFail:
+			out.Body = "A session could not be moved"
 		}
 		return out
 	}
@@ -417,6 +424,8 @@ func noticeText(a model.Alert, o TextOptions) (string, string) {
 			title = "Move held back"
 		case switchTrust:
 			title = "Trust a folder"
+		case switchFail:
+			title = "Move keeps failing"
 		}
 		if a.Trigger == model.TriggerSessionMoved {
 			title = "Moved a session"
