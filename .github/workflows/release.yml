@@ -138,9 +138,9 @@ jobs:
       - name: Bundled wy holds no test seams
         run: scripts/ci/check-release-seams.sh --scan app/resources/wy
 
+      # Retried once on macOS (the dmg step's "Resource busy").
       - name: Package
-        working-directory: app
-        run: npm run dist -- --publish never
+        run: scripts/ci/package-app.sh
 
       - name: Check the package set
         run: |

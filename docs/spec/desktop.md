@@ -727,7 +727,8 @@ the fakes of `app/test/fakes/electron.js`.
 - A tag `v<semver>` (`.github/workflows/release.yml`) runs a `desktop` matrix job (ubuntu,
   macos for arm64, macos-15-intel for x64, windows) after `check`. Each job fails unless `app/package.json`'s version equals the
   tag without `v`, bundles `wy` with `WY_VERSION=<tag>` and checks that `wy --version` reports
-  that version, runs `npm run dist`, checks it produced exactly the expected package types for
+  that version, runs `npm run dist` (`scripts/ci/package-app.sh`; on macOS a failed run is
+  tried once more), checks it produced exactly the expected package types for
   that OS, and uploads them as an artifact. `phone/package.json` is not checked: the Android
   app is released by `phone-v*` tags.
 - The `release` job needs `check` and every `desktop` job, so one failed build publishes
