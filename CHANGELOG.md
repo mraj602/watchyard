@@ -6,6 +6,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Switch warnings are no longer called "Switch digest"**: "a move was held back on stale
+  data" and "trust this folder" now have their own titles and no longer replace the digest's
+  notification, or each other.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.
