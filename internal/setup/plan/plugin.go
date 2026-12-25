@@ -52,9 +52,10 @@ func (p *planner) targetState(path string) *model.SettingsTarget {
 }
 
 func (p *planner) targetExists(path string) bool {
-	if t := p.targetState(path); t != nil {
-		return t.Exists
+	if t := p.targetState(path); t != nil && t.Exists {
+		return true
 	}
+	// Detect also lists a settings.json that is not there yet: this plan may be writing it.
 	return p.settingsCreated && path == p.primTarget()
 }
 

@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -384,18 +385,42 @@ func accountAdd(ctx context.Context, e *setupEnv, f accountFlags) error {
 			}
 		}
 	}
+	// The primary may lack an item another account has: the full plan moves that one into the
+	// primary first, which adding an account must not do to the others. Without the move there
+	// is nothing to link to.
+	promoted := map[string]bool{}
+	for _, a := range full.Actions {
+		if a.Op == model.OpMove && !under(a.From, newDir) {
+			promoted[a.To] = true
+		}
+	}
+	var later []string
+	for _, a := range full.Actions {
+		if a.Op == model.OpLink && under(a.Path, newDir) && promoted[a.Target] {
+			later = append(later, filepath.Base(a.Target))
+		}
+	}
+	if slices.Contains(later, "settings.json") {
+		return exitWith(exitUsage, errors.New("the primary folder has no settings.json but another account has one; share it first with `wy account share`, then add the account"))
+	}
 	usesMarket := false
+	// The plugin install the new folder needs may run in another folder that shares its
+	// settings (and plugin root), and that one then needs the marketplace added first.
+	installIn := map[string]bool{}
+	for _, a := range full.Actions {
+		if a.Op == model.OpRun && slices.Contains(a.Covers, nt) {
+			installIn[runFolder(a)] = true
+		}
+	}
 	p := subPlan(full, func(a model.Action) (model.Action, bool) {
 		switch a.Op {
 		case model.OpMkdir:
 			return a, a.Path == newDir
 		case model.OpLink, model.OpReplaceWithLink, model.OpMove:
-			return a, under(a.Path, newDir) || under(a.From, newDir)
+			return a, (under(a.Path, newDir) || under(a.From, newDir)) && !promoted[a.Target]
 		case model.OpRun:
-			mine := false
-			for _, c := range a.Covers {
-				mine = mine || c == nt
-			}
+			mine := slices.Contains(a.Covers, nt) ||
+				(len(a.Argv) > 3 && a.Argv[2] == "marketplace" && a.Argv[3] == "add" && installIn[runFolder(a)])
 			if v := a.Env["CLAUDE_CONFIG_DIR"]; v != nil && *v == newDir {
 				mine = true
 			}
@@ -411,7 +436,8 @@ func accountAdd(ctx context.Context, e *setupEnv, f accountFlags) error {
 			}
 			return a, false
 		case model.OpWriteFile:
-			return a, strings.HasSuffix(a.Note, " for "+nt)
+			// The new folder's launchers, and the primary's settings.json it links to.
+			return a, strings.HasSuffix(a.Note, " for "+nt) || a.ContentSHA256 == launcher.Hash([]byte(plan.EmptySettings))
 		case model.OpConfigSet:
 			return onlyKeys(a, func(k string) bool {
 				_, mode := c.Modes[k] // next.accounts.<label>.mode does not end in the folder
@@ -432,6 +458,9 @@ func accountAdd(ctx context.Context, e *setupEnv, f accountFlags) error {
 			}
 		}
 	}
+	if len(later) > 0 {
+		p.Warnings = append(slices.Clone(p.Warnings), fmt.Sprintf("not linked into %s: %s (the primary folder has none, another account does); `wy account share` shares it", nt, strings.Join(later, ", ")))
+	}
 	p.Needs = nil
 	for _, n := range full.Needs {
 		if n.Folder == nt {
@@ -449,6 +478,14 @@ func accountAdd(ctx context.Context, e *setupEnv, f accountFlags) error {
 		fmt.Fprintf(e.stdout, "Log in when you want it: %s\n", account.NeedsCommand(nt))
 	}
 	return nil
+}
+
+// runFolder is the config folder a planned claude command runs in ("" for ~/.claude).
+func runFolder(a model.Action) string {
+	if v := a.Env["CLAUDE_CONFIG_DIR"]; v != nil {
+		return *v
+	}
+	return ""
 }
 
 // ---- login --------------------------------------------------------------------------------

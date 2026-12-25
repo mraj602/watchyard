@@ -10,7 +10,8 @@ import (
 	"github.com/mraj602/watchyard/internal/setup/model"
 )
 
-const emptySettings = "{}\n"
+// EmptySettings is the content of the settings.json a plan writes when the primary has none.
+const EmptySettings = "{}\n"
 
 func (p *planner) linkKind(spec model.ItemSpec) string {
 	switch {
@@ -50,14 +51,15 @@ func (p *planner) ensureSettings() {
 		return
 	}
 	path := p.pItemPath("settings.json")
-	sum := sha256.Sum256([]byte(emptySettings))
-	p.add(model.StepSharing, model.Action{Op: model.OpWriteFile, Path: path, Mode: "0644",
+	sum := sha256.Sum256([]byte(EmptySettings))
+	// Private: people put tokens under "env" in this file.
+	p.add(model.StepSharing, model.Action{Op: model.OpWriteFile, Path: path, Mode: "0600",
 		ContentSHA256: hex.EncodeToString(sum[:]), Note: "empty settings (the primary had none)",
 		Pre: pres(preAbsent(path))})
 	p.settingsCreated = true
 	p.touchedSet()[path] = true
 	p.prim.f.SettingsTarget = path
-	p.prim.f.Items["settings.json"] = model.ItemState{State: model.ItemFile, Size: int64(len(emptySettings)), SHA256: hex.EncodeToString(sum[:])}
+	p.prim.f.Items["settings.json"] = model.ItemState{State: model.ItemFile, Size: int64(len(EmptySettings)), SHA256: hex.EncodeToString(sum[:])}
 }
 
 func (p *planner) planSharing() error {

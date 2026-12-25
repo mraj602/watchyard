@@ -6,6 +6,15 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`wy account add` works before `wy setup` has run** (or after `wy uninstall`). It installed the
+  plugin without adding its marketplace and rolled back ("not found in marketplace").
+- **`wy account add` works when another account has something `~/.claude` lacks** (a `CLAUDE.md`,
+  say). It rolled back with "link target must exist"; it now leaves that item out and says so.
+- **`wy setup` and `wy account add` work when `~/.claude` has no `settings.json`.** Both stopped
+  and rolled back ("no launcher content matches", or "settings.json is absent").
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.
