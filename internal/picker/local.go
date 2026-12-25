@@ -5,11 +5,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/mraj602/watchyard/internal/record"
@@ -77,6 +80,13 @@ func ReadLocal(outboxDir string, since time.Time) ([]LocalSample, error) {
 // events. The outbox keeps sent records for outbox.keep_days, so this works with or without
 // a hub.
 func ReadOutbox(outboxDir string, since time.Time, meter bool) (Outbox, error) {
+	return ReadOutboxEach(outboxDir, since, meter, nil)
+}
+
+// ReadOutboxEach is ReadOutbox that also gives each, when set, every limit sample and hook
+// event record it reads (those with a time, older than since too), in the order read, so
+// that a caller with its own use for them (wy move) does not read the outbox again.
+func ReadOutboxEach(outboxDir string, since time.Time, meter bool, each func(*record.Record, time.Time)) (Outbox, error) {
 	out := Outbox{Sessions: map[string]HookSession{}}
 	ents, err := os.ReadDir(outboxDir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -100,16 +110,20 @@ func ReadOutbox(outboxDir string, since time.Time, meter bool) (Outbox, error) {
 		model, agent        string
 		in, out, c5, c1, cr int64
 	}
-	tokens := map[string]*counts{}
+	var tokens []counts // one per response, in the order first seen
+	byKey := map[string]int{}
+	br := bufio.NewReaderSize(nil, record.MaxEncodedBytes+1)
 	for _, n := range names {
 		f, err := os.Open(filepath.Join(outboxDir, n))
 		if err != nil {
 			continue // a spill file drained while we listed
 		}
-		sc := bufio.NewScanner(f)
-		sc.Buffer(make([]byte, 64<<10), record.MaxEncodedBytes+1)
-		for sc.Scan() {
-			line := sc.Bytes()
+		br.Reset(f)
+		for {
+			line, ok := nextLine(br)
+			if !ok {
+				break
+			}
 			head := line
 			if len(head) > 300 {
 				head = head[:300]
@@ -121,12 +135,23 @@ func ReadOutbox(outboxDir string, since time.Time, meter bool) (Outbox, error) {
 				continue
 			}
 			var r record.Record
-			if json.Unmarshal(line, &r) != nil {
+			var rows []record.ReadTokenRow
+			if isToken {
+				rows, err = record.ReadTokenRows(line, &r)
+			}
+			if !isToken || err != nil || r.Kind != record.KindTokenRows {
+				// Also a record that only names token_rows in its payload.
+				rows, err = nil, record.Read(line, &r)
+			}
+			if err != nil {
 				continue
 			}
 			ts, err := r.Time()
 			if err != nil {
 				continue
+			}
+			if each != nil && r.Kind != record.KindTokenRows {
+				each(&r, ts)
 			}
 			switch {
 			case r.Kind == record.KindLimitSample && isLimit:
@@ -142,22 +167,18 @@ func ReadOutbox(outboxDir string, since time.Time, meter bool) (Outbox, error) {
 					out.Samples = append(out.Samples, s)
 				}
 			case r.Kind == record.KindTokenRows && isToken:
-				var p struct {
-					Rows []record.TokenRow `json:"rows"`
-				}
-				if json.Unmarshal(r.Payload, &p) != nil {
-					continue
-				}
-				for _, row := range p.Rows {
+				for _, row := range rows {
 					at, err := time.Parse(time.RFC3339Nano, row.TS)
 					if err != nil || at.Before(since) || row.Key == "" || row.SessionID == "" {
 						continue
 					}
-					c := tokens[row.Key]
-					if c == nil {
-						c = &counts{at: at, session: row.SessionID, slot: r.Slot, model: row.Model, agent: row.AgentID}
-						tokens[row.Key] = c
+					i, seen := byKey[row.Key]
+					if !seen {
+						i = len(tokens)
+						byKey[row.Key] = i
+						tokens = append(tokens, counts{at: at, session: row.SessionID, slot: r.Slot, model: row.Model, agent: row.AgentID})
 					}
+					c := &tokens[i]
 					c.in, c.out = max(c.in, row.Input), max(c.out, row.Output)
 					c.c5, c.c1, c.cr = max(c.c5, row.Cache5m), max(c.c1, row.Cache1h), max(c.cr, row.CacheRead)
 					if c.slot == "" {
@@ -193,17 +214,50 @@ func ReadOutbox(outboxDir string, since time.Time, meter bool) (Outbox, error) {
 		f.Close()
 	}
 	sort.SliceStable(out.Samples, func(i, j int) bool { return out.Samples[i].At.Before(out.Samples[j].At) })
-	for _, c := range tokens {
+	// Oldest first, then by session; rows that tie keep the order first seen. The files are
+	// nearly in time order already, so sorting indexes is cheap.
+	order := make([]int, len(tokens))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(i, j int) int {
+		a, b := &tokens[i], &tokens[j]
+		if c := a.at.Compare(b.at); c != 0 {
+			return c
+		}
+		return strings.Compare(a.session, b.session)
+	})
+	if len(order) > 0 {
+		out.Tokens = make([]TokenUse, 0, len(order))
+	}
+	for _, i := range order {
+		c := &tokens[i]
 		out.Tokens = append(out.Tokens, TokenUse{At: c.at, Session: c.session, Slot: c.slot, Units: Units(c.in, c.out, c.c5, c.c1, c.cr),
 			Model: c.model, Agent: c.agent})
 	}
-	sort.SliceStable(out.Tokens, func(i, j int) bool {
-		if !out.Tokens[i].At.Equal(out.Tokens[j].At) {
-			return out.Tokens[i].At.Before(out.Tokens[j].At)
-		}
-		return out.Tokens[i].Session < out.Tokens[j].Session
-	})
 	return out, nil
+}
+
+// nextLine is the next line of br, without its newline; an unterminated last line counts.
+// A line longer than br's buffer is longer than any record (record.MaxEncodedBytes): it is
+// skipped, and the lines after it are read. false at the end of the file or a read error.
+func nextLine(br *bufio.Reader) ([]byte, bool) {
+	for {
+		line, err := br.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			for errors.Is(err, bufio.ErrBufferFull) {
+				_, err = br.ReadSlice('\n')
+			}
+			if err != nil {
+				return nil, false
+			}
+			continue
+		}
+		if err == nil {
+			return line[:len(line)-1], true
+		}
+		return line, err == io.EOF && len(line) > 0
+	}
 }
 
 func derivedPct(r record.Record, key string) *float64 {

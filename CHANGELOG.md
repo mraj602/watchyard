@@ -10,6 +10,15 @@ All notable changes to Watchyard are recorded here. The format follows
 
 - `wy status`, `wy open` and `wy move` read the local outbox faster: each record is decoded once. On a
   300 MB week of records `wy status` used about a third less CPU time.
+- `wy account next`, `wy burn`, `wy move`, `wy tick`, `wy status` and the board parse each record
+  once instead of twice, and `wy burn` and `wy move` read the outbox once. On a 300 MB week of
+  records `wy account next` went from 11.0 to 3.2 CPU seconds, and `wy burn` from 20.6 to 5.2 and
+  from 1.0 GB to 0.2 GB of peak memory.
+
+### Fixed
+
+- `wy account next`, `wy burn` and `wy move` read past a damaged, over-long line in the outbox. They
+  stopped there and ignored every record after it in that day's file, while `wy status` showed them.
 
 ## [1.4.0] - 2026-12-22
 

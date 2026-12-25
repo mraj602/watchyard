@@ -3,7 +3,6 @@ package status
 import (
 	"bufio"
 	"bytes"
-	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -35,12 +34,22 @@ var wantedKinds = [][]byte{
 // after the last newline of a file (a write in progress) are ignored, as in outbox.md
 // section 4. A missing folder is an empty outbox.
 func Load(dir string, since time.Time) ([]*record.Record, error) {
-	ents, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
+	var out []*record.Record
+	err := scan(dir, since, wanted, func(r *record.Record, _ time.Time) { out = append(out, r) })
 	if err != nil {
 		return nil, err
+	}
+	return out, nil
+}
+
+// scan is Load, giving fn each record of the lines want accepts, one by one.
+func scan(dir string, since time.Time, want func(line []byte) bool, fn func(*record.Record, time.Time)) error {
+	ents, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
 	}
 	cutoffDay := since.UTC().Add(-24 * time.Hour).Format("2006-01-02") // a day file may hold late records
 	var names []string
@@ -55,32 +64,28 @@ func Load(dir string, since time.Time) ([]*record.Record, error) {
 		}
 	}
 	sort.Strings(names)
-	var out []*record.Record
 	for _, n := range names {
-		recs, err := readFile(filepath.Join(dir, n), since)
-		if err != nil {
-			return nil, err
+		if err := readFile(filepath.Join(dir, n), since, want, fn); err != nil {
+			return err
 		}
-		out = append(out, recs...)
 	}
-	return out, nil
+	return nil
 }
 
-func readFile(path string, since time.Time) ([]*record.Record, error) {
+func readFile(path string, since time.Time, want func([]byte) bool, fn func(*record.Record, time.Time)) error {
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil // a spill file deleted while we listed
+		return nil // a spill file deleted while we listed
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer f.Close()
 	br := bufio.NewReaderSize(f, record.MaxEncodedBytes+4096)
-	var out []*record.Record
 	for {
 		line, err := br.ReadSlice('\n')
 		if errors.Is(err, io.EOF) {
-			return out, nil // a partial last line is not ours yet
+			return nil // a partial last line is not ours yet
 		}
 		if err != nil {
 			if errors.Is(err, bufio.ErrBufferFull) {
@@ -90,27 +95,22 @@ func readFile(path string, since time.Time) ([]*record.Record, error) {
 				}
 				continue
 			}
-			return out, err
+			return err
 		}
-		if !wanted(line) {
+		if !want(line) {
 			continue
 		}
-		var v view
-		if json.Unmarshal(line, &v) != nil || v.ID == "" {
+		var r record.Record
+		if record.Read(line, &r) != nil || r.ID == "" {
 			continue
 		}
-		r := record.Record(v)
-		if t, err := r.Time(); err != nil || t.Before(since) {
+		t, err := r.Time()
+		if err != nil || t.Before(since) {
 			continue
 		}
-		out = append(out, &r)
+		fn(&r, t)
 	}
 }
-
-// view is a record decoded in one pass, without the unknown envelope fields that
-// record.Record keeps for re-encoding (Extra stays empty): a week of outbox is hundreds of MB
-// and the local view never writes a record back.
-type view record.Record
 
 // wanted is a cheap prefix test: records are encoded with v, id, kind first.
 func wanted(line []byte) bool {
