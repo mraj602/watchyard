@@ -6,6 +6,13 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Desktop app:** an account tab or the board that could not load (no network yet at login)
+  no longer stays blank; it is loaded again until it works.
+- **Desktop app:** a tab, the board or the window whose page crashed is reloaded instead of
+  staying blank until the app is quit.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.
