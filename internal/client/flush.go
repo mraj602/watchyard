@@ -426,6 +426,7 @@ func (f *flusher) run(ctx context.Context, deadline time.Time) {
 				f.cur.BatchMax = maxRec
 				f.Logf("hub too slow for %d records; next batches carry at most %d", len(b.Items), maxRec)
 			}
+			proven = "" // another failure since the probe: the hub may refuse everything now
 			if !f.retryLater(ctx, err, deadline) {
 				return
 			}
@@ -563,9 +564,12 @@ func (f *flusher) probe(ctx context.Context) (ok bool, err error) {
 	}
 	for _, i := range try {
 		it := others[i]
-		_, err := f.cl.Ingest(ctx, [][]byte{it.Raw}, max(f.backlog, 1))
+		reply, err := f.cl.Ingest(ctx, [][]byte{it.Raw}, max(f.backlog, 1))
 		if err == nil {
-			return true, nil
+			if reply.names(it.ID) {
+				return true, nil
+			}
+			continue // some other server's 200 proves nothing
 		}
 		var se *StatusError
 		if !errors.As(err, &se) || (se.Status != http.StatusBadRequest && se.Status != http.StatusRequestEntityTooLarge) {

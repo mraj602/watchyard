@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/mraj602/watchyard/internal/outbox"
@@ -73,4 +74,49 @@ func (plainTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(raw)), int64(len(raw))
 	}
 	return http.DefaultTransport.RoundTrip(r)
+}
+
+// A probe is proof only while nothing else goes wrong: when the hub fails after it and then
+// refuses everything, the good record is kept.
+func TestProbeIsForgottenAfterAnotherFailure(t *testing.T) {
+	ob := outbox.New(filepath.Join(t.TempDir(), "outbox"))
+	fill(t, ob, 2, "2026-10-12")
+	h := newHub(t)
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch n.Add(1) {
+		case 3: // the probe, after the batch and the lone record were refused
+			h.serve(w, r)
+		case 4:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer srv.Close()
+	cl := &Client{BaseURL: srv.URL, Token: "tok", HTTP: &http.Client{Timeout: testHTTPTimeout}}
+	o := opts(ob, cl, newClock())
+	o.Wait = true
+	if res := Flush(context.Background(), o); res.Dropped != 0 || res.Err == nil {
+		t.Fatalf("%+v", res)
+	}
+}
+
+// A 200 that does not name the probed record is not an ingest reply.
+func TestProbeReplyMustNameTheRecord(t *testing.T) {
+	ob := outbox.New(filepath.Join(t.TempDir(), "outbox"))
+	fill(t, ob, 2, "2026-10-12")
+	var n atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n.Add(1) == 3 {
+			_, _ = io.WriteString(w, `{}`)
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer srv.Close()
+	cl := &Client{BaseURL: srv.URL, Token: "tok", HTTP: &http.Client{Timeout: testHTTPTimeout}}
+	if res := Flush(context.Background(), opts(ob, cl, newClock())); res.Dropped != 0 || res.Err == nil {
+		t.Fatalf("%+v", res)
+	}
 }
