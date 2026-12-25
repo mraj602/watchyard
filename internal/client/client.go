@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -94,6 +95,11 @@ type IngestReply struct {
 	// Hub is what the hub reads (machines.md 7.2); nil from a hub that predates it and
 	// reads record v 1.
 	Hub *HubInfo `json:"hub,omitempty"`
+}
+
+// names reports whether the reply answers the record id.
+func (r *IngestReply) names(id string) bool {
+	return slices.Contains(r.Accepted, id) || slices.ContainsFunc(r.Rejected, func(x Rejected) bool { return x.ID == id })
 }
 
 // HubInfo is `hub` in an ingest reply (api.yaml IngestReply.hub) and what the drain `start`

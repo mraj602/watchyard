@@ -6,6 +6,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A hub or proxy that answers 400 or 413 to everything no longer costs records. The flusher gave up
+  one good record at the start and another every hour; it now drops one only when the hub takes
+  another record and then refuses the first one again.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

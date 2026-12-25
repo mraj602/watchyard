@@ -25,14 +25,10 @@ const (
 	MaxBackoff    = 5 * time.Minute
 	baseBackoff   = time.Second
 	// maxDropsPerRun bounds how many single records a run may give up on after the hub
-	// answered 400/413 for them alone, so a hub that refuses everything (for a reason that
-	// is not about the records) cannot make the client discard the whole outbox.
+	// answered 400/413 for them alone.
 	maxDropsPerRun = 10
-	// loneDropWindow: a lone 400/413 with nothing accepted before it in the run is dropped
-	// only if the previous such drop is older than this (or there is none). Two in a row
-	// within the window mean the hub (or a proxy in front of it) refuses everything, so the
-	// outbox is kept and the flusher backs off.
-	loneDropWindow = time.Hour
+	// probeMore is how many records a run probes the hub with after the newest was refused.
+	probeMore = 3
 
 	// StatusFile is written next to the cursor for `wy doctor`.
 	StatusFile = "flush.status.json"
@@ -338,6 +334,7 @@ func (f *flusher) run(ctx context.Context, deadline time.Time) {
 	if f.cur.BatchMax > 0 && f.cur.BatchMax < maxRec {
 		maxRec = f.cur.BatchMax
 	}
+	proven := "" // the lone refused record a probe has passed since
 	for {
 		if err := ctx.Err(); err != nil {
 			f.res.Err = err
@@ -398,8 +395,22 @@ func (f *flusher) run(ctx context.Context, deadline time.Time) {
 						f.res.Err = err
 						return
 					}
-					if f.hubRefuses(se) {
-						return
+					if proven != b.Items[0].ID {
+						ok, perr := f.probe(ctx)
+						if perr != nil {
+							if !f.retryLater(ctx, perr, deadline) {
+								return
+							}
+							continue
+						}
+						if !ok {
+							f.hubRefuses(se)
+							return
+						}
+						// The hub takes records now. Ask for this one again: whatever refused
+						// it may just have gone away.
+						proven = b.Items[0].ID
+						continue
 					}
 					f.dropLone(b, se)
 					if f.res.Err != nil {
@@ -415,6 +426,7 @@ func (f *flusher) run(ctx context.Context, deadline time.Time) {
 				f.cur.BatchMax = maxRec
 				f.Logf("hub too slow for %d records; next batches carry at most %d", len(b.Items), maxRec)
 			}
+			proven = "" // another failure since the probe: the hub may refuse everything now
 			if !f.retryLater(ctx, err, deadline) {
 				return
 			}
@@ -485,9 +497,6 @@ func (f *flusher) apply(b *outbox.Batch, reply *IngestReply) (missing int, err e
 	if f.backlog > 0 {
 		f.backlog = max(0, f.backlog-(len(b.Items)-ap.Missing))
 	}
-	if f.res.Accepted > 0 {
-		f.cur.LoneDrops, f.cur.LoneDropAt = 0, "" // the hub takes records: the drops were poison
-	}
 	return ap.Missing, f.saveCursor()
 }
 
@@ -536,29 +545,53 @@ func (f *flusher) refreshHub(ctx context.Context) bool {
 	return f.maxV > was
 }
 
-// hubRefuses is the guard before dropping a lone record that got 400/413: when nothing has
-// been accepted in this run and the previous lone drop was recent too, the hub is refusing
-// records in general, not this one. It then stops without dropping, stores a backoff and
-// marks the status "hub refuses records". It returns true when the run must stop.
-func (f *flusher) hubRefuses(se *StatusError) bool {
-	if f.res.Accepted > 0 || f.cur.LoneDrops == 0 {
-		return false
+// probe is the guard before dropping a lone record that got 400/413: it sends other records
+// of the next batch, one at a time, until the hub takes one. A 200 says the hub takes records
+// (the probed record stays queued and goes again as a duplicate). It tries the newest first,
+// then probeMore others, different ones after each failed run: a bad record at one place must
+// not block the queue for good. ok is false when the hub refuses them too, or when there is no
+// other record to ask with.
+func (f *flusher) probe(ctx context.Context) (ok bool, err error) {
+	b, err := f.Outbox.ReadV(f.cur, f.MaxRecords, f.MaxBytes, f.maxV)
+	if err != nil || len(b.Items) < 2 {
+		return false, err
 	}
-	at, err := time.Parse(time.RFC3339Nano, f.cur.LoneDropAt)
-	if err != nil || f.Now().Sub(at) >= loneDropWindow {
-		return false
+	others := b.Items[1:]
+	n := len(others)
+	try := []int{n - 1}
+	for k := 0; k < min(probeMore, n-1); k++ {
+		try = append(try, (f.failures*probeMore+k)%(n-1))
 	}
+	for _, i := range try {
+		it := others[i]
+		reply, err := f.cl.Ingest(ctx, [][]byte{it.Raw}, max(f.backlog, 1))
+		if err == nil {
+			if reply.names(it.ID) {
+				return true, nil
+			}
+			continue // some other server's 200 proves nothing
+		}
+		var se *StatusError
+		if !errors.As(err, &se) || (se.Status != http.StatusBadRequest && se.Status != http.StatusRequestEntityTooLarge) {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
+// hubRefuses ends a run whose lone record must not be dropped: it stores a backoff and marks
+// the status "hub refuses records".
+func (f *flusher) hubRefuses(se *StatusError) {
 	f.refuses = true
 	f.failures++
 	d := Backoff(f.failures, f.Rand())
-	f.res.Err = fmt.Errorf("hub refuses records (answered %d to a single record again): %w", se.Status, se)
+	f.res.Err = fmt.Errorf("hub refuses records (answered %d to a single record): %w", se.Status, se)
 	f.Logf("%v; keeping the outbox, retry in %s", f.res.Err, d.Round(time.Millisecond))
 	f.cur.Failures = f.failures
 	f.cur.RetryAfter = f.Now().Add(d).UTC().Format(time.RFC3339Nano)
 	if err := f.saveCursor(); err != nil {
 		f.Logf("cursor: %v", err)
 	}
-	return true
 }
 
 // dropLone gives up on a single record the hub refused with 400/413 on its own.
@@ -581,8 +614,6 @@ func (f *flusher) dropLone(b *outbox.Batch, se *StatusError) {
 	}
 	f.res.Dropped++
 	f.res.Rejected++
-	f.cur.LoneDrops++
-	f.cur.LoneDropAt = f.Now().UTC().Format(time.RFC3339Nano)
 	if err := f.saveCursor(); err != nil {
 		f.res.Err = err
 	}
