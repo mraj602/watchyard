@@ -5,6 +5,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -62,4 +63,56 @@ func TestAccountAddWithoutPrimarySettings(t *testing.T) {
 	if _, err := os.Stat(h.Abs(".claude-2/settings.json")); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Another account has items the primary lacks: they stay where they are, and the new folder
+// is made without them (setup.md 5.6).
+func TestAccountAddWhenOnlyAnotherAccountHasAnItem(t *testing.T) {
+	s, h := freshHome(t)
+	for p, c := range map[string]string{".claude/settings.json": "{}", ".claude-2/settings.json": "{}",
+		".claude-2/CLAUDE.md": "memory\n", ".claude-2/skills/a/SKILL.md": "a\n"} {
+		if err := os.MkdirAll(filepath.Dir(h.Abs(p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(h.Abs(p), []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := s.mustWy(t, "account", "add", "work", "--yes", "--no-login")
+	if !strings.Contains(out, "CLAUDE.md, skills") {
+		t.Errorf("no note about the items left out:\n%s", out)
+	}
+	for _, p := range []string{".claude-2/CLAUDE.md", ".claude-2/skills"} {
+		if fi, err := os.Lstat(h.Abs(p)); err != nil || fi.Mode()&os.ModeSymlink != 0 {
+			t.Errorf("%s was changed (%v)", p, err)
+		}
+	}
+	if _, err := os.Lstat(h.Abs(".claude-3/CLAUDE.md")); !os.IsNotExist(err) {
+		t.Errorf("new folder has a CLAUDE.md: %v", err)
+	}
+	// Sharing afterwards gives it to every account.
+	s.mustWy(t, "account", "share", "--yes")
+	if got, err := os.ReadFile(h.Abs(".claude-3/CLAUDE.md")); err != nil || string(got) != "memory\n" {
+		t.Errorf("after share: %q %v", got, err)
+	}
+}
+
+// The same for settings.json, which the plugin needs: refused before anything changes.
+func TestAccountAddWhenOnlyAnotherAccountHasSettings(t *testing.T) {
+	s, h := freshHome(t)
+	if err := os.MkdirAll(h.Abs(".claude-2/projects"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.Abs(".claude-2/settings.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, errOut, code := s.wy(t, "", "account", "add", "work", "--yes", "--no-login")
+	if code != exitUsage || !strings.Contains(errOut, "wy account share") {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if _, err := os.Lstat(h.Abs(".claude-3")); !os.IsNotExist(err) {
+		t.Errorf("folder made: %v", err)
+	}
+	s.mustWy(t, "account", "share", "--yes")
+	s.mustWy(t, "account", "add", "work", "--yes", "--no-login")
 }

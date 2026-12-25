@@ -557,6 +557,9 @@ Next free name: `~/.claude-N` with the smallest N ≥ 2 such that neither the pa
 `~/.claude-N*` entry exists (a file named `~/.claude-N` blocks N). Created with mode 0700,
 then the enabled items linked (5.1), the plugin root applied (5.2), and the folder added to
 the MCP sync set. No `.claude.json` is created: Claude Code makes it on first run.
+`wy account add` never moves another account's files: an item the primary lacks and another
+account has is not linked, and the plan names it (`wy account share` shares it). When that item
+is `settings.json` it stops before any change (exit 2) and says so.
 
 ### 5.7 Windows and macOS
 
