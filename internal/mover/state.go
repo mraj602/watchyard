@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mraj602/watchyard/internal/atomicfile"
@@ -279,6 +280,12 @@ func (s State) LogAll(since time.Time) []LogEntry {
 		return nil
 	}
 	defer f.Close()
+	out, _ := readLog(f, since)
+	return out
+}
+
+// readLog is LogAll over an open log, with the error that ended the read early.
+func readLog(f *os.File, since time.Time) ([]LogEntry, error) {
 	var out []LogEntry
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
@@ -288,23 +295,28 @@ func (s State) LogAll(since time.Time) []LogEntry {
 			out = append(out, e)
 		}
 	}
-	return out
+	return out, sc.Err()
 }
 
 // Chain is the session's moves since since as a path of slot folders, oldest first: the
 // folder it started in, then each one it moved to (nil when it never moved).
 func (s State) Chain(sessionID string, since time.Time) []string {
+	return chain(s.Log(since), sessionID, time.Time{})
+}
+
+// chain is Chain over es, moves oldest first, leaving out those before since.
+func chain(es []LogEntry, sessionID string, since time.Time) []string {
 	var out []string
-	es := s.Log(since)
 	// The session's ids: the one asked for and every id it was resumed from, back along the log.
 	ids := map[string]bool{sessionID: true}
 	for i := len(es) - 1; i >= 0; i-- {
-		if es[i].ResumedAs != "" && ids[es[i].ResumedAs] {
+		if !es[i].At.Before(since) && es[i].ResumedAs != "" && ids[es[i].ResumedAs] {
 			ids[es[i].SessionID] = true
 		}
 	}
-	for _, e := range es {
-		if !ids[e.SessionID] {
+	for i := range es {
+		e := &es[i]
+		if e.At.Before(since) || !ids[e.SessionID] {
 			continue
 		}
 		if len(out) == 0 || out[len(out)-1] != e.FromDir {
@@ -318,7 +330,10 @@ func (s State) Chain(sessionID string, since time.Time) []string {
 // PastSlots are the slot folders the session left by a move since since, newest first,
 // without repeats.
 func (s State) PastSlots(sessionID string, since time.Time) []string {
-	c := s.Chain(sessionID, since)
+	return pastSlots(s.Chain(sessionID, since))
+}
+
+func pastSlots(c []string) []string {
 	var out []string
 	seen := map[string]bool{}
 	for i := len(c) - 2; i >= 0; i-- {
@@ -333,16 +348,81 @@ func (s State) PastSlots(sessionID string, since time.Time) []string {
 // PastIDs are the session ids sessionID had before Claude Code resumed it under a new one
 // in a move since since (resumed_as), newest first.
 func (s State) PastIDs(sessionID string, since time.Time) []string {
+	return pastIDs(s.Log(since), sessionID, time.Time{})
+}
+
+func pastIDs(es []LogEntry, sessionID string, since time.Time) []string {
 	var out []string
-	es := s.Log(since)
 	cur := sessionID
 	for i := len(es) - 1; i >= 0; i-- {
-		if es[i].ResumedAs == cur && es[i].SessionID != cur && es[i].SessionID != sessionID {
+		if !es[i].At.Before(since) && es[i].ResumedAs == cur && es[i].SessionID != cur && es[i].SessionID != sessionID {
 			cur = es[i].SessionID
 			out = append(out, cur)
 		}
 	}
 	return out
+}
+
+// LogCache answers PastSlots and PastIDs from one parse of moves.jsonl, read again only when
+// the file changes. A directory of live sessions asks both for every session, and the agent
+// builds one for every request: reading the log each time was most of its CPU. Safe for
+// concurrent use.
+type LogCache struct {
+	state State
+	mu    sync.Mutex
+	file  os.FileInfo // the file as es was read from, nil before the first read
+	es    []LogEntry  // the moves that did not fail, oldest first
+}
+
+// NewLogCache returns a cache of s's move log.
+func NewLogCache(s State) *LogCache { return &LogCache{state: s} }
+
+// PastSlots is State.PastSlots.
+func (c *LogCache) PastSlots(sessionID string, since time.Time) []string {
+	return pastSlots(chain(c.moves(), sessionID, since))
+}
+
+// PastIDs is State.PastIDs.
+func (c *LogCache) PastIDs(sessionID string, since time.Time) []string {
+	return pastIDs(c.moves(), sessionID, since)
+}
+
+// moves is the log as last read; the caller must not change it.
+func (c *LogCache) moves() []LogEntry {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p := c.state.path("moves.jsonl")
+	fi, err := os.Stat(p)
+	if errors.Is(err, os.ErrNotExist) {
+		c.file, c.es = nil, nil
+		return nil
+	}
+	if err != nil || c.file != nil && os.SameFile(c.file, fi) && c.file.Size() == fi.Size() && c.file.ModTime().Equal(fi.ModTime()) {
+		return c.es
+	}
+	// A log that cannot be read now (too many open files) leaves the last one read, and the
+	// next call tries again.
+	f, err := os.Open(p)
+	if err != nil {
+		return c.es
+	}
+	defer f.Close()
+	// The file as opened, looked at before the read: a line appended during it is read next time.
+	if fi, err = f.Stat(); err != nil {
+		return c.es
+	}
+	all, err := readLog(f, time.Time{})
+	if err != nil && !errors.Is(err, bufio.ErrTooLong) {
+		return c.es
+	}
+	es := make([]LogEntry, 0, len(all))
+	for _, e := range all {
+		if e.Error == "" {
+			es = append(es, e)
+		}
+	}
+	c.file, c.es = fi, es
+	return c.es
 }
 
 // Records are the log's moves as Plan's Recent.

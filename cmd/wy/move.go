@@ -1558,16 +1558,14 @@ func moveLease(e moveEnv, sid string, t mover.Target, from string, protected boo
 // path of accounts.
 const moveMemory = 7 * 24 * time.Hour
 
-// movedSlots is peers.Env.PastSlots from the move log (read once per directory build).
-func movedSlots(stateDir string) func(string) []string {
-	st := mover.NewState(stateDir)
-	return func(sid string) []string { return st.PastSlots(sid, time.Now().Add(-moveMemory)) }
+// movedSlots is peers.Env.PastSlots from the move log.
+func movedSlots(moves *mover.LogCache) func(string) []string {
+	return func(sid string) []string { return moves.PastSlots(sid, time.Now().Add(-moveMemory)) }
 }
 
 // resumedIDs is peers.Env.PastIDs from the move log.
-func resumedIDs(state string) func(string) []string {
-	st := mover.NewState(state)
-	return func(sid string) []string { return st.PastIDs(sid, time.Now().Add(-moveMemory)) }
+func resumedIDs(moves *mover.LogCache) func(string) []string {
+	return func(sid string) []string { return moves.PastIDs(sid, time.Now().Add(-moveMemory)) }
 }
 
 // chainLabels is the labels of the session's earlier moves, oldest first (none when it never
