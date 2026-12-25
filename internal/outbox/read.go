@@ -429,6 +429,26 @@ func (o *Outbox) LogRejected(it Item, reason string) error {
 	return o.appendCapped("rejected", entry)
 }
 
+// Refused counts the records in rejected.jsonl and its rotated predecessor, and returns the
+// reason and time of the newest. Both are empty when there is none.
+func (o *Outbox) Refused() (n int, reason string, at time.Time) {
+	for _, name := range []string{"rejected.1.jsonl", "rejected.jsonl"} { // oldest first
+		_ = o.readLines(name, 0, func(ln line) bool {
+			var e struct {
+				Reason string `json:"reason"`
+				Time   string `json:"time"`
+			}
+			if json.Unmarshal(ln.raw, &e) == nil && e.Reason != "" {
+				n++
+				reason = e.Reason
+				at, _ = time.Parse(time.RFC3339Nano, e.Time)
+			}
+			return true
+		})
+	}
+	return n, reason, at
+}
+
 // appendCapped appends one line to <base>.jsonl, first rotating it to <base>.1.jsonl once it
 // is over 5 MB. Entries are small, so one O_APPEND write per entry does not interleave.
 func (o *Outbox) appendCapped(base string, entry []byte) error {

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/mraj602/watchyard/internal/client"
 	"github.com/mraj602/watchyard/internal/config"
@@ -292,6 +293,36 @@ func checkOutbox(rep *Report, o Options, cfg config.Config) {
 		rep.add(Check{Name: "oldest unflushed", Level: OK, Detail: age(o.now().Sub(st.OldestUnflushed)) + " ago"})
 	}
 	checkFlushStatus(rep, o, dir, hub)
+	checkRefused(rep, o, dir)
+}
+
+// refusedRecent is how long a refused record keeps its check at a warning.
+const refusedRecent = 7 * 24 * time.Hour
+
+// checkRefused: records the hub refused for good are not sent again, so this is the only
+// place a person learns of them (outbox.md 5). Nothing is shown when there are none.
+func checkRefused(rep *Report, o Options, dir string) {
+	n, reason, at := outbox.New(dir).Refused()
+	if n == 0 {
+		return
+	}
+	// The reason carries text from the hub: no control characters on a terminal.
+	reason = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, reason)
+	if r := []rune(reason); len(r) > 120 {
+		reason = string(r[:120]) + "…"
+	}
+	c := Check{Name: "refused records", Level: OK,
+		Detail: fmt.Sprintf("%d, the newest %s ago: %s", n, age(o.now().Sub(at)), reason)}
+	if o.now().Sub(at) < refusedRecent {
+		c.Level = Warn
+		c.Fix = "they are not sent again; each line of " + filepath.Join(dir, "rejected.jsonl") + " has the reason and the record"
+	}
+	rep.add(c)
 }
 
 // checkFlushStatus shows what the last `wy flush` run found (flush.status.json): a token
