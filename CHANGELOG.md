@@ -6,6 +6,11 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The outbox no longer keeps the empty `spill-*.jsonl` files that a killed writer or a full disk
+  leaves. Old ones are removed too.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.
