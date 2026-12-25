@@ -470,6 +470,11 @@ Resolutions:
 | `folder` | P/X moved into the backup set (`move_to_backup`), then F/X moved to the now absent P/X, then F/X linked. Undo restores both exactly | same |
 | `merge` | Only `history.jsonl`: union of lines, de-duplicated by exact bytes, ordered by each line's `timestamp` field (lines without one keep their relative order at the end); written to P, F's copy backed up, F linked. Other files: refused (use `primary` or `folder`) | Union: every entry of F missing from P is moved into P (one `move` per entry, each journaled; for `projects/` down to the session file); entries present in both and identical are dropped from F; entries present in both and different stay a conflict, and the directory is then **not** linked (F keeps the remainder; the report lists the entries). `settings.json` is never merged. |
 
+A config folder that is the same directory as another (one is a link to the other) is one
+folder under two names: it keeps its own launcher and label, nothing is shared between the
+two, `wy account remove --unshare` on it changes nothing in the files, and the plan says so.
+The primary named is the one that counts.
+
 P/X may be a link of the person's own (dotfiles). It then counts as the item itself and is
 never moved or replaced: F/X links to P/X, `folder` (and `merge` of `history.jsonl`) is not
 applied to it and the conflict stays `keep`, with a note. A P/X that links to F/X, or to

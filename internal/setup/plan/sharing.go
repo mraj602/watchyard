@@ -67,6 +67,11 @@ func (p *planner) planSharing() error {
 		p.prim.f.Items = map[string]model.ItemState{}
 	}
 	p.ensureSettings()
+	for _, n := range p.nodes {
+		if n.f.SameAs != "" {
+			p.warn("%s and %s are one folder under two names (a link): the same files, nothing to share between them", n.f.Folder, n.f.SameAs)
+		}
+	}
 	for _, spec := range model.ShareItems {
 		if spec.Name == "plugins" {
 			continue

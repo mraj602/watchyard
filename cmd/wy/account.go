@@ -681,7 +681,9 @@ func accountRemove(ctx context.Context, e *setupEnv, f accountFlags) error {
 	}
 	var items []string
 	sizes := map[string]int64{}
-	if f.unshare {
+	// A folder that is another one under a second name has no links of its own: what is in it
+	// is the other folder's, which --unshare must not change.
+	if f.unshare && fo.SameAs == "" {
 		var names []string
 		for _, it := range model.ShareItems {
 			names = append(names, it.Name)

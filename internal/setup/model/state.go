@@ -69,10 +69,13 @@ type Folder struct {
 	// Items is keyed by item name (ShareItems[i].Name).
 	Items map[string]ItemState `json:"items,omitempty"`
 
-	Dir            string            `json:"dir,omitempty"`             // absolute, symlinks not resolved
-	StateFile      string            `json:"state_file,omitempty"`      // the .claude.json holding oauthAccount
-	Primary        bool              `json:"primary,omitempty"`         // this is the primary folder
-	Default        bool              `json:"default,omitempty"`         // ~/.claude with CLAUDE_CONFIG_DIR unset
+	Dir       string `json:"dir,omitempty"`        // absolute, symlinks not resolved
+	StateFile string `json:"state_file,omitempty"` // the .claude.json holding oauthAccount
+	Primary   bool   `json:"primary,omitempty"`    // this is the primary folder
+	Default   bool   `json:"default,omitempty"`    // ~/.claude with CLAUDE_CONFIG_DIR unset
+	// SameAs names another folder that is the same directory (one is a link to the other):
+	// the two hold the same files, so there is nothing to share between them.
+	SameAs         string            `json:"same_as,omitempty"`
 	New            bool              `json:"new,omitempty"`             // planned in this run, does not exist yet
 	SettingsTarget string            `json:"settings_target,omitempty"` // resolved settings.json (may not exist)
 	PluginRoot     string            `json:"plugin_root,omitempty"`     // resolved plugin root

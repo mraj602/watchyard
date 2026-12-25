@@ -112,3 +112,39 @@ func TestSetupPrimaryLinkBroken(t *testing.T) {
 	}
 	linkTo(t, abs(".claude/CLAUDE.md"), abs("dot/gone.md"))
 }
+
+// One config folder under two names (a link to the primary, or to another account) is not two
+// accounts to share between.
+func TestSetupFolderIsALink(t *testing.T) {
+	for _, target := range []string{".claude", ".claude-2"} {
+		t.Run(target, func(t *testing.T) {
+			s, abs := setupLinkedHome(t)
+			putFile(t, abs(".claude/settings.json"), `{"model":"x"}`)
+			putFile(t, abs(".claude-2/CLAUDE.md"), "memory\n")
+			putFile(t, abs(".claude-2/projects/q/s.jsonl"), "{}\n")
+			putLink(t, abs(target), abs(".claude-3"))
+			before := testtree.Take(t, s.root, snapOpts)
+			out := s.mustWy(t, linkedSetupArgs...)
+			if !strings.Contains(out, "one folder under two names") {
+				t.Errorf("no note:\n%s", out)
+			}
+			linkTo(t, abs(".claude-3"), abs(target))
+			for _, f := range []string{".claude-2/CLAUDE.md", ".claude-2/projects/q/s.jsonl", ".claude/settings.json"} {
+				if _, err := os.Stat(abs(f)); err != nil {
+					t.Errorf("%v", err)
+				}
+			}
+			s.mustWy(t, "account", "share", "--yes")
+			s.mustWy(t, "setup", "--undo", "--yes")
+			testtree.Equal(t, before, testtree.Take(t, s.root, snapOpts))
+			// Removing the second name with --unshare leaves the folder it points to alone.
+			s.mustWy(t, "setup", "--yes", "--hub", "later", "--no-timer", "--no-launchers")
+			s.mustWy(t, "account", "remove", "~/.claude-3", "--unshare", "--yes")
+			linkTo(t, abs(".claude-2/CLAUDE.md"), abs(".claude/CLAUDE.md"))
+			linkTo(t, abs(".claude-2/settings.json"), abs(".claude/settings.json"))
+			s.mustWy(t, "setup", "--undo", "--yes")
+			s.mustWy(t, "setup", "--undo", "--yes")
+			testtree.Equal(t, before, testtree.Take(t, s.root, snapOpts))
+		})
+	}
+}

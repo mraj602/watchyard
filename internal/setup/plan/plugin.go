@@ -31,6 +31,14 @@ func (p *planner) primTarget() string {
 
 // finalTarget is the settings target a folder uses once the plan is applied.
 func (p *planner) finalTarget(n *fnode) string {
+	if n.f.SameAs != "" {
+		for _, o := range p.nodes {
+			if o.f.Folder == n.f.SameAs {
+				n = o
+				break
+			}
+		}
+	}
 	switch {
 	case n.primary:
 		return p.primTarget()
@@ -84,7 +92,7 @@ func (p *planner) viaOf(t string) []string {
 	var out []string
 	for _, n := range p.nodes {
 		sp := filepath.Join(n.f.Dir, "settings.json")
-		if sp != t && p.finalTarget(n) == t {
+		if n.f.SameAs == "" && sp != t && p.finalTarget(n) == t {
 			out = append(out, sp)
 		}
 	}
@@ -95,6 +103,14 @@ func (p *planner) covers(t string) []string { return p.folderNames(p.nodesOfTarg
 
 // sharePluginRoots applies 5.2 "Sharing the plugin root". It fills p.rootOf.
 func (p *planner) sharePluginRoots() {
+	// A folder that is another one under a second name uses that one's plugin root.
+	defer func() {
+		for _, n := range p.nodes {
+			if r, ok := p.rootOf[n.f.SameAs]; ok && n.f.SameAs != "" {
+				p.rootOf[n.f.Folder] = r
+			}
+		}
+	}()
 	p.rootOf = map[string]string{}
 	others := p.others()
 	pIt := p.prim.item("plugins")
@@ -208,7 +224,7 @@ func (p *planner) sharePluginRoots() {
 		p.envTargets = append(p.envTargets, t)
 		// A folder's own plugins are copied into the shared root (5.2, fourth row).
 		for _, n := range p.nodesOfTarget(t) {
-			if !n.primary {
+			if !n.primary && n.f.SameAs == "" {
 				p.queueOwnPlugins(n, primRoot)
 			}
 		}

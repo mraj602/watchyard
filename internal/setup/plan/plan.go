@@ -179,7 +179,7 @@ func (p *planner) add(step model.Step, a model.Action) {
 func (p *planner) others() []*fnode {
 	var out []*fnode
 	for _, n := range p.nodes {
-		if !n.primary {
+		if !n.primary && n.f.SameAs == "" {
 			out = append(out, n)
 		}
 	}
@@ -215,9 +215,10 @@ func (p *planner) buildFolders() error {
 	for _, f := range p.st.Folders {
 		n := &fnode{f: f, links: map[string]bool{}}
 		n.primary = filepath.Clean(f.Dir) == primDir
-		if n.primary != f.Primary {
+		if n.primary != f.Primary && f.SameAs == "" {
 			return ErrPrimaryMismatch
 		}
+		n.primary = n.primary && f.SameAs == ""
 		if n.primary {
 			p.prim = n
 		}
