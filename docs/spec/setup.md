@@ -1454,7 +1454,8 @@ run with that folder's `CLAUDE_CONFIG_DIR` (unset for the default folder), in
 `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL`, for at most 2 minutes.
 No model is asked and no usage is spent; Watchyard reads no token. The answer is used only when
 `num_turns` is 0 and its `Current session` and `Current week (all models)` lines are fully
-understood; the reset times it prints are whole minutes. The levels are appended to the outbox
+understood, both of them, with a reset time for a level over 0 that is no later than the
+window is long; the reset times it prints are whole minutes. The levels are appended to the outbox
 as a `limit_sample` of the folder's login (record.md 4.2), so this machine's picker reads them
 at once and the hub gets them with the next flush. The run is not a session of Smart Account
 Switch: it is never moved.

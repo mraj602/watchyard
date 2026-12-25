@@ -19,13 +19,13 @@ import (
 )
 
 // Window is one limit window as /usage prints it. ResetsAt is zero when none is printed (no
-// window open).
+// window open, 0% used).
 type Window struct {
 	UsedPct  float64
 	ResetsAt time.Time
 }
 
-// Usage holds the windows read; a nil window was not printed.
+// Usage holds the windows read (Parse returns both or an error).
 type Usage struct{ FiveHour, SevenDay *Window }
 
 var (
@@ -56,14 +56,22 @@ func Parse(text string, now time.Time) (Usage, error) {
 				return Usage{}, err
 			}
 		}
+		if w.UsedPct > 0 && w.ResetsAt.IsZero() {
+			return Usage{}, fmt.Errorf("usage: no reset time in %q", line)
+		}
+		length := 7 * 24 * time.Hour
 		if m[1] == "Current session" {
-			u.FiveHour = w
+			u.FiveHour, length = w, 5*time.Hour
 		} else {
 			u.SevenDay = w
 		}
+		if w.ResetsAt.Sub(now) > length+time.Hour {
+			return Usage{}, fmt.Errorf("usage: the reset in %q is after its window ends", line)
+		}
 	}
-	if u.FiveHour == nil && u.SevenDay == nil {
-		return Usage{}, errors.New("usage: no usage lines in the answer")
+	// One level alone would make the account's reading fresh with the other one old.
+	if u.FiveHour == nil || u.SevenDay == nil {
+		return Usage{}, errors.New("usage: not both levels in the answer")
 	}
 	return u, nil
 }
@@ -98,9 +106,6 @@ func resetTime(date, clock, zone string, now time.Time) (time.Time, error) {
 	t := time.Date(from.Year(), d.Month(), d.Day(), c.Hour(), c.Minute(), 0, 0, loc)
 	if t.Before(from) {
 		t = t.AddDate(1, 0, 0)
-	}
-	if t.Sub(now) > 8*24*time.Hour {
-		return time.Time{}, fmt.Errorf("usage: reset %s %s is more than a week away", date, clock)
 	}
 	return t.UTC(), nil
 }

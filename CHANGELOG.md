@@ -6,6 +6,14 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`wy account refresh <label>`** (setup.md 8.5, Refresh a stale reading) reads an account's
+  5-hour and weekly levels with `claude -p "/usage"`, which spends nothing. With
+  `next.refresh_stale = true` (default off), `wy account next` does it in the background for a
+  draining account whose reading is stale: an account running only headless sessions no longer
+  stays at "one drain lane per fresh reading".
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

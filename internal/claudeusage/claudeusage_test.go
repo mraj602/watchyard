@@ -38,12 +38,17 @@ func TestParse(t *testing.T) {
 		t.Errorf("%v %+v %+v", err, u.FiveHour, u.SevenDay)
 	}
 	// The year turns.
-	u, err = Parse("Current week (all models): 3% used · resets Jan 2, 9am (UTC)", time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC))
+	u, err = Parse("Current session: 0% used\nCurrent week (all models): 3% used · resets Jan 2, 9am (UTC)", time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC))
 	if err != nil || u.SevenDay.ResetsAt.Year() != 2027 {
 		t.Errorf("%v %+v", err, u.SevenDay)
 	}
 	for _, bad := range []string{"", "Unknown skill: usage", "Current session: 120% used",
-		"Current session: 5% used · resets tomorrow", "Current session: 5% used · resets 9am (Mars/Base)"} {
+		"Current session: 5% used · resets tomorrow", "Current session: 5% used · resets 9am (Mars/Base)",
+		// Half an answer, a level without its reset (another wording), a reset after its window.
+		"Current session: 5% used · resets 11pm (UTC)",
+		"Current session: 0% used\nCurrent week: 3% used · resets 9am (UTC)",
+		"Current session: 0% used\nCurrent week (all models): 90% used · back at 9am (UTC)",
+		"Current session: 5% used · resets 6pm (UTC)\nCurrent week (all models): 3% used · resets 9am (UTC)"} {
 		if _, err := Parse(bad, now); err == nil {
 			t.Errorf("no error for %q", bad)
 		}
@@ -73,12 +78,12 @@ func TestRun(t *testing.T) {
 		}
 		return p
 	}
-	u, err := Run(context.Background(), fake(`{"num_turns":0,"result":"Current session: 7% used"}`), nil, dir, now)
+	u, err := Run(context.Background(), fake(`{"num_turns":0,"result":"Current session: 7% used · resets 11pm (UTC)\nCurrent week (all models): 0% used"}`), nil, dir, now)
 	if err != nil || u.FiveHour.UsedPct != 7 {
 		t.Fatalf("%v %+v", err, u)
 	}
 	// The model answering is not a reading.
-	if _, err := Run(context.Background(), fake(`{"num_turns":1,"result":"Current session: 7% used"}`), nil, dir, now); err == nil {
+	if _, err := Run(context.Background(), fake(`{"num_turns":1,"result":"Current session: 7% used · resets 11pm (UTC)\nCurrent week (all models): 0% used"}`), nil, dir, now); err == nil {
 		t.Fatal("a model's answer was taken as a reading")
 	}
 }
