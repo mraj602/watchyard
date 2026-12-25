@@ -296,7 +296,8 @@ func (o *Outbox) writeFileAtomicNamed(tmp, dst string, data []byte) error {
 }
 
 // Prune deletes day files that lie wholly before the cursor and are older than keepDays
-// (by the date in the name), and leftover *.compact.tmp files from a crashed compaction.
+// (by the date in the name), leftover *.compact.tmp files from a crashed compaction, and
+// spill files a writer left empty.
 func (o *Outbox) Prune(keepDays int) (removed []string, err error) {
 	days, _, err := o.list()
 	if err != nil {
@@ -315,6 +316,12 @@ func (o *Outbox) Prune(keepDays int) (removed []string, err error) {
 		for _, e := range ents {
 			n := e.Name()
 			switch {
+			case spillFileRe.MatchString(n):
+				// Created, never written: the writer died or the disk was full. A torn one
+				// with bytes in it is reapTornSpill's, which logs it first.
+				if fi, err := e.Info(); err == nil && fi.Size() == 0 && o.now().Sub(fi.ModTime()) > TornSpillAge {
+					_ = os.Remove(filepath.Join(o.Dir, n))
+				}
 			case strings.HasSuffix(n, ".compact.tmp"):
 				_ = os.Remove(filepath.Join(o.Dir, n))
 			case strings.HasPrefix(n, ".") && strings.HasSuffix(n, ".tmp"):
