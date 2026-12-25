@@ -277,6 +277,9 @@ cookies or usage from the tabs and sends nothing from them to your hub. If claud
 to load in the app, use **Open in browser**. Settings, Claude tabs, **Sign out (clear this
 tab)** removes a tab's sign-in.
 
+To attach a screenshot, copy it, tap claude.ai's attach button in the tab and choose **Paste
+image from clipboard**.
+
 ## Updates
 
 The app updates itself, with your confirmation each time:

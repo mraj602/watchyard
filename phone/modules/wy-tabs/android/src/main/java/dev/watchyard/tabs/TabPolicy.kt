@@ -133,6 +133,81 @@ object TabPolicy {
   fun acceptsImages(types: List<String>): Boolean =
     types.any { val t = it.trim(); t.startsWith("image/", ignoreCase = true) || t == "*/*" || IMAGE_EXT.containsMatchIn(t) }
 
+  // ---- P17.5: "Paste image from clipboard" in a tab's file chooser
+
+  /** The largest clipboard image handed to a page. */
+  const val MAX_PASTE = 20L * 1024 * 1024
+
+  private val PASTE_TYPES = mapOf(
+    "image/png" to listOf(".png"),
+    "image/jpeg" to listOf(".jpg", ".jpeg"),
+    "image/gif" to listOf(".gif"),
+    "image/webp" to listOf(".webp"),
+  )
+
+  /** Whether a chooser with these accept types takes a file of `mime`; no types at all take any. */
+  private fun takes(types: List<String>, mime: String): Boolean {
+    val wanted = types.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+    val exts = PASTE_TYPES[mime] ?: return false
+    return wanted.isEmpty() || wanted.any { it == mime || it == "image/*" || it == "*/*" || it in exts }
+  }
+
+  /**
+   * Whether to offer the paste: the tab's page is claude.ai (or a subdomain) and the clipboard says
+   * it holds a PNG, JPEG, GIF or WebP image that the chooser accepts.
+   */
+  fun offersPaste(pageUrl: String?, types: List<String>, clipTypes: List<String>): Boolean =
+    parse(pageUrl)?.let(::claudeHost) != null && clipTypes.any { takes(types, it.lowercase()) }
+
+  /**
+   * Whether a clipboard item's URI may be read: another app's `content:` URI only. Whoever set the
+   * clipboard chose it, so a `file:` URI or one of this app's own providers must not be followed.
+   */
+  fun pasteSource(scheme: String?, authority: String?, ownPackage: String): Boolean {
+    if (!scheme.equals("content", ignoreCase = true)) return false
+    val host = authority?.substringAfterLast('@')?.lowercase()
+    if (host.isNullOrEmpty()) return false
+    val own = ownPackage.lowercase()
+    return host != own && !host.startsWith("$own.")
+  }
+
+  /** The image type the bytes themselves say (not the clipboard's claim), or null. */
+  fun imageType(head: ByteArray): String? {
+    fun at(offset: Int, vararg magic: Int) =
+      head.size >= offset + magic.size && magic.indices.all { head[offset + it] == magic[it].toByte() }
+    return when {
+      at(0, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) -> "image/png"
+      at(0, 0xFF, 0xD8, 0xFF) -> "image/jpeg"
+      at(0, 0x47, 0x49, 0x46, 0x38) -> "image/gif"
+      at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50) -> "image/webp"
+      else -> null
+    }
+  }
+
+  fun imageExtension(mime: String): String? = PASTE_TYPES[mime]?.first()
+
+  /** Copies at most [MAX_PASTE] bytes of an image; returns its type, or null (not an image, or too big). */
+  fun copyImage(input: java.io.InputStream, out: java.io.OutputStream, types: List<String>, max: Long = MAX_PASTE): String? {
+    val buf = ByteArray(64 * 1024)
+    var head = 0
+    while (head < 12) {
+      val k = input.read(buf, head, buf.size - head)
+      if (k < 0) break
+      head += k
+    }
+    val mime = imageType(buf.copyOf(head)) ?: return null
+    if (!takes(types, mime)) return null
+    var total = 0L
+    var k = head
+    while (k >= 0) {
+      total += k
+      if (total > max) return null
+      out.write(buf, 0, k)
+      k = input.read(buf)
+    }
+    return mime
+  }
+
   // ---- P17.7: which account the tab is signed in to
 
   /** claude.ai paths where a tab is not signed in (desktop.md C5, NOT_READABLE_PATHS). */
