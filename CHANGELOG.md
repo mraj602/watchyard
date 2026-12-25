@@ -6,6 +6,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Smart Account Switch no longer rewrites its whole pass log (`move/passes.jsonl`) at every pass,
+  which could be many gigabytes of disk writes a day. It trims it every few hours, in one step a
+  crash cannot cut short.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/mraj602/watchyard/internal/atomicfile"
 )
 
 // PassAccount is one account's projection in one auto pass (the plan's, before its moves).
@@ -48,11 +50,17 @@ type PassRecord struct {
 
 const (
 	passesFile    = "passes.jsonl"
-	passesMaxSize = 1 << 20 // trimmed to the last 3 days above this
+	passesMaxSize = 1 << 20 // never trimmed below this
 	passesKeep    = 3 * 24 * time.Hour
+	// passesSlack: how far past passesKeep the oldest line gets before a trim. A trim rewrites
+	// the whole file, and three days of passes are far over passesMaxSize: without the slack
+	// every pass rewrote it.
+	passesSlack = 6 * time.Hour
 )
 
-// AppendPass adds a pass to passes.jsonl and trims the file when it grows large.
+// AppendPass adds a pass to passes.jsonl and, when it is large and its oldest line is past
+// passesKeep by passesSlack, first trims it to the last passesKeep, oldest line first. A first
+// line from the future (the clock was ahead) says nothing of the lines after it: trimmed too.
 func (s State) AppendPass(r PassRecord) error {
 	b, err := json.Marshal(r)
 	if err != nil {
@@ -62,14 +70,16 @@ func (s State) AppendPass(r PassRecord) error {
 		return err
 	}
 	p := s.path(passesFile)
-	if fi, err := os.Stat(p); err == nil && fi.Size() > passesMaxSize {
+	if fi, err := os.Stat(p); err == nil && fi.Size() > passesMaxSize && s.trimDue(r.At) {
 		var keep []byte
-		for _, x := range s.Passes(r.At.Add(-passesKeep)) {
+		xs := s.Passes(r.At.Add(-passesKeep))
+		sort.SliceStable(xs, func(i, j int) bool { return xs[i].At.Before(xs[j].At) })
+		for _, x := range xs {
 			if lb, err := json.Marshal(x); err == nil {
 				keep = append(keep, append(lb, '\n')...)
 			}
 		}
-		_ = os.WriteFile(p, keep, 0o600)
+		_ = atomicfile.Write(p, keep, 0o600)
 	}
 	f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
@@ -80,6 +90,27 @@ func (s State) AppendPass(r PassRecord) error {
 		err = cerr
 	}
 	return err
+}
+
+func (s State) trimDue(now time.Time) bool {
+	first := s.oldestPass()
+	return first.Before(now.Add(-passesKeep-passesSlack)) || first.After(now.Add(passesSlack))
+}
+
+// oldestPass is the time of the first line of passes.jsonl, zero when it cannot be read (a
+// damaged first line: the trim drops it).
+func (s State) oldestPass() time.Time {
+	f, err := os.Open(s.path(passesFile))
+	if err != nil {
+		return time.Time{}
+	}
+	defer f.Close()
+	var r PassRecord
+	line, err := bufio.NewReaderSize(f, 64<<10).ReadBytes('\n')
+	if err != nil || json.Unmarshal(line, &r) != nil {
+		return time.Time{}
+	}
+	return r.At
 }
 
 // Passes are the recorded passes since since, oldest first.
