@@ -18,8 +18,14 @@ import (
 // provider_usage and job_outcome records (record.md 4.14, 4.15).
 const providerUploadEvery = 5 * time.Minute
 
-// providerUploadTimeout bounds the provider reads of one tick.
-const providerUploadTimeout = 15 * time.Second
+// providerUploadTimeout bounds each provider read of one tick. providerUploadGrace is how much
+// longer the tick waits for all of them, so a read that ran out of time still hands back the
+// others. tickGather is a test seam.
+var (
+	providerUploadTimeout = 15 * time.Second
+	providerUploadGrace   = 2 * time.Second
+	tickGather            = gatherProviders
+)
 
 // tickProviderUpload queues the provider records for the hub: job_outcome for every job
 // outcome changed since it was last sent, and provider_usage for each signed-in Grok or agy
@@ -49,19 +55,20 @@ func tickProviderUpload(ctx context.Context, d paths.Dirs, cfg config.Config, no
 	}
 	enabled := registerProviders(&setupEnv{dirs: d}, cfg, nil)
 	enabled[provider.Claude] = false // Claude's usage is limit_sample and web_usage
-	ctx, cancel := context.WithTimeout(ctx, providerUploadTimeout)
+	ctx, cancel := context.WithTimeout(ctx, providerUploadTimeout+providerUploadGrace)
 	defer cancel()
-	// The gather runs off to the side: whatever a stuck CLI does, the hub flush that follows
-	// is delayed by at most providerUploadTimeout (a straggler is abandoned; tick is short-lived).
-	done := make(chan error, 1)
+	// Only the reads run off to the side: whatever a stuck CLI does, the hub flush that follows
+	// waits no longer than this (a straggler is abandoned; tick is short-lived). What is read is
+	// queued and saved here, never there: the process exits with an abandoned goroutine, and one
+	// that was writing left its temporary file in the state folder.
+	gather, timeout := tickGather, providerUploadTimeout
+	done := make(chan []provider.Report, 1)
 	go func() {
-		reps := gatherProviders(ctx, enabled, provider.GatherOptions{Models: true, Usage: true, Timeout: providerUploadTimeout})
-		_, err := upload.Usage(o, reps)
-		done <- err
+		done <- gather(ctx, enabled, provider.GatherOptions{Models: true, Usage: true, Timeout: timeout})
 	}()
 	select {
-	case err := <-done:
-		if err != nil {
+	case reps := <-done:
+		if _, err := upload.Usage(o, reps); err != nil {
 			errs = append(errs, err)
 		}
 	case <-ctx.Done():
