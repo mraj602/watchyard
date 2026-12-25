@@ -175,6 +175,9 @@ one folder.
   app/android/                 mirrored phone release: current and previous APK + manifest (phone.md P16.2)
 ```
 
+The hub applies all pending migrations of `hub.db` in one transaction: if one fails, the database
+keeps its old schema and the copy made before that attempt is removed.
+
 Runtime sockets (Linux, `$XDG_RUNTIME_DIR`): `wy/agent.sock` and `wy/r/<16 hex>.sock`, folders The agent socket falls back to `$TMPDIR/wy-<uid>/agent.sock` when the path would exceed the sun_path limit (103 bytes macOS, 107 Linux).
 0700, sockets 0600 (peers.md 2.3, 8.6). `wy` reads, never writes, each slot's
 `<config>/sessions/<pid>.json` and never opens `sessions/*.key` (identity.md 4).

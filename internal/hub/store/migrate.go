@@ -74,7 +74,9 @@ func LatestVersion() int {
 }
 
 // currentVersion reads schema_version; 0 for an empty database.
-func currentVersion(ctx context.Context, db *sql.DB) (int, error) {
+func currentVersion(ctx context.Context, db interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}) (int, error) {
 	var n int
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = 'schema_version'`).Scan(&n); err != nil {
 		return 0, err
@@ -137,33 +139,52 @@ func (s *Store) migrate(ctx context.Context, opt Options) error {
 			return nil
 		}
 	}
+	bak := ""
 	if cur > 0 && !opt.NoBackupBeforeMigrate {
 		removePartialCopies(s.path)
-		bak := fmt.Sprintf("%s.pre-v%d-%s.bak", s.path, latest, s.now().UTC().Format("20060102T150405Z"))
+		bak = fmt.Sprintf("%s.pre-v%d-%s.bak", s.path, latest, s.now().UTC().Format("20060102T150405Z"))
 		if err := vacuumInto(ctx, s.w, bak); err != nil {
 			return fmt.Errorf("store: copy before migrating: %w", err)
 		}
 		opt.Log("store: copied v%d database to %s before migrating", cur, bak)
 	}
-	for _, m := range ms[cur:] {
-		err := s.Write(ctx, func(tx *Tx) error {
+	// All steps in one transaction: a failure or a kill half way leaves the schema the
+	// previous hub runs on.
+	was := cur
+	err = s.Write(ctx, func(tx *Tx) error {
+		// Another process may have migrated while this one made its copy.
+		if cur, err = currentVersion(ctx, tx); err != nil {
+			return fmt.Errorf("store: read schema version: %w", err)
+		}
+		if cur > latest {
+			return tooNew(cur, latest)
+		}
+		for _, m := range ms[cur:] {
 			if _, err := tx.exec(m.SQL); err != nil {
 				return fmt.Errorf("store: migration %s: %w", m.Name, err)
 			}
-			_, err := tx.exec(`INSERT OR REPLACE INTO schema_version (version, applied_at, wy_version) VALUES (?, ?, ?)`,
-				m.Version, tx.NowMS(), version.Version)
-			return err
-		})
-		if err != nil {
-			return err
+			if _, err := tx.exec(`INSERT OR REPLACE INTO schema_version (version, applied_at, wy_version) VALUES (?, ?, ?)`,
+				m.Version, tx.NowMS(), version.Version); err != nil {
+				return err
+			}
 		}
-		opt.Log("store: migrated to v%d (%s)", m.Version, m.Name)
-	}
-	// An owner row exists from the start: every owner_id defaults to 'owner'.
-	return s.Write(ctx, func(tx *Tx) error {
+		// An owner row exists from the start: every owner_id defaults to 'owner'.
 		_, err := tx.exec(`INSERT OR IGNORE INTO owner (id, created_at) VALUES ('owner', ?)`, tx.NowMS())
 		return err
 	})
+	if err != nil {
+		// The database is as it was, so the copy adds nothing; kept, every restart of a
+		// service that cannot migrate would add one until the disk is full.
+		// ctx may be what stopped the migration (SIGTERM).
+		if v, verr := currentVersion(context.WithoutCancel(ctx), s.w); bak != "" && verr == nil && v == was {
+			_ = os.Remove(bak)
+		}
+		return err
+	}
+	for _, m := range ms[cur:] {
+		opt.Log("store: migrated to v%d (%s)", m.Version, m.Name)
+	}
+	return nil
 }
 
 // removePartialCopies removes the unfinished pre-migration copies of attempts that were

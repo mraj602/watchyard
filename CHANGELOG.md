@@ -8,6 +8,9 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
+- **A failed or interrupted hub upgrade leaves the database as it was.** Each migration was
+  committed on its own, so a full disk or a kill half way left a schema that neither the old hub
+  nor the newest copy could use, and every restart added another full copy.
 - **A backup that is killed no longer looks like a backup.** `wy hub backup` and the copy made
   before a migration wrote straight to the final name, so a kill, a reboot or a power cut left a
   truncated, unreadable file there. They are now written as `<name>.part-*` and renamed when
