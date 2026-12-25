@@ -25,21 +25,26 @@ const again = () => window.dispatchEvent(new Event('wy-rerender'));
 let run = null; // the AbortController of the load in progress
 // "This week" loads by itself: it does not follow the range or the account, and a failure
 // does not take the rest of the screen with it.
-const week = { data: null, error: null, loading: false, open: false };
+const week = { data: null, error: null, run: null, open: false };
 
 async function loadWeek() {
-  if (week.loading) return;
-  week.loading = true;
+  if (week.run) return;
+  const my = week.run = new AbortController();
+  const timer = setTimeout(() => my.abort(new DOMException('no answer', 'TimeoutError')), LIMIT_MS);
   week.error = null;
   try {
     // No ?tz: days in the hub's zone, the same numbers as `wy report`.
-    week.data = await getAnalytics('summary', { period: 'week' }, AbortSignal.timeout(LIMIT_MS));
+    week.data = await getAnalytics('summary', { period: 'week' }, my.signal);
   } catch (e) {
+    if (week.run !== my) return; // the page was left
     // A hub that does not know the report shows no card.
     if (e.status === 404) week.data = null;
     else if (e.name !== 'AuthError') week.error = e.name === 'TimeoutError' ? 'The hub did not answer in 3 minutes.' : e.message;
+  } finally {
+    clearTimeout(timer);
   }
-  week.loading = false;
+  if (week.run !== my) return;
+  week.run = null;
   again();
 }
 
@@ -93,6 +98,17 @@ function cancel() {
   st.loading = false;
   st.error = 'Cancelled.';
   again();
+}
+
+// Leaving the page stops its requests: a long range is real work for the hub. No redraw and
+// no "Cancelled." line, and the figures stay: coming back loads again.
+export function leave() {
+  if (week.run) week.run.abort();
+  week.run = null;
+  if (run) run.abort();
+  run = null;
+  st.loading = false;
+  st.slow = false;
 }
 
 const pick = (days, seat) => {

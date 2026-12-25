@@ -13,6 +13,10 @@ All notable changes to Watchyard are recorded here. The format follows
   limits used and left unused at reset, limit hits, the busiest hours and the three biggest
   changes. `--json` and `--md`. Made on the hub from data it already has; update the hub first.
 
+### Fixed
+
+- **Board:** leaving Analytics stops the report requests still running.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.
