@@ -6,6 +6,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`wy update` can be run again right after it was interrupted.** Ctrl-C or a killed connection
+  left its lock behind, and every retry was refused for 15 minutes. The partial download is
+  removed too.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

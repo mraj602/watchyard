@@ -806,6 +806,11 @@ Exit codes: 0 updated or already current; 2 usage; 3 verification failed; 4 down
 5 refused (step 5); 1 replace or post-update failed (the message says whether `wy.old` was
 restored).
 
+One update at a time: a run holds a kernel lock on `<state>/update.flock`, which ends with the
+process, for as long as it lasts. `<state>/update.lock` names the running process, for versions
+that know only that file. It is taken over, under the kernel lock, when that process is gone (an
+interrupted update) or the file is 15 minutes old.
+
 ### 7.4 `wy update --machines` (every added machine)
 
 ```
