@@ -8,6 +8,9 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
+- **Switch warnings are no longer called "Switch digest"**: "a move was held back on stale
+  data", "trust this folder" and "a session's move keeps failing" now have their own titles and
+  no longer replace the digest's notification, or each other.
 - **A session that always failed to resume was stopped and restarted about twice an hour.**
   After failures in a row Smart Account Switch now waits twice as long each time (up to 24 h),
   and tells you once, at the third.

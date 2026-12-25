@@ -99,7 +99,7 @@ sends exactly one push" also holds for a window that jumps straight past 95%.
 | `seat_change` | `c:<slot id>:<since_at ms of the new login>` |
 | `weekly_drop` | `w:<seat id>:<weekly resets_at ms>:<ms of the first low reading>` |
 | `session_moved` | `sw:<machine id>:m:<ms of the batch's first move>` (the record's `episode` behind the machine id) |
-| `switch_digest` | `sw:<machine id>:d:<the machine's local day YYYY-MM-DD>` |
+| `switch_digest` | `sw:<machine id>:d:<the machine's local day YYYY-MM-DD>`; its warnings `sw:<machine id>:stale:<ms>`, `sw:<machine id>:trust:<ms>.<n>` and `sw:<machine id>:fail:<ms>` |
 | `drain_started` | `d:<seat id>:<drain_until ms>:on` (a new end time is a new drain) |
 | `drain_ended` | `d:<seat id>:<drain_until ms>:end` |
 | `drain_pulled` | `sw:<machine id>:p:<ms of the batch's first pull>` |
@@ -595,6 +595,9 @@ to fit (title 80, body 180 characters, with `…`).
 | `weekly_drop` | `work · 7-day dropped 64% → 31%` | "Something changed, check · no reset (resets Thu 09:00)" |
 | `session_moved` | `gpu-box · Moved a session` (`Moved 3 sessions`) | The machine's text: "api ~/.claude -> ~/.claude-2: 5h 96% >= 95", or "3 moves: a x->y; b ..." |
 | `switch_digest` | `gpu-box · Switch digest` | The digest's summary: "Last 24h: 4 moves, 1 limit hits ..." |
+| `switch_digest`, episode `stale:…` | `gpu-box · Move held back` (private: "A session move was held back") | The machine's text (setup.md 8.6, Stale data) |
+| `switch_digest`, episode `trust:…` | `gpu-box · Trust a folder` (private: "A folder needs to be trusted") | The machine's text (setup.md 8.6, Trust) |
+| `switch_digest`, episode `fail:…` | `gpu-box · Move keeps failing` (private: "A session could not be moved") | The machine's text (setup.md 8.6, A move that fails) |
 | `drain_started` | `claude-4 · draining until 18:00` | "New sessions go to it first and busy ones are pulled in, up to 97% of its week" |
 | `drain_ended` | `claude-4 · drain ended` | `aim`: "Its week reached 97%; back to its usual mode"; `time`: "Its end time came at 64% of its week; back to its usual mode" |
 | `drain_pulled` | `gpu-box · Pulled a session into a draining account` (`Pulled 2 sessions …`) | The machine's text of the pulls |
@@ -808,7 +811,7 @@ holds the Go type.
 | `category` / `channel` | The trigger's category and Android channel id (5.4); absent from a hub before v25. |
 | `type` | `alert`, `summary` or `test`; `refresh` only in a link `refresh` frame (13.5: never shown, not this object's other fields). |
 | `alert` / `alerts` | The alert (for `summary`: the first) and the alerts in the push, at most 20 ids: a larger summary lists the first ones (and fewer if the payload would not fit 3 000 bytes); the app refetches the list. |
-| `tag` | Notification tag: `wy-s-<session>`, `wy-l-<seat>-<window>`, `wy-r-<seat>-<window>`, `wy-m-<machine>`, `wy-u-<trigger>-<seat or model>`, `wy-summary`, `wy-test`. The same tag replaces the earlier notification. |
+| `tag` | Notification tag: `wy-s-<session>`, `wy-l-<seat>-<window>`, `wy-r-<seat>-<window>`, `wy-m-<machine>`, `wy-u-<trigger>-<seat or model>`, `wy-u-switch_stale-<machine>`, `wy-u-switch_trust-<machine>-<id>`, `wy-u-switch_fail-<machine>-<id>` (the switch's three warnings), `wy-summary`, `wy-test`. The same tag replaces the earlier notification. |
 | `url` | Deep link, relative to the hub origin. Private: `/#/alerts/<alert>`. Summary: `/#/`. |
 | `remote_url` | The session's Remote Control link, when known (5.8), also in private mode (the payload is encrypted; it is never displayed). |
 | `tap` | The device's `prefs.tap`. |
