@@ -121,7 +121,7 @@ wy update --check            # what is installed and what is latest
 wy update                    # update this machine (asks first; --yes to skip)
 wy update --machines all     # also every machine added with wy machine add
 wy update --rollback         # swap the previous binary back
-wy update --version 0.2.0    # a specific version
+wy update --version 1.4.0    # a specific version; an older one also needs --allow-downgrade
 ```
 
 Offline machines can install an archive you copied there:
