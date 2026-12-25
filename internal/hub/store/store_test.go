@@ -122,7 +122,7 @@ func TestOpenMigratesAndCopies(t *testing.T) {
 
 func TestWritesSerializedReadsConcurrent(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(ctx, filepath.Join(t.TempDir(), "hub.db"), Options{})
+	s, err := openSeeded(ctx, filepath.Join(t.TempDir(), "hub.db"), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestWritesSerializedReadsConcurrent(t *testing.T) {
 func TestBackupAndPrune(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	s, err := Open(ctx, filepath.Join(dir, "hub.db"), Options{})
+	s, err := openSeeded(ctx, filepath.Join(dir, "hub.db"), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,7 @@ import (
 // A prune stopped between two of its transactions leaves no 15-minute bucket half deleted: a
 // pruned row sent again would then be counted twice.
 func TestPruneStopsOnBucket(t *testing.T) {
-	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), Options{NoBackupBeforeMigrate: true})
+	s, err := openSeeded(context.Background(), filepath.Join(t.TempDir(), "hub.db"), Options{NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

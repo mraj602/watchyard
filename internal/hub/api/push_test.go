@@ -21,6 +21,7 @@ import (
 	"github.com/mraj602/watchyard/internal/hub/push/webpush"
 	"github.com/mraj602/watchyard/internal/hub/push/webpushtest"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 // A hub with both real senders pointed at the fakes, and a clock the test moves.
@@ -51,7 +52,7 @@ func (c *pushClock) advance(d time.Duration) {
 func newPushRig(t *testing.T, withSenders bool) *pushRig {
 	t.Helper()
 	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), store.Options{})
+	st, err := storetest.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

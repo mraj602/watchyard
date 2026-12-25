@@ -17,6 +17,7 @@ import (
 	hubkeys "github.com/mraj602/watchyard/internal/hub/keys"
 	"github.com/mraj602/watchyard/internal/hub/pair"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 	"github.com/mraj602/watchyard/internal/keys"
 )
 
@@ -349,7 +350,7 @@ func TestKeysRecoverTrustOwnerAndMerged(t *testing.T) {
 	// A local hub that is not the pinned one (an old, stopped hub) is not merged mode: the
 	// key goes to the connected hub as a proposal and the local hub is left alone.
 	s := newKeysRig(t)
-	lst, err := store.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), store.Options{NoBackupBeforeMigrate: true})
+	lst, err := storetest.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), store.Options{NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

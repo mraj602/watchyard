@@ -32,7 +32,7 @@ func readMachine(t *testing.T, s *Store, id string) machineRow {
 // (machines.md 3.4, 6.1) and leaves what a previous heartbeat stored otherwise.
 func TestHeartbeatKeepsReachAndBacklogAge(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(ctx, filepath.Join(t.TempDir(), "hub.db"), Options{})
+	s, err := openSeeded(ctx, filepath.Join(t.TempDir(), "hub.db"), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestHeartbeatKeepsReachAndBacklogAge(t *testing.T) {
 // Schema v4 constraints of machines.md 9.
 func TestSchemaV4Constraints(t *testing.T) {
 	ctx := context.Background()
-	s, err := Open(ctx, filepath.Join(t.TempDir(), "hub.db"), Options{})
+	s, err := openSeeded(ctx, filepath.Join(t.TempDir(), "hub.db"), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 var t0 = time.Date(2026, 10, 12, 9, 0, 0, 0, time.UTC)
@@ -37,7 +38,7 @@ func (c *fakeClock) Add(d time.Duration) {
 func newAuth(t *testing.T) (*Authenticator, *store.Store, *fakeClock) {
 	t.Helper()
 	clk := &fakeClock{t: t0}
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{Now: clk.Now, NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{Now: clk.Now, NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

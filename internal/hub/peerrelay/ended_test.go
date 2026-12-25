@@ -7,12 +7,13 @@ import (
 	"time"
 
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 // peers.md 3.3: the hub says which ended sessions an address names.
 func TestEnded(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), store.Options{NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), store.Options{NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

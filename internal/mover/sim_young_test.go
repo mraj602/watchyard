@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -118,7 +119,7 @@ func TestSimulateYoung(t *testing.T) {
 	if testing.Short() {
 		t.Skip("simulator")
 	}
-	runs, par := envInt("WY_SIM_RUNS", 1), envInt("WY_SIM_PAR", 2)
+	runs, par := envInt("WY_SIM_RUNS", 1), envInt("WY_SIM_PAR", runtime.GOMAXPROCS(0))
 	pats := simPatterns
 	if os.Getenv("WY_SIM_RUNS") == "" {
 		pats = []simPattern{simPatterns[0], simPatterns[len(simPatterns)-2]}

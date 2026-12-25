@@ -12,13 +12,14 @@ package picker
 //    outages, lanes that burn their cost evenly over their length and stop at a limit (100),
 //    lane statistics measured from the finished lanes, lanes waiting over an hour dropped.
 //    WY_SIM_RUNS sets the runs per pattern (default 12; the report used 300), WY_SIM_PAR the
-//    parallel runs, WY_SIM_OUT a file for the table; -short skips it.
+//    parallel runs (default GOMAXPROCS), WY_SIM_OUT a file for the table; -short skips it.
 
 import (
 	"fmt"
 	"math"
 	"math/rand"
 	"os"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -524,7 +525,7 @@ func simPar() int {
 	if v, err := strconv.Atoi(os.Getenv("WY_SIM_PAR")); err == nil && v > 0 {
 		return v
 	}
-	return 2
+	return runtime.GOMAXPROCS(0)
 }
 
 func TestLanesWeekSimulator(t *testing.T) {

@@ -9,12 +9,13 @@ import (
 
 	"github.com/mraj602/watchyard/internal/hub/push/model"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 func openTargets(t *testing.T) (*store.Store, context.Context) {
 	t.Helper()
 	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), store.Options{})
+	st, err := storetest.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

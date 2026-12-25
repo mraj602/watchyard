@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 func verifyJWT(t *testing.T, v *VAPID, token string) map[string]any {
@@ -137,7 +138,7 @@ func TestAuthorizationHeader(t *testing.T) {
 
 func TestLoadVAPIDPersistsAndSharesAcrossCalls(t *testing.T) {
 	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), store.Options{})
+	st, err := storetest.Open(ctx, filepath.Join(t.TempDir(), "hub.db"), store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

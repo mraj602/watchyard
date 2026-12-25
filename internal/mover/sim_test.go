@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -1418,7 +1419,7 @@ func TestSimulateStrategies(t *testing.T) {
 	if testing.Short() {
 		t.Skip("simulator")
 	}
-	runs, par := envInt("WY_SIM_RUNS", 2), envInt("WY_SIM_PAR", 2)
+	runs, par := envInt("WY_SIM_RUNS", 2), envInt("WY_SIM_PAR", runtime.GOMAXPROCS(0))
 	var b strings.Builder
 	fmt.Fprintf(&b, "Mover simulator v2: %d seeded runs per pattern, %d days each, %d accounts (claude-1..3 protected). V2 passes every minute, M5 every 2.\n"+
 		"Per day per run: stopped = lane-minutes stopped at a limit (primary); hits = lanes stopped by a limit; mid-turn = moves that killed a turn; repeated steps = mid-turn kills inside a tool call (the resumed session repeats that step; its time is redone on the destination); step waits = mid-turn moves that waited for the tool call in flight to end (at most StepWait, and 1 min before the projected hit) and landed between steps; stopped while waiting = of those, lanes a limit stopped before the move landed; "+
@@ -1511,7 +1512,7 @@ func TestPlanInvariants(t *testing.T) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	next := make(chan job)
-	for range envInt("WY_SIM_PAR", 2) {
+	for range envInt("WY_SIM_PAR", runtime.GOMAXPROCS(0)) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

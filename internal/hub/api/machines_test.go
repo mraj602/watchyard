@@ -13,6 +13,7 @@ import (
 	"github.com/mraj602/watchyard/internal/hub/api"
 	"github.com/mraj602/watchyard/internal/hub/auth"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 	"github.com/mraj602/watchyard/internal/record"
 )
 
@@ -33,7 +34,7 @@ func (f *fakePuller) RunNow(ctx context.Context, id string) (api.PullStatus, err
 // startHubWith is startHub with a Puller and a public URL.
 func startHubWith(t *testing.T, p api.Puller) *hub {
 	t.Helper()
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{})
+	st, err := storetest.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

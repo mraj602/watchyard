@@ -11,13 +11,14 @@ import (
 	"time"
 
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 // Retention deletes nothing until it is set, takes no less than 30 days, and then prunes.
 func TestRetention(t *testing.T) {
 	ctx := context.Background()
 	db := filepath.Join(t.TempDir(), "hub.db")
-	st, err := store.Open(ctx, db, store.Options{NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(ctx, db, store.Options{NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

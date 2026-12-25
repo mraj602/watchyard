@@ -19,6 +19,7 @@ import (
 	"github.com/mraj602/watchyard/internal/hub/push/engine"
 	"github.com/mraj602/watchyard/internal/hub/push/model"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 	"github.com/mraj602/watchyard/internal/record"
 )
 
@@ -112,7 +113,7 @@ func noStart() opt { return func(h *harness) { h.eng = nil } }
 func newHarness(t *testing.T, opts ...opt) *harness {
 	t.Helper()
 	clk := clock.NewFake(T0)
-	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{Now: clk.Now, NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(context.Background(), filepath.Join(t.TempDir(), "hub.db"), store.Options{Now: clk.Now, NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}

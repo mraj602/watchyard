@@ -11,6 +11,8 @@ All notable changes to Watchyard are recorded here. The format follows
 - Releasing: `scripts/release/changelog.py` builds a release's changelog section, and the GitHub
   release notes are that section with its highlights instead of the generated list
   (docs/RELEASING.md).
+- Faster tests: hub test databases start from one migrated template, the simulators use every
+  CPU, and CI runs the Go tests in two shards.
 
 ## [1.4.0] - 2026-12-22
 

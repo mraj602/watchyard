@@ -13,6 +13,7 @@ import (
 
 	"github.com/mraj602/watchyard/internal/hub/auth"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 )
 
 func TestExportImportUnfreezeCLI(t *testing.T) {
@@ -46,7 +47,7 @@ func TestExportImportUnfreezeCLI(t *testing.T) {
 		t.Fatalf("%s %v", out, err)
 	}
 	// frozen: visible in the store
-	st, err := store.Open(ctx, srcDB, store.Options{})
+	st, err := storetest.Open(ctx, srcDB, store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +78,7 @@ func TestExportImportUnfreezeCLI(t *testing.T) {
 		t.Errorf("hub key not restored (%d bytes)", len(b))
 	}
 	// the old token authenticates against the imported hub
-	d, err := store.Open(ctx, dstDB, store.Options{})
+	d, err := storetest.Open(ctx, dstDB, store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

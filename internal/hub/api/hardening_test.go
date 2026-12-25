@@ -16,6 +16,7 @@ import (
 	"github.com/mraj602/watchyard/internal/hub/api"
 	"github.com/mraj602/watchyard/internal/hub/auth"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 	"github.com/mraj602/watchyard/internal/record"
 )
 
@@ -201,7 +202,7 @@ func TestStreamLastEventIDQuery(t *testing.T) {
 // clockHub is a hub whose clock the test moves.
 func clockHub(t *testing.T, offset *atomic.Int64) *hub {
 	t.Helper()
-	st, err := store.Open(context.Background(), t.TempDir()+"/hub.db", store.Options{})
+	st, err := storetest.Open(context.Background(), t.TempDir()+"/hub.db", store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

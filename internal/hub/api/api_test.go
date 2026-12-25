@@ -23,6 +23,7 @@ import (
 	"github.com/mraj602/watchyard/internal/hub/auth"
 	"github.com/mraj602/watchyard/internal/hub/ingest"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 	"github.com/mraj602/watchyard/internal/record"
 )
 
@@ -65,7 +66,7 @@ func startHubOn(t *testing.T, path string, ping time.Duration, now func() time.T
 	if path == "" {
 		path = filepath.Join(t.TempDir(), "hub.db")
 	}
-	st, err := store.Open(context.Background(), path, store.Options{})
+	st, err := storetest.Open(context.Background(), path, store.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

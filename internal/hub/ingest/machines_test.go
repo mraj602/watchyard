@@ -12,6 +12,7 @@ import (
 	"github.com/mraj602/watchyard/internal/hub/auth"
 	"github.com/mraj602/watchyard/internal/hub/ingest"
 	"github.com/mraj602/watchyard/internal/hub/store"
+	"github.com/mraj602/watchyard/internal/hub/store/storetest"
 	"github.com/mraj602/watchyard/internal/record"
 )
 
@@ -29,7 +30,7 @@ type fixture struct {
 func newFixture(t testing.TB) *fixture {
 	t.Helper()
 	f := &fixture{t: t, ctx: context.Background(), now: t0}
-	st, err := store.Open(f.ctx, filepath.Join(t.TempDir(), "hub.db"), store.Options{Now: f.clock, NoBackupBeforeMigrate: true})
+	st, err := storetest.Open(f.ctx, filepath.Join(t.TempDir(), "hub.db"), store.Options{Now: f.clock, NoBackupBeforeMigrate: true})
 	if err != nil {
 		t.Fatal(err)
 	}
