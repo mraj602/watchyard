@@ -238,6 +238,7 @@ Setup side (`wy setup`, `wy account`, `wy uninstall`, `wy tick`):
 | `internal/atomicfile` | Write-to-temp-then-rename file writes | — |
 | `internal/jsonedit` | Byte-preserving edits of `settings.json` and `.claude.json` | — |
 | `internal/claudecli` | The `claude` CLI contract: run as a folder, parse `--json`, goal-state outcomes | — |
+| `internal/claudeusage` | A login's usage levels from `claude -p "/usage"`: run and parse | — |
 | `internal/service` | Hub service units (systemd user, launchd, Windows task), linger | setup/model, timer, brand |
 | `internal/share` | Links between folders, MCP server sync, Windows synced copies (`share.Sync`) | setup/model, identity, jsonedit, atomicfile |
 | `internal/account` | Add, log in, unshare and remove an account folder | setup/model, claudecli |

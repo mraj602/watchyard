@@ -824,6 +824,7 @@ wy account login <folder|label> [--relay]
 wy account label <folder|email|label> <new label> [--colour <c>]
 wy account share [<folder|label>] [--share ...] [--conflicts ...] [--yes] [--dry-run] [--json]
 wy account remove <folder|label> [--unshare] [--yes] [--dry-run] [--json]
+wy account refresh <folder|label>...
 wy account next [--strategy <s>] [--model <m>] [--env | --json | --explain | --exec [-- <cmd>...]] [--no-reserve] [--no-hub]
 ```
 
@@ -845,6 +846,8 @@ wy account next [--strategy <s>] [--model <m>] [--env | --json | --explain | --e
   sizes); the copies are not synced copies. Undo turns an unchanged copy back into the link;
   a copy with changes made since is kept (exit 5). Nothing is ever deleted from the folder.
   Journaled. An unreadable ledger stops the command before any change.
+- **`refresh`:** reads the usage of each named folder's login now and records it (8.5,
+  *Refresh a stale reading*). Exit 1 when a folder could not be read.
 - **`next`:** 8.5. Reads and recommends; changes no login and no Claude Code file.
 
 ### 8.2 Login handoff
@@ -1435,6 +1438,34 @@ capacity, the earliest of the end its oldest running lane is expected at and (wh
 window limits it) 15 minutes before its 5-hour reset, or the reset itself when that is sooner. A stale
 account or one with an unknown level frees up at no known time.
 
+#### Refresh a stale reading
+
+Headless sessions (`claude -p`, agents) have no status line, so a draining account that runs
+only them gets no readings: it turns stale and takes one drain lane per reading, that is, none
+while a lane runs. `wy account refresh` reads the level with the one command Claude Code
+answers itself:
+
+```
+claude -p /usage --output-format json --no-session-persistence --strict-mcp-config --settings '{"disableAllHooks":true}'
+```
+
+run with that folder's `CLAUDE_CONFIG_DIR` (unset for the default folder), in
+`<state>/next/refresh/`, without the calling session's `CLAUDE_CODE_*` variables and without
+`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL`, for at most 2 minutes.
+No model is asked and no usage is spent; Watchyard reads no token. The answer is used only when
+`num_turns` is 0 and its `Current session` and `Current week (all models)` lines are fully
+understood, both of them, with a reset time for a level over 0 that is no later than the
+window is long; the reset times it prints are whole minutes. The levels are appended to the outbox
+as a `limit_sample` of the folder's login (record.md 4.2), so this machine's picker reads them
+at once and the hub gets them with the next flush. The run is not a session of Smart Account
+Switch: it is never moved.
+
+With `next.refresh_stale = true` (default `false`), `wy account next` (lanes, not with
+`--no-reserve`) starts `wy account refresh` in the background for each draining account whose
+reading is stale, at most once per account per 15 minutes. That pick still uses the old
+reading; the next one uses the new one. Nothing else changes: the same staleness rules and
+caps apply to the fresh reading.
+
 #### Calibration
 
 Three factors of each account adjust themselves to its measured use: the meter factor `f`, the
@@ -1750,6 +1781,7 @@ order):
 | `next.stale_min` | `30` | Projection strategies: staleness threshold, minutes. |
 | `next.reserve_min` | `12` | Projection strategies: how long a lease counts as a pending session, minutes. |
 | `next.sticky_margin` | `10` | `sticky`: points under each cap that end stickiness. |
+| `next.refresh_stale` | `false` | `lanes`: read a draining account's stale level with `claude -p "/usage"` (*Refresh a stale reading*). |
 
 Per account: `next.accounts.<key>.<field>`, where `<key>` is matched against, in order, the
 hub seat id, the email (without case), the folder (`~/.claude-3`), this machine's label, then
@@ -2078,7 +2110,8 @@ environment of another process is never read (keys.md 8).
   no status line, so an account that only runs them, or runs nothing, is read only through
   claude.ai; an account signed in to neither goes stale while idle (live 2026-11-25: claude-5's
   newest reading 108 hours old). There is no supported way to read a level without a session's
-  status line or claude.ai (the usage endpoint needs the OAuth token, which Watchyard never reads).
+  status line or claude.ai (the usage endpoint needs the OAuth token, which Watchyard never
+  reads), except by running Claude Code's own `/usage` (8.5, *Refresh a stale reading*).
 
   *Quiet accounts.* With the hub read in the pass, an account on which nothing ran since its
   reading (no live session on any machine, no running lane, no tokens since: `Account.Quiet`) is

@@ -58,6 +58,11 @@ func (y Sys) Sessions(slots []identity.Slot) []Launch {
 			if y.Cmdline != nil {
 				d.Cmdline = y.Cmdline(e.PID)
 			}
+			// wy's own read of a login's levels (claude -p "/usage") is not a session: it
+			// is never moved.
+			if usageRead(d.Cmdline) {
+				continue
+			}
 			// A background session's process may be a pre-started spare (argv: --bg-spare
 			// only); its supervisor keeps the session's own flags in its job record.
 			if e.Kind == "bg" && e.JobID != "" {
@@ -87,6 +92,16 @@ func (y Sys) Sessions(slots []identity.Slot) []Launch {
 		}
 	}
 	return out
+}
+
+// usageRead: the command line is `claude -p /usage`.
+func usageRead(argv []string) bool {
+	for i := 0; i+1 < len(argv); i++ {
+		if argv[i] == "-p" && argv[i+1] == "/usage" {
+			return true
+		}
+	}
+	return false
 }
 
 // jobFlags reads respawnFlags, the flags a background job is (re)started with, from the

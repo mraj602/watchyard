@@ -227,8 +227,11 @@ type Next struct {
 	StickyMargin float64 `toml:"sticky_margin"`
 	// MayLaunch lets account-next start a Grok or agy job (default false). Claude picking
 	// is unaffected.
-	MayLaunch bool                   `toml:"may_launch"`
-	Accounts  map[string]NextAccount `toml:"accounts"`
+	MayLaunch bool `toml:"may_launch"`
+	// RefreshStale lets account-next read a draining account's stale level with
+	// `claude -p "/usage"` (default false; setup.md 8.5, Refresh a stale reading).
+	RefreshStale bool                   `toml:"refresh_stale"`
+	Accounts     map[string]NextAccount `toml:"accounts"`
 }
 
 // NextAccount is one next.accounts.<key> table. A zero number means unset.
@@ -359,6 +362,7 @@ var known = map[string]spec{
 	"share.mcp_exclude":                 {kind: kStrings, def: []any{}},
 	"terminal.titles":                   {kind: kBool, def: false, managed: "wy term titles on|off"},
 	"next.may_launch":                   {kind: kBool, def: false},
+	"next.refresh_stale":                {kind: kBool, def: false},
 	"hook.providers_line":               {kind: kBool, def: true},
 	"terminal.band":                     {kind: kBool, def: true},
 	"terminal.pane_auto_open":           {kind: kBool, def: true},

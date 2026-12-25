@@ -45,6 +45,7 @@ func accountUsage(w io.Writer) {
        wy account remove <folder|label> [--unshare] [--yes] [--dry-run] [--json]
        wy account mode <label> aggressive|protected|off|none
        wy account drain <label> [--until <time> | off] [--local]
+       wy account refresh <folder|label>...
        wy account next [--strategy <s>] [--model <m>] [--env | --json | --explain | --exec [-- <cmd>...]] [--no-reserve]
 `)
 }
@@ -56,6 +57,9 @@ func runAccount(args []string, stdout, stderr io.Writer) error {
 	}
 	if args[0] == "next" { // reads and recommends only: no setup environment
 		return runAccountNext(args[1:], stdout, stderr)
+	}
+	if args[0] == "refresh" { // one reading: no setup environment
+		return runAccountRefresh(args[1:], stdout, stderr)
 	}
 	if args[0] == "drain" { // one setting: no setup environment
 		return runAccountDrain(args[1:], stdout, stderr)

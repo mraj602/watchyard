@@ -267,6 +267,7 @@ session_min = 120                            # how long a session burns, minutes
 stale_min = 30                               # readings older than this are uncertain
 reserve_min = 12                             # how long a lease counts as a pending session
 sticky_margin = 10                           # sticky: points under each cap that end it
+refresh_stale = false                        # read a draining account's stale level with claude -p "/usage"
 
 [next.accounts."me@example.com"]             # per account: email (recommended), seat id, folder or label
 mode = "aggressive"                          # protected | conservative | normal | aggressive
