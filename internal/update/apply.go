@@ -728,11 +728,13 @@ func StartPostUpdate(ctx context.Context, exe, oldVersion string, stdout, stderr
 	return nil
 }
 
-// updateLockStale is how old a lock file must be before it is taken over (a crashed update).
+// updateLockStale is how old a lock file must be before it is taken over even when the process
+// it names seems to run (its number may belong to another one by now).
 const updateLockStale = 15 * time.Minute
 
 // lockUpdate takes <StateDir>/update.lock so two `wy update` runs cannot race on wy.old. It
-// is a create-exclusive file (works on every OS); one older than updateLockStale is stale.
+// is a create-exclusive file (works on every OS) holding the process id; it is stale when that
+// process is gone (Ctrl-C, a kill) or it is older than updateLockStale.
 // An empty stateDir takes no lock.
 func lockUpdate(stateDir string) (unlock func(), err error) {
 	if stateDir == "" {
@@ -747,16 +749,32 @@ func lockUpdate(stateDir string) (unlock func(), err error) {
 		if err == nil {
 			fmt.Fprintf(f, "%d\n", os.Getpid())
 			f.Close()
+			// Under the lock no download is running: drop what an interrupted one left.
+			parts, _ := filepath.Glob(filepath.Join(stateDir, "update", ".*.part-*"))
+			for _, part := range parts {
+				_ = os.Remove(part)
+			}
 			return func() { _ = os.Remove(p) }, nil
 		}
 		if !errors.Is(err, os.ErrExist) {
 			return nil, fail(ExitFailed, "%v", err)
 		}
 		st, serr := os.Stat(p)
-		if serr == nil && time.Since(st.ModTime()) < updateLockStale {
+		if serr == nil && time.Since(st.ModTime()) < updateLockStale && !lockOwnerGone(p) {
 			return nil, fail(ExitFailed, "another wy update is running (%s); wait for it or remove the file if it crashed", p)
 		}
 		_ = os.Remove(p)
 	}
 	return nil, fail(ExitFailed, "cannot take the update lock %s", p)
+}
+
+// lockOwnerGone says the lock names a process that no longer runs. A lock that cannot be read
+// or names no process (just created) is not known to be abandoned.
+func lockOwnerGone(path string) bool {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	return err == nil && pid > 0 && !processAlive(pid)
 }

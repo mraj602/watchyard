@@ -806,6 +806,9 @@ Exit codes: 0 updated or already current; 2 usage; 3 verification failed; 4 down
 5 refused (step 5); 1 replace or post-update failed (the message says whether `wy.old` was
 restored).
 
+One update at a time: `<state>/update.lock` names the running process. It is taken over when
+that process is gone (an interrupted update) or the file is 15 minutes old.
+
 ### 7.4 `wy update --machines` (every added machine)
 
 ```
