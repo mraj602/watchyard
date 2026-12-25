@@ -121,6 +121,7 @@ func runTick(args []string, stdout, stderr io.Writer) error {
 	if detach.Debounce(filepath.Join(d.State.Path, "steps.stamp"), time.Hour, time.Now()) {
 		mover.NewState(d.State.Path).PruneSteps(time.Now())
 		atomicfile.RemoveStale(d.State.Path, 24*time.Hour, time.Now())
+		keep("peer audit log", peerspkg.Env{State: d.State.Path}.RotateAudit(time.Now()))
 	}
 	return quietErr(*quiet, first)
 }

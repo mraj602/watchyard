@@ -282,7 +282,7 @@ impersonating Doorbell's process tree. See
 
 The hub stores metadata only: matrix versions, who messaged whom, when, size and status, pauses,
 refusals and loop-guard stops. It never stores the text or a hash of it. Each agent keeps the
-same metadata locally for 30 days.
+same metadata locally for 30 to 60 days.
 
 ```sh
 wy peers status              # recent messages of this machine (metadata)

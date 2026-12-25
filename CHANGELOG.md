@@ -6,6 +6,12 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `wy peers status` and `wy peers audit` show the newest messages again on a machine whose local
+  audit log grew past 16 MiB; they read only its oldest part. The log now keeps 30 to 60 days
+  instead of growing for ever.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

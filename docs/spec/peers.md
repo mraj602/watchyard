@@ -1414,8 +1414,10 @@ The hub stores **metadata only**:
   reports them with `peer_log` (link.md 6.2), `local = 1`.
 - Kept 90 days (`peer_message`, `peer_audit`; pruned by the scheduler), threads 30 days after
   closing. Matrix versions are kept for ever.
-- Each agent also keeps `<state>/peers/audit.jsonl` (same fields, 30 days) so `wy peers audit`
-  works offline. A trusted send's lines carry `from_kind: "service:doorbell"` and `tag`, and
+- Each agent also keeps `<state>/peers/audit.jsonl` (same fields, at least 30 days) so `wy peers
+  audit` works offline. `wy tick` renames it to `audit.1.jsonl`, replacing the older one, once its
+  first line is over 30 days old, and deletes that one once its newest line is over 30 days old,
+  so a line is kept 30 to 60 days; `status` and `audit` read both, in full. A trusted send's lines carry `from_kind: "service:doorbell"` and `tag`, and
   `peer_log` carries both to the hub; `wy peers audit` lists them as `doorbell (service)` with
   the tag (7.1).
 - **Trusted senders:** `GET /v1/peers/trusted` (owner, read) lists each machine's record with
