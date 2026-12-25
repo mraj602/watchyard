@@ -773,9 +773,24 @@ handle it was sent to (`via`), so the caller learns the new handle with no extra
 If the envelope was written to the hub link but the hub's `peer_ack` does not come within 10 s,
 the message may still be queued and delivered, so it is not reported `not delivered` or
 `hub_unreachable`: the line is `queued for <handle>: the hub has not confirmed it, so it may
-still be delivered; do not resend (msg …)`, the exit code is 8 (7.2, no new code), the turn
-counts in the sender's thread, and a later `peer_status` still answers `--wait` and
-`wy peers status`.
+still be delivered; do not resend (the same text sent again within 5 minutes cannot arrive
+twice) (msg …)`, the exit code is 8 (7.2, no new code), the turn counts in the sender's
+thread, and a later `peer_status` still answers `--wait` and `wy peers status`.
+
+**A slow hub.** Before giving up, the agent repeats inside the send what is safe to repeat: a
+directory request with no answer in 5 s is sent once more under the same id (a late first
+answer still counts); a `peer_msg` the link does not take (a reconnect) is tried 3 times, 2 s
+apart; and halfway through the 10 s wait for `peer_ack` the same envelope goes again (the hub
+answers a repeat of a message id with the state of the one it has, 8.3). When a send still
+ends unconfirmed, or refused `hub_unreachable` after the envelope was tried, the agent keeps
+its message id for 5 minutes: the same text from the same session to the same target (also when
+a move resumed either under a new id since, 3.3) goes
+under that id, which the hub and the receiver take once, and a queued line then reads `queued
+for <handle>: the same text as your earlier unconfirmed send, so it has the same msg id and
+cannot arrive twice; do not resend (msg …)`. A refusal, a final status other than
+`delivered`, or any final status the send itself reported drops the kept id. It is held in the agent's memory only.
+The `wy` that asked waits 60 s for all this plus its `--wait`, and the agent keeps its
+connection open longer than that, so a slow send's answer is not lost.
 
 A receiving machine that refuses an uncertified sender (`rejected` `uncertified`, 8.4) is
 reported as `not delivered: <handle>'s machine refused it (uncertified): one of the two

@@ -31,7 +31,9 @@ type SendResult struct {
 	// Unconfirmed: the hub did not answer in time; the message is queued as far as the sender
 	// can tell (it may still be delivered, and counts in the thread).
 	Unconfirmed bool
-	Pending     *Pending
+	// Copy: the same text was sent before and not confirmed; this went under that message id.
+	Copy    bool
+	Pending *Pending
 	// Via is the old handle the sender used: the target moved to another account since
 	// (identity.md 5.3), and Target.Handle is its handle now. "" when the send named it by
 	// its current handle (or anything else).
@@ -46,12 +48,14 @@ func (r SendResult) Line() string {
 	if r.Status == "queued" {
 		why := "not delivered yet"
 		switch {
+		case r.Copy:
+			why = "the same text as your earlier unconfirmed send, so it has the same msg id and cannot arrive twice; do not resend"
 		case r.Busy:
 			why = "that session is busy; the message is injected when its turn ends"
 		case r.Offline:
 			why = "its machine is offline"
 		case r.Unconfirmed:
-			why = "the hub has not confirmed it, so it may still be delivered; do not resend"
+			why = "the hub has not confirmed it, so it may still be delivered; do not resend (the same text sent again within 5 minutes cannot arrive twice)"
 		}
 		return fmt.Sprintf("queued for %s: %s; expires %s (msg %s)", r.Target.Handle, why, r.Expires.Local().Format("15:04"), r.Msg) + r.movedNote()
 	}
@@ -321,8 +325,15 @@ func (e Env) sendRemote(unlock *func(), out Outgoing, thread Thread) (SendResult
 	th.RecordMessageFrom(out.From.Entry.SessionID, out.Now)
 	_ = ts.Save(e.ThreadsPath())
 	line.Status = "queued"
+	if p.Msg != "" {
+		line.Msg = p.Msg
+	}
 	e.audit(line, out.Now)
-	return SendResult{Msg: out.Msg, Thread: thread.ID, Target: out.To, Sender: out.From, Status: "queued", Expires: p.Expires,
+	msg := out.Msg
+	if p.Msg != "" {
+		msg = p.Msg
+	}
+	return SendResult{Msg: msg, Copy: p.Copy, Thread: thread.ID, Target: out.To, Sender: out.From, Status: "queued", Expires: p.Expires,
 		Offline: p.Offline, Unconfirmed: p.Unconfirmed, Pending: p}, nil
 }
 

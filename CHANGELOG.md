@@ -8,6 +8,10 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
+- **Peers: a slow hub no longer fails a send, and sending the same text again no longer doubles it** (peers.md 4.3).
+  The send asks and sends again by itself; the same text sent again after an unconfirmed send
+  within 5 minutes keeps its message id, unless the agent restarted; also when a move resumed
+  either session under a new id in between.
 - **Peers: a message to the old id of a forked session, sent from another machine, reaches the
   new one** (peers.md 3.3). The move's record now tells the hub the new session id, so the old
   id and the old handle name it everywhere instead of "has ended". Update the hub and the
