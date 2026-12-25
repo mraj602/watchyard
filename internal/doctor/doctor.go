@@ -315,7 +315,7 @@ func checkFlushStatus(rep *Report, o Options, dir, hub string) {
 			Fix: "create a new token on the hub and run: wy connect " + hub + " --token-stdin (paste the token on standard input)"})
 	case fs.RefusesRecords:
 		rep.add(Check{Name: "flush", Level: Fail, Detail: "hub refuses records (" + last + "): " + fs.Error,
-			Fix: "the hub or a proxy in front of it answers 400/413 to everything; check its logs and size limits; nothing is dropped meanwhile"})
+			Fix: "the hub or a proxy in front of it answered 400/413 to every record tried; check its logs and size limits. Nothing is dropped meanwhile; if only one record is bad, it is set aside once the hub takes another"})
 	case !fs.OK && fs.Error != "":
 		rep.add(Check{Name: "flush", Level: Warn, Detail: "last flush failed (" + last + "): " + fs.Error,
 			Fix: "run wy flush by hand and read its error; check the hub is reachable"})

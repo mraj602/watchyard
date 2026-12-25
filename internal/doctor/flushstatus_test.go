@@ -34,7 +34,8 @@ func TestFlushStatusIsShown(t *testing.T) {
 
 	write(t, status, `{"time":"2026-10-12T11:59:00.000Z","ok":false,"error":"hub refuses records","refuses_records":true}`)
 	rep = Run(context.Background(), e.opts(nil))
-	if c := wantLevel(t, rep, "flush", "", Fail); !strings.Contains(c.Detail, "hub refuses records") || !strings.Contains(c.Detail, "no successful flush yet") {
+	if c := wantLevel(t, rep, "flush", "", Fail); !strings.Contains(c.Detail, "hub refuses records") || !strings.Contains(c.Detail, "no successful flush yet") ||
+		!strings.Contains(c.Fix, "if only one record is bad") {
 		t.Errorf("%q", c.Detail)
 	}
 
