@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -117,8 +119,20 @@ func nextAlternatives(cfg config.Config, dirs paths.Dirs, s picker.Settings, kin
 
 // nextProviderOffer is `wy account next --provider grok|agy` without --exec: that provider's
 // entries, no Claude table, no lease.
-func nextProviderOffer(e nextEnv, cfg config.Config, s picker.Settings, prov, kind string, asJSON, explain bool) error {
+func nextProviderOffer(e nextEnv, cfg config.Config, s picker.Settings, prov, kind, account string, asJSON, explain bool) error {
 	alts := nextAlternatives(cfg, e.dirs, s, kind, prov, e.now())
+	if account != "" { // --account: that account only (setup.md 8.5, Flags)
+		var named []picker.Alternative
+		for _, a := range alts {
+			if a.Account == account || a.Key == account { // the names --exec takes
+				named = append(named, a)
+			}
+		}
+		if len(named) == 0 {
+			return fmt.Errorf("%w %s account %q", errNoProviderAccount, prov, account)
+		}
+		alts = named
+	}
 	if asJSON {
 		b, err := json.MarshalIndent(struct {
 			Provider     string               `json:"provider"`
@@ -134,6 +148,8 @@ func nextProviderOffer(e nextEnv, cfg config.Config, s picker.Settings, prov, ki
 	picker.WriteProviderOffer(e.stdout, prov, alts, e.now(), explain)
 	return nil
 }
+
+var errNoProviderAccount = errors.New("no signed-in")
 
 // recentJobPct is the usual 5-hour quota one agy job of each account uses, per quota group, in
 // percentage points: the median quota_pct of its recorded jobs in the last 7 days. Only agy

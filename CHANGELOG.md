@@ -8,6 +8,9 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
+- **`wy account next --provider grok|agy --account <name>` ignored `--account`** unless it had
+  `--exec`: every account of the provider was listed. It now shows that account only (by its
+  label, or `default` as the run command prints it), and an unknown name is exit 2.
 - `wy account next` with `--provider` passed an account's label (`agy`, `grok`) to `--account`,
   so `--exec` on the default account failed with "no such account" and the printed run command
   did not work. It also looked up past jobs under the label, so the default agy account's 5-hour

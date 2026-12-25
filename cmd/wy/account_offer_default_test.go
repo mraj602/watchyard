@@ -29,6 +29,13 @@ func TestAccountNextDefaultAccountByKey(t *testing.T) {
 			t.Fatalf("exec %v: %d %q %q", named, code, out, errs)
 		}
 	}
+	// The listing takes the same names, the key its own run line prints among them.
+	for _, named := range []string{"agy", "default"} {
+		if code, out, errs = wyRun("account", "next", "--no-hub", "--provider", "agy", "--account", named); code != 0 ||
+			!strings.Contains(out, "run: wy agy run --account default ") {
+			t.Fatalf("listing --account %s: %d %s %s", named, code, out, errs)
+		}
+	}
 	if l := readLog(t, log); !strings.Contains(l, "arg:hi") {
 		t.Fatalf("agy got %q", l)
 	}

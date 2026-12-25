@@ -209,6 +209,15 @@ func TestAccountNextProviderModes(t *testing.T) {
 	if r.code != 0 || strings.Join(got, " ") != "--account agy-1 --task-kind bounded-fix go" {
 		t.Fatalf("only protected account still launches: %d %q %v", r.code, r.errOut, got)
 	}
+	// --account without --exec shows that account only; an unknown one is refused.
+	r = f.run("--no-reserve", "--provider", "agy", "--account", "agy-1", "--json")
+	if r.code != 0 || !strings.Contains(r.out, `"account": "agy-1"`) {
+		t.Fatalf("named: %d %q %q", r.code, r.out, r.errOut)
+	}
+	r = f.run("--no-reserve", "--provider", "agy", "--account", "agy-9", "--json")
+	if r.code != 2 || !strings.Contains(r.errOut, `no signed-in agy account "agy-9"`) {
+		t.Fatalf("unknown name ignored: %d %q %q", r.code, r.out, r.errOut)
+	}
 	f.set("next.accounts.agy-1.mode", "off")
 	got = nil
 	r = f.run("--no-reserve", "--provider", "agy", "--task-kind", "bounded-fix", "--exec", "--", "go")

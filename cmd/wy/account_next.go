@@ -308,7 +308,11 @@ func accountNext(e nextEnv, args []string) error {
 	settings := picker.SettingsFrom(cfg.Next)
 	settings.Proposed = cfg.Slots.Modes
 	if *provFlag == "grok" || *provFlag == "agy" {
-		return nextProviderOffer(e, cfg, settings, *provFlag, *taskKind, *asJSON, *explain)
+		err := nextProviderOffer(e, cfg, settings, *provFlag, *taskKind, *account, *asJSON, *explain)
+		if errors.Is(err, errNoProviderAccount) {
+			return bad(err.Error())
+		}
+		return err
 	}
 	strat := *strategy
 	if strat == "" {
