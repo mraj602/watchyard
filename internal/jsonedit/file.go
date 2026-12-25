@@ -125,16 +125,28 @@ func LiveSession(folder string) bool {
 	return false
 }
 
+// Replaced in tests.
+var (
+	mkdir     = os.Mkdir
+	onWindows = runtime.GOOS == "windows"
+)
+
 // takeLock makes `<path>.lock` (a directory, as Claude Code does) and returns its release.
 func takeLock(path string, wait, stale time.Duration) (func(), error) {
 	lock := path + ".lock"
 	deadline := time.Now().Add(wait)
 	for {
-		err := os.Mkdir(lock, 0o755)
+		err := mkdir(lock, 0o755)
 		if err == nil {
 			return func() { _ = os.Remove(lock) }, nil
 		}
 		if !errors.Is(err, os.ErrExist) {
+			// Windows answers "access denied" while the holder's removal of the folder is under
+			// way, so that is a held lock too, unless it is still the answer at the deadline.
+			if onWindows && errors.Is(err, os.ErrPermission) && time.Now().Before(deadline) {
+				time.Sleep(25 * time.Millisecond)
+				continue
+			}
 			return nil, err
 		}
 		if fi, serr := os.Stat(lock); serr == nil && time.Since(fi.ModTime()) > stale {
