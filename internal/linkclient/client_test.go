@@ -428,12 +428,14 @@ func TestSlowHubIsKept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, _, _ := start(t, Config{State: state, URL: u, PingEvery: 100 * time.Millisecond, PongWait: 400 * time.Millisecond})
+	c, _, _ := start(t, Config{State: state, URL: u, PingEvery: 100 * time.Millisecond, PongWait: time.Second})
 	waitFor(t, "connected", func() bool { return c.Status().State == "connected" })
-	b.hold.Store(true) // nothing gets through for longer than one PongWait, then all of it does
-	time.Sleep(600 * time.Millisecond)
+	// Nothing gets through for longer than one PongWait, then all of it does. The link is
+	// dropped after two, so the hold may overrun by 700 ms on a loaded machine.
+	b.hold.Store(true)
+	time.Sleep(1300 * time.Millisecond)
 	b.hold.Store(false)
-	time.Sleep(500 * time.Millisecond)
+	time.Sleep(time.Second)
 	if n := b.dials.Load(); n != 1 || c.Status().State != "connected" {
 		t.Fatalf("a slow hub was dropped: %d connections, %s", n, c.Status().State)
 	}

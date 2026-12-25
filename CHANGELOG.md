@@ -6,6 +6,11 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Tests: three timing-dependent tests (side-by-side move waits, the slow-hub link, the desktop
+  app's `flushSoon`) no longer fail on a loaded or slow machine.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.
