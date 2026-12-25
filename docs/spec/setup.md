@@ -493,7 +493,11 @@ On each sync:
    list missing a server) counts as removing servers, and only for a file that was in the
    last synced set.
 2. Per server name, compare each file with the base: added, removed, changed, unchanged.
-3. Merge: a change made in exactly one file wins; the same change in several files is one
+3. Merge (only a file that was in the last synced set can change or remove a server; a
+   different definition in a file joining it, for example a folder logged in again, is taken as
+   old: the current one is written to it and the difference is logged as a conflict; when no file
+   of the last synced set takes part, the base is the old one and every file here counts): a change
+   made in exactly one file wins; the same change in several files is one
    change; different changes to one name: the primary's version wins (or, if the primary
    didn't change it, the lowest folder in natural order), and the losing version is logged in
    `<state>/share/mcp-conflicts.jsonl` (name and file, not values) and shown by `wy doctor`.
