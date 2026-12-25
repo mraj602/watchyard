@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -761,11 +762,12 @@ func (e moveEnv) world(noHub bool) (*moveWorld, error) {
 
 // failedBar is how long a failed move keeps its session off that account. After failures in
 // a row (failStreak) it is kept off every account, twice as long after each further one, at
-// most failBarMax; failMemory is how far back the failures are read.
+// most failBarMax; failMemory is how far back the failures are read: long enough that a session
+// that fails once a day keeps the streak that bars it for a day.
 const (
 	failedBar  = time.Hour
 	failBarMax = 24 * time.Hour
-	failMemory = 2 * failBarMax
+	failMemory = 10 * failBarMax
 )
 
 // failStreak is how many of session sid's last moves in es (oldest first) failed in a row,
@@ -783,6 +785,12 @@ func failStreak(es []mover.LogEntry, sid string) (n int, last time.Time) {
 	return n, last
 }
 
+// notAhead leaves out the lines dated over an hour after now, written before the clock was set
+// back: they would bar their session until the clock is there again.
+func notAhead(es []mover.LogEntry, now time.Time) []mover.LogEntry {
+	return slices.DeleteFunc(slices.Clone(es), func(x mover.LogEntry) bool { return x.At.Sub(now) > time.Hour })
+}
+
 // failBar is how long n failures in a row keep a session off every account (0: not at all).
 func failBar(n int) time.Duration {
 	if n < 2 {
@@ -798,6 +806,7 @@ func failBar(n int) time.Duration {
 // barFailed bars the accounts session s just failed to move to: without it the next pass would
 // stop and restart it again. es is the move log, the failed moves too.
 func (w *moveWorld) barFailed(s *mover.Session, es []mover.LogEntry, now time.Time) {
+	es = notAhead(es, now)
 	bar := func(key, why string) {
 		if _, ok := s.Barred[key]; ok || key == s.Account {
 			return

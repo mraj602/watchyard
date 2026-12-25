@@ -1994,7 +1994,8 @@ transcript there is carried back, and the session is **started again on its own 
 under `wy run` the order carries that restart and the wrapper uses it when the moved claude
 fails within a minute. The switch then keeps the session off that account for an hour. Each
 move stops and restarts the session, so after failures in a row (no move of it that worked
-between them, read from the last 48 h) it is also kept off every account: for 1 h after the
+between them, read from the last 10 days; lines dated over an hour ahead, from before the
+clock was set back, are left out) it is also kept off every account: for 1 h after the
 second, twice as long after each further one, at most 24 h (`wy move --force` still tries). At
 the third failure in a row of an automatic move the owner is told once, as the stale-data alert
 is (`<state>/move/fail-alerts.json`). The lease is not moved.

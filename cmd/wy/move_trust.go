@@ -80,7 +80,7 @@ const failAlertAfter = 3
 // fails): at the third failure in a row, once.
 func (w *moveWorld) failAlert(e moveEnv, cfg config.Config, st mover.State, l mover.Launch) {
 	now := e.now()
-	n, last := failStreak(mover.WithForks(st.LogAll(now.Add(-failMemory))), l.SessionID)
+	n, last := failStreak(notAhead(mover.WithForks(st.LogAll(now.Add(-failMemory))), now), l.SessionID)
 	if n < failAlertAfter || len(st.FailAlertDue([]string{l.SessionID}, now, 7*24*time.Hour)) == 0 {
 		return
 	}

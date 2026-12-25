@@ -62,3 +62,40 @@ func TestMoveFailureBackoff(t *testing.T) {
 		t.Fatalf("%d alerts: %q", n, out.String())
 	}
 }
+
+// The wait stays at its ceiling for a session that goes on failing: replayed pass by pass, each
+// try comes no sooner than the one before (the log's memory must outlast the waits).
+func TestMoveFailureBackoffHolds(t *testing.T) {
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	st := mover.NewState(t.TempDir())
+	barred := func() bool {
+		w := &moveWorld{targets: map[string]mover.Target{"b": {}, "c": {}}, failedTo: map[string]map[string]bool{}}
+		s := mover.Session{ID: "s", Account: "a", Barred: map[string]string{}}
+		w.barFailed(&s, st.LogAll(now.Add(-failMemory)), now)
+		return s.Barred["b"] != "" && s.Barred["c"] != ""
+	}
+	var last time.Time
+	var gap time.Duration
+	for end := now.Add(30 * 24 * time.Hour); now.Before(end); now = now.Add(10 * time.Minute) {
+		if barred() {
+			continue
+		}
+		if d := now.Sub(last); !last.IsZero() && d < gap {
+			t.Fatalf("tried again after %s, the wait before was %s", d, gap)
+		} else if !last.IsZero() {
+			gap = d
+		}
+		last = now
+		if err := st.Append(mover.LogEntry{At: now, SessionID: "s", To: "b", Error: "x"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if gap < failBarMax {
+		t.Fatalf("the wait only reached %s", gap)
+	}
+	// The clock is set back by a month: the lines ahead of it do not hold the session.
+	now = now.Add(-31 * 24 * time.Hour)
+	if barred() {
+		t.Fatal("barred by failures dated in the future")
+	}
+}
