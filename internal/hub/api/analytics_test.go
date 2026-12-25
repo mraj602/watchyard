@@ -459,3 +459,42 @@ func TestAnalyticsCostMatchesPriceTable(t *testing.T) {
 		t.Fatalf("cost %v", got)
 	}
 }
+
+// Where daylight saving starts at midnight the day has no 00:00. Every day of the range must
+// still be listed once, and a reply counts on its own day.
+func TestAnalyticsDaysWhenMidnightIsSkipped(t *testing.T) {
+	for _, c := range []struct {
+		tz, from, to, reply string
+		days                []string
+	}{
+		{"America/Santiago", "2026-09-04", "2026-09-08", "2026-09-08T15:00:00Z",
+			[]string{"2026-09-04", "2026-09-05", "2026-09-06", "2026-09-07", "2026-09-08"}},
+		{"America/Santiago", "2026-09-06", "2026-09-07", "2026-09-07T15:00:00Z",
+			[]string{"2026-09-06", "2026-09-07"}},
+		{"America/Havana", "2026-03-07", "2026-03-09", "2026-03-09T15:00:00Z",
+			[]string{"2026-03-07", "2026-03-08", "2026-03-09"}},
+	} {
+		h, tok := anaHub(t, c.tz, false)
+		h.exec(`INSERT INTO token_row (key, session_id, ts, model, input, output, cache_5m, cache_1h, cache_read, record_id)
+			VALUES ('k', 's', ?, 'claude-sonnet-5', 100, 0, 0, 0, 0, 'r')`, ms(c.reply))
+		h.rollup()
+		status, m := h.report("/v1/analytics/daily?from="+c.from+"&to="+c.to, tok)
+		if status != 200 || m["from"] != c.from || m["to"] != c.to {
+			t.Fatalf("%s %s: status %d, from %v to %v", c.tz, c.from, status, m["from"], m["to"])
+		}
+		var got []string
+		for _, d := range list(t, m, "days") {
+			got = append(got, d["day"].(string))
+			want := 0.0
+			if d["day"] == c.to {
+				want = 100
+			}
+			if d["total_tokens"] != want {
+				t.Errorf("%s %s: day %s has %v tokens, want %v", c.tz, c.from, d["day"], d["total_tokens"], want)
+			}
+		}
+		if strings.Join(got, " ") != strings.Join(c.days, " ") {
+			t.Errorf("%s %s: days %v, want %v", c.tz, c.from, got, c.days)
+		}
+	}
+}
