@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -16,7 +17,14 @@ import (
 var (
 	ConfirmWait = 45 * time.Second
 	ConfirmMin  = 5 * time.Second
+	// SlowStart is how long a move under `wy run` waits for a claude that is still running
+	// but has not shown its session yet.
+	SlowStart = 3 * time.Minute
 )
+
+// WrapperFallback: a `wy run` wrapper starts a moved session on its own account again only
+// when its claude fails this soon.
+const WrapperFallback = time.Minute
 
 // Moved is what a move did.
 type Moved struct {
@@ -43,9 +51,32 @@ type started struct {
 	since time.Time
 	exit  <-chan error // the command's end (print mode; nil: none to wait for)
 	log   string
-	off   int64  // the log's size before the launch
-	size  int64  // the transcript's size on the destination before the launch
-	tty   string // a plain terminal that was told where the session went
+	off   int64    // the log's size before the launch
+	size  int64    // the transcript's size on the destination before the launch
+	tty   string   // a plain terminal that was told where the session went
+	argv  []string // what a wy run wrapper was told to start
+}
+
+// wrapperHost is a Host that can tell what a `wy run` wrapper is running (Sys; test hosts
+// may not).
+type wrapperHost interface {
+	// WrapperChild is the command line of the wrapper's child, when that child is alive.
+	WrapperChild(wrapper int) ([]string, bool)
+}
+
+// stillStarting: the wrapper's claude is the one this move started, and it is running.
+func stillStarting(h Host, l Launch, s started) bool {
+	return l.Kind == KindWrapped && wrapperRuns(h, l.Wrapper, s.argv)
+}
+
+// wrapperRuns: the wrapper's child was started with argv and is running.
+func wrapperRuns(h Host, wrapper int, argv []string) bool {
+	wh, ok := h.(wrapperHost)
+	if !ok || len(argv) == 0 {
+		return false
+	}
+	got, alive := wh.WrapperChild(wrapper)
+	return alive && slices.Equal(got, argv)
 }
 
 // refusals are the lines claude prints when it will not resume a session.
@@ -208,6 +239,15 @@ func confirm(h Host, l Launch, t Target, s started, m *Moved) error {
 				return nil
 			}
 			if !time.Now().Before(deadline) {
+				// A wrapped claude that still runs has not failed: a slow start (a loaded
+				// machine, a long transcript) is not a failed move.
+				if stillStarting(h, l, s) {
+					if time.Since(s.since) < SlowStart {
+						continue
+					}
+					m.Warn = "resumed session not seen on " + t.Label + " yet; its claude is still running"
+					return nil
+				}
 				if grew() {
 					m.Warn = "resumed session not seen on " + t.Label
 					return nil
@@ -277,7 +317,7 @@ func Relocate(h Host, l Launch, t Target, back Back, template, note, log string)
 	reason, out := splitPrinted(err)
 	why := fmt.Sprintf("resume on %s failed: %s", t.Label, reason)
 	if l.Kind == KindWrapped {
-		return m, fmt.Errorf("%s; its wy run wrapper starts it again on %s if claude ended%s", why, back.Label, out)
+		return m, wrappedFailure(h, l, s, fallback, why, back.Label, out)
 	}
 	if fork := copyOf(logSince(s.log, s.off)); fork != "" && (l.Kind == KindBackground || l.Kind == KindTerminal) {
 		stopCopies(h, t.Dir, fork, l.PID)
@@ -292,6 +332,15 @@ func Relocate(h Host, l Launch, t Target, back Back, template, note, log string)
 		_ = h.WriteTTY(s.tty, back.Message)
 	}
 	return m, fmt.Errorf("%s"+startedAgain+"%s%s", why, back.Label, out)
+}
+
+// wrappedFailure is the error of a failed move under `wy run`: whether the wrapper starts the
+// session on its own account (label) again, or its claude ended too late for that.
+func wrappedFailure(h Host, l Launch, s started, fallback *RunOrder, why, label, out string) error {
+	if time.Since(s.since) >= WrapperFallback && !wrapperRuns(h, l.Wrapper, fallback.Argv) {
+		return fmt.Errorf("%s; it ended too late for its wy run wrapper to start it again"+byHand+"cd %s && %s)%s", why, Shell([]string{l.CWD}), Shell(fallback.Argv), out)
+	}
+	return fmt.Errorf("%s; its wy run wrapper starts it again on %s if claude ended%s", why, label, out)
 }
 
 // startedAgain is in the error of a failed move whose session runs on its own account again.

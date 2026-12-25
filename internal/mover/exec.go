@@ -210,6 +210,7 @@ func execute(h Host, l Launch, t Target, template, note, log string, fallback *R
 			return nil, s, fmt.Errorf("wy run order: %w", err)
 		}
 		s = watch()
+		s.argv = argv
 		if err := h.Kill(l.PID); err != nil {
 			return nil, s, err
 		}

@@ -252,3 +252,63 @@ func TestReapAfterFailedMove(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// slowWrapper is a wy run terminal whose claude shows its session late.
+type slowWrapper struct {
+	scriptHost
+	order []string
+	after int // Resumed answers after this many calls
+	alive bool
+	calls int
+}
+
+func (h *slowWrapper) Order(_ int, o RunOrder) error     { h.order = o.Argv; return nil }
+func (h *slowWrapper) WrapperChild(int) ([]string, bool) { return h.order, h.alive }
+func (h *slowWrapper) Resumed(Launch, string, time.Time) string {
+	h.calls++
+	if h.after > 0 && h.calls > h.after {
+		return "s1"
+	}
+	return ""
+}
+
+// A wrapped claude slower than ConfirmWait that is still running is not a failed move.
+func TestWrappedSlowStartIsNotFailed(t *testing.T) {
+	defer func(a, b, c time.Duration) { ConfirmWait, ConfirmMin, SlowStart = a, b, c }(ConfirmWait, ConfirmMin, SlowStart)
+	ConfirmWait, ConfirmMin, SlowStart = 0, 0, 5*time.Second
+	move := func(h *slowWrapper) (Moved, error) {
+		l := Launch{PID: 42, SessionID: "s1", Slot: t.TempDir(), CWD: "/w", Kind: KindWrapped, Wrapper: 7}
+		return Relocate(h, l, Target{Label: "claude-2", Dir: t.TempDir()}, Back{Target: Target{Label: "claude-1", Dir: l.Slot}}, "", "n", filepath.Join(t.TempDir(), "log"))
+	}
+	if m, err := move(&slowWrapper{alive: true, after: 2}); err != nil || m.Warn != "" {
+		t.Fatalf("slow start: %v %+v", err, m)
+	}
+	SlowStart = 300 * time.Millisecond
+	if m, err := move(&slowWrapper{alive: true}); err != nil || !strings.Contains(m.Warn, "still running") {
+		t.Fatalf("still starting: %v %+v", err, m)
+	}
+	// Its claude ended: failed, as before.
+	if _, err := move(&slowWrapper{}); err == nil {
+		t.Fatal("a claude that ended was taken as moved")
+	}
+}
+
+// A wrapped claude that ends after the wrapper's minute is not started again: the error says
+// so and how to do it by hand, unless the wrapper did start it on its own account.
+func TestWrappedLateEndSaysSo(t *testing.T) {
+	l := Launch{PID: 42, SessionID: "s1", Slot: "/a", CWD: "/w", Kind: KindWrapped, Wrapper: 7}
+	back := &RunOrder{Argv: []string{"claude", "--resume", "s1"}}
+	late, soon := time.Now().Add(-2*WrapperFallback), time.Now()
+	msg := func(h *slowWrapper, since time.Time) string {
+		return wrappedFailure(h, l, started{since: since}, back, "failed", "claude-1", "").Error()
+	}
+	if s := msg(&slowWrapper{}, late); !strings.Contains(s, "too late") || !strings.Contains(s, byHand) || strings.Contains(ErrorForHub(s), "--resume") {
+		t.Errorf("late: %q", s)
+	}
+	if s := msg(&slowWrapper{}, soon); !strings.Contains(s, "wrapper starts it again on claude-1") {
+		t.Errorf("soon: %q", s)
+	}
+	if s := msg(&slowWrapper{order: back.Argv, alive: true}, late); strings.Contains(s, "too late") {
+		t.Errorf("started again: %q", s)
+	}
+}

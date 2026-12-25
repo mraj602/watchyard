@@ -260,4 +260,4 @@ func removeShim(dir string, stdout io.Writer) error {
 
 // fallbackWithin: a moved session's claude that fails this soon did not resume, and the
 // wrapper starts it on its own account again.
-var fallbackWithin = time.Minute
+var fallbackWithin = mover.WrapperFallback

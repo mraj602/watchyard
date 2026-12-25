@@ -233,6 +233,16 @@ func (h RealHost) KnowsSwitchFlag(l Launch) bool {
 
 func (h RealHost) Order(pid int, o RunOrder) error { return h.State.WriteOrder(pid, o) }
 
+// WrapperChild: the wrapper's run record and whether its child still runs.
+func (h RealHost) WrapperChild(wrapper int) ([]string, bool) {
+	r, ok := h.State.Run(wrapper)
+	if !ok || r.Child <= 1 {
+		return nil, false
+	}
+	_, err := h.Proc.StartTime(r.Child)
+	return r.Argv, err == nil
+}
+
 func (h RealHost) Note(sessionID, text string) error {
 	return h.State.WriteNote(sessionID, text, time.Now())
 }
