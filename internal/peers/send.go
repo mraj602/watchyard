@@ -385,8 +385,15 @@ func (e Env) OldAuditPath() string { return filepath.Join(e.State, "peers", "aud
 
 // RotateAudit sets audit.jsonl aside as audit.1.jsonl once its first line is older than
 // AuditKeep, replacing the one set aside before, whose lines are all older than that. It
-// renames and never rewrites, so a line appended meanwhile is not lost (wy tick).
+// renames and never rewrites, so a line appended meanwhile is not lost (wy tick). The one set
+// aside is deleted once its newest line (its last write) is that old too, so a machine that
+// stopped messaging does not keep it for ever.
 func (e Env) RotateAudit(now time.Time) error {
+	if fi, err := os.Stat(e.OldAuditPath()); err == nil && now.Sub(fi.ModTime()) > AuditKeep {
+		if err := os.Remove(e.OldAuditPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
 	f, err := os.Open(e.AuditPath())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -394,16 +401,31 @@ func (e Env) RotateAudit(now time.Time) error {
 	if err != nil {
 		return err
 	}
-	first, err := bufio.NewReader(io.LimitReader(f, 64<<10)).ReadBytes('\n')
+	first, ok := firstAuditTime(f)
 	_ = f.Close()
-	var l auditLine
-	if err != nil || json.Unmarshal(first, &l) != nil {
-		return nil // nothing complete yet
-	}
-	if at, err := time.Parse(time.RFC3339Nano, l.TS); err != nil || now.Sub(at) <= AuditKeep {
+	if !ok || now.Sub(first) <= AuditKeep {
 		return nil
 	}
 	return os.Rename(e.AuditPath(), e.OldAuditPath())
+}
+
+// firstAuditTime is the time of the first readable line: a torn one before it (a crash or a
+// full disk) must not keep the log from ever being rotated.
+func firstAuditTime(r io.Reader) (time.Time, bool) {
+	br := bufio.NewReader(r)
+	for {
+		b, err := br.ReadBytes('\n')
+		if err != nil {
+			return time.Time{}, false // nothing complete yet
+		}
+		var l auditLine
+		if json.Unmarshal(b, &l) != nil {
+			continue
+		}
+		if at, err := time.Parse(time.RFC3339Nano, l.TS); err == nil {
+			return at, true
+		}
+	}
 }
 
 // AuditFinal records the final status of a message this machine sent to another machine

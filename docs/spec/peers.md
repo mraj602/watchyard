@@ -1416,7 +1416,8 @@ The hub stores **metadata only**:
   closing. Matrix versions are kept for ever.
 - Each agent also keeps `<state>/peers/audit.jsonl` (same fields, at least 30 days) so `wy peers
   audit` works offline. `wy tick` renames it to `audit.1.jsonl`, replacing the older one, once its
-  first line is over 30 days old; `status` and `audit` read both, in full. A trusted send's lines carry `from_kind: "service:doorbell"` and `tag`, and
+  first line is over 30 days old, and deletes that one once its newest line is over 30 days old,
+  so a line is kept 30 to 60 days; `status` and `audit` read both, in full. A trusted send's lines carry `from_kind: "service:doorbell"` and `tag`, and
   `peer_log` carries both to the hub; `wy peers audit` lists them as `doorbell (service)` with
   the tag (7.1).
 - **Trusted senders:** `GET /v1/peers/trusted` (owner, read) lists each machine's record with
