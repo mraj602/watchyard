@@ -156,7 +156,7 @@ only.
 | Android app | Device token in the Keystore-backed secure store, a last-known cache, widget snapshot | Never holds Claude credentials |
 
 Folders per OS and every file: [paths.md](docs/spec/paths.md). The hub schema migrates itself at
-start after copying the database file ([schema.sql](docs/spec/schema.sql)).
+start after copying the database file, all pending migrations in one transaction ([schema.sql](docs/spec/schema.sql)).
 
 ## Security boundaries
 

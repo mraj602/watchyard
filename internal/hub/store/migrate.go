@@ -137,26 +137,38 @@ func (s *Store) migrate(ctx context.Context, opt Options) error {
 			return nil
 		}
 	}
+	bak := ""
 	if cur > 0 && !opt.NoBackupBeforeMigrate {
 		removePartialCopies(s.path)
-		bak := fmt.Sprintf("%s.pre-v%d-%s.bak", s.path, latest, s.now().UTC().Format("20060102T150405Z"))
+		bak = fmt.Sprintf("%s.pre-v%d-%s.bak", s.path, latest, s.now().UTC().Format("20060102T150405Z"))
 		if err := vacuumInto(ctx, s.w, bak); err != nil {
 			return fmt.Errorf("store: copy before migrating: %w", err)
 		}
 		opt.Log("store: copied v%d database to %s before migrating", cur, bak)
 	}
-	for _, m := range ms[cur:] {
-		err := s.Write(ctx, func(tx *Tx) error {
+	// All steps in one transaction: a failure or a kill half way leaves the schema the
+	// previous hub runs on.
+	err = s.Write(ctx, func(tx *Tx) error {
+		for _, m := range ms[cur:] {
 			if _, err := tx.exec(m.SQL); err != nil {
 				return fmt.Errorf("store: migration %s: %w", m.Name, err)
 			}
-			_, err := tx.exec(`INSERT OR REPLACE INTO schema_version (version, applied_at, wy_version) VALUES (?, ?, ?)`,
-				m.Version, tx.NowMS(), version.Version)
-			return err
-		})
-		if err != nil {
-			return err
+			if _, err := tx.exec(`INSERT OR REPLACE INTO schema_version (version, applied_at, wy_version) VALUES (?, ?, ?)`,
+				m.Version, tx.NowMS(), version.Version); err != nil {
+				return err
+			}
 		}
+		return nil
+	})
+	if err != nil {
+		// The database is as it was, so the copy adds nothing; kept, every restart of a
+		// service that cannot migrate would add one until the disk is full.
+		if v, verr := currentVersion(ctx, s.w); bak != "" && verr == nil && v == cur {
+			_ = os.Remove(bak)
+		}
+		return err
+	}
+	for _, m := range ms[cur:] {
 		opt.Log("store: migrated to v%d (%s)", m.Version, m.Name)
 	}
 	// An owner row exists from the start: every owner_id defaults to 'owner'.

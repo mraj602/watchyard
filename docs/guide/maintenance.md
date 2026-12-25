@@ -96,7 +96,8 @@ starts again at your next login.
 
 The hub migrates its database schema at start. Before it migrates an existing database, it
 writes a full copy next to it, `<data>/hub.db.pre-v<N>-<UTC time>.bak` (`N` is the new schema
-version). An upgrade needs no manual step. Nothing deletes these `.bak` files; remove old ones by
+version). An upgrade needs no manual step. If a migration fails (a full disk, say), the database
+stays as it was, the older `wy` still opens it, and the copy just made is removed. Nothing deletes these `.bak` files; remove old ones by
 hand. An older `wy` refuses a database with a newer schema, so to roll back an upgrade, restore
 that `.bak` (see "Restore the hub") and start the older `wy`. A machine on an older `wy` keeps working with a newer hub; `wy doctor` says
 when it should be updated.
