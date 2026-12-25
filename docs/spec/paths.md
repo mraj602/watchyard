@@ -169,7 +169,7 @@ one folder.
 
 <data>/                        mode 0700, hub only
   hub.db, hub.db-wal, hub.db-shm
-  backups/hub-<UTC time>.db    wy hub backup
+  backups/hub-<UTC time>.db    wy hub backup (only reads hub.db: never creates or migrates it)
   exports/hub-<UTC time>.wyx   wy hub export, mode 0600 (machines.md 8.1)
   app/android/                 mirrored phone release: current and previous APK + manifest (phone.md P16.2)
 ```
