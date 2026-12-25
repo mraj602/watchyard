@@ -27,6 +27,8 @@ const (
 	// maxDropsPerRun bounds how many single records a run may give up on after the hub
 	// answered 400/413 for them alone.
 	maxDropsPerRun = 10
+	// probeMore is how many records a run probes the hub with after the newest was refused.
+	probeMore = 3
 
 	// StatusFile is written next to the cursor for `wy doctor`.
 	StatusFile = "flush.status.json"
@@ -542,21 +544,35 @@ func (f *flusher) refreshHub(ctx context.Context) bool {
 	return f.maxV > was
 }
 
-// probe is the guard before dropping a lone record that got 400/413: it sends the newest
-// record of the next batch on its own. A 200 says the hub takes records (the probed record
-// stays queued and goes again as a duplicate). ok is false when the hub refuses that one
-// too, or when there is no other record to ask with.
+// probe is the guard before dropping a lone record that got 400/413: it sends other records
+// of the next batch, one at a time, until the hub takes one. A 200 says the hub takes records
+// (the probed record stays queued and goes again as a duplicate). It tries the newest first,
+// then probeMore others, different ones after each failed run: a bad record at one place must
+// not block the queue for good. ok is false when the hub refuses them too, or when there is no
+// other record to ask with.
 func (f *flusher) probe(ctx context.Context) (ok bool, err error) {
 	b, err := f.Outbox.ReadV(f.cur, f.MaxRecords, f.MaxBytes, f.maxV)
 	if err != nil || len(b.Items) < 2 {
 		return false, err
 	}
-	_, err = f.cl.Ingest(ctx, [][]byte{b.Items[len(b.Items)-1].Raw}, max(f.backlog, 1))
-	var se *StatusError
-	if errors.As(err, &se) && (se.Status == http.StatusBadRequest || se.Status == http.StatusRequestEntityTooLarge) {
-		return false, nil
+	others := b.Items[1:]
+	n := len(others)
+	try := []int{n - 1}
+	for k := 0; k < min(probeMore, n-1); k++ {
+		try = append(try, (f.failures*probeMore+k)%(n-1))
 	}
-	return err == nil, err
+	for _, i := range try {
+		it := others[i]
+		_, err := f.cl.Ingest(ctx, [][]byte{it.Raw}, max(f.backlog, 1))
+		if err == nil {
+			return true, nil
+		}
+		var se *StatusError
+		if !errors.As(err, &se) || (se.Status != http.StatusBadRequest && se.Status != http.StatusRequestEntityTooLarge) {
+			return false, err
+		}
+	}
+	return false, nil
 }
 
 // hubRefuses ends a run whose lone record must not be dropped: it stores a backoff and marks

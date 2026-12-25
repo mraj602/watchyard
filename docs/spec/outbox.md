@@ -134,9 +134,11 @@ Flush loop:
 6. On `400`/`413` for a batch of several records, halve the batch and retry, down to one
    record. A **lone** record that still gets 400/413 is a poison record only if the hub takes
    other records and refuses this one again. The flusher sends a **probe**, the newest record
-   of the next batch on its own; on `200` it sends the refused record once more, and on a
+   of the next batch on its own, and when that one is refused up to three others of the batch,
+   different ones after each failed run, so that a second bad record cannot block the queue
+   for good. On a `200` it sends the refused record once more, and on a
    second 400/413 logs it to `rejected.jsonl` and drops it (the cursor moves past it). When
-   the probe gets 400/413 too, or no other record is queued to probe with, the hub or a proxy
+   every probe gets 400/413 too, or no other record is queued to probe with, the hub or a proxy
    in front of it may be refusing everything: nothing is dropped, however long that lasts, a
    backoff is stored (as in step 4) and `flush.status.json` gets `refuses_records: true`
    (`wy doctor`: "hub refuses records"). The probed record stays queued and is answered as a
