@@ -170,6 +170,7 @@ one folder.
 <data>/                        mode 0700, hub only
   hub.db, hub.db-wal, hub.db-shm    migrated by wy hub serve; other commands refuse to migrate while a hub runs, and hold hub.lock while they migrate
   backups/hub-<UTC time>.db    wy hub backup (only reads hub.db: never creates or migrates it)
+                               backups and pre-migration copies are written as <name>.part-* and renamed when complete
   exports/hub-<UTC time>.wyx   wy hub export, mode 0600 (machines.md 8.1)
   app/android/                 mirrored phone release: current and previous APK + manifest (phone.md P16.2)
 ```

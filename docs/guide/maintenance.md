@@ -25,7 +25,8 @@ docker compose exec hub wy hub backup  # lands in the hub-data volume under /dat
 
 Then copy the backup off the machine with your usual tool, or back up the whole Docker volume
 `watchyard_hub-data`.
-A cron job running `wy hub backup` once a day is enough for most setups.
+A cron job running `wy hub backup` once a day is enough for most setups. A `*.part-*` file next to
+a backup is a copy that was killed before it was complete: it is not a backup, delete it.
 
 Also keep, on the hub machine:
 
