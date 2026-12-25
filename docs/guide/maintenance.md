@@ -66,8 +66,13 @@ it with `wy connect` ([install.md](install.md)).
 5. Start the hub again and check `wy doctor` and the board.
 
 Records sent while the hub was down wait in each machine's outbox and arrive when it is back.
-Records the hub accepted after the backup was taken are lost unless the machines still have
-them.
+
+Records the hub accepted after the backup was taken are not in the restored database, and no
+machine sends them again by itself. Each machine still has them for about `outbox.keep_days`
+days (7 by default). To get them back, on every machine delete `<state>/outbox/cursor.json` and
+run `wy flush` (a machine the hub pulls has nothing to run: the next pull takes it): the outbox
+sends everything it still holds, and the hub skips what it has. Do this soon after the restore,
+before those days pass.
 
 ## Upgrades
 
