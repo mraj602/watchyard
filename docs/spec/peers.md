@@ -783,7 +783,8 @@ answer still counts); a `peer_msg` the link does not take (a reconnect) is tried
 apart; and halfway through the 10 s wait for `peer_ack` the same envelope goes again (the hub
 answers a repeat of a message id with the state of the one it has, 8.3). When a send still
 ends unconfirmed, or refused `hub_unreachable` after the envelope was tried, the agent keeps
-its message id for 5 minutes: the same text from the same session to the same target goes
+its message id for 5 minutes: the same text from the same session to the same target (also when
+a move resumed either under a new id since, 3.3) goes
 under that id, which the hub and the receiver take once, and a queued line then reads `queued
 for <handle>: the same text as your earlier unconfirmed send, so it has the same msg id and
 cannot arrive twice; do not resend (msg …)`. A refusal, a final status other than

@@ -179,3 +179,25 @@ func TestResendAfterAReportedFinalIsANewMessage(t *testing.T) {
 		}
 	}
 }
+
+// A session a move resumed under a new id between the two sends is still the same session: the
+// first message reaches it by its old id, so the second must be that message.
+func TestResendAfterAForkKeepsTheMessageID(t *testing.T) {
+	for _, who := range []string{"target", "sender"} {
+		r, h, out := sendSetup(t)
+		h.muteMsgs = 2
+		if p, rf := r.Send(out("m-1", "deploy done")); rf != nil || !p.Unconfirmed {
+			t.Fatalf("send: %+v %v", p, rf)
+		}
+		again := out("m-2", "deploy done")
+		if who == "target" {
+			h.reply.Sessions[0].Session, h.reply.Sessions[0].PastIDs = "sess-c", []string{"sess-b"}
+			again.To.Entry.SessionID, again.To.PastIDs = "sess-c", []string{"sess-b"}
+		} else {
+			again.From.Entry.SessionID, again.From.PastIDs = "sess-d", []string{"sess-a"}
+		}
+		if p, rf := r.Send(again); rf != nil || !p.Copy || p.Msg != "m-1" {
+			t.Fatalf("%s resumed under a new id: %+v %v (frames %v)", who, p, rf, h.msgs)
+		}
+	}
+}

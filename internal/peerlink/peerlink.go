@@ -409,8 +409,7 @@ func (r *Remote) Send(o peers.Outgoing) (*peers.Pending, *peers.Refusal) {
 	}
 	// The same text again after a send the hub did not confirm goes under the same message
 	// id, which the hub and the receiver take only once.
-	key := e.From.Session + "|" + e.To.Session + "|" + fmt.Sprintf("%x", sha256.Sum256([]byte(o.Text)))
-	copied := r.unsureID(key)
+	key, copied := r.unsureFor(append([]string{e.From.Session}, o.From.PastIDs...), append([]string{to.Session}, to.PastIDs...), o.Text)
 	if copied != "" {
 		e.Msg, o.Msg = copied, copied
 	}
@@ -515,6 +514,23 @@ func (r *Remote) sendRetry(v any) error {
 type unsureSend struct {
 	msg string
 	at  time.Time
+}
+
+// unsureFor is the key a send of text is kept under and the message id of an unconfirmed
+// earlier one ("" when there is none). from and to are the two sessions' ids, the present one
+// first: a move that resumed either under a new id leaves it the same session (3.3), and the
+// first message still reaches the target by its old id.
+func (r *Remote) unsureFor(from, to []string, text string) (key, msg string) {
+	sum := fmt.Sprintf("%x", sha256.Sum256([]byte(text)))
+	for _, f := range from {
+		for _, t := range to {
+			key = f + "|" + t + "|" + sum
+			if msg = r.unsureID(key); msg != "" {
+				return key, msg
+			}
+		}
+	}
+	return from[0] + "|" + to[0] + "|" + sum, ""
 }
 
 func (r *Remote) unsureID(key string) string {
