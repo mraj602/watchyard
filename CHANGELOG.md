@@ -6,6 +6,11 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `wy account next`, `wy burn` and `wy move` read past a damaged, over-long line in the outbox. They
+  stopped there and ignored every record after it in that day's file, while `wy status` showed them.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.
