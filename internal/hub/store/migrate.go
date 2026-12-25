@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -93,6 +94,10 @@ func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
 	return currentVersion(ctx, s.r)
 }
 
+func tooNew(cur, latest int) error {
+	return fmt.Errorf("store: database schema is v%d, this wy knows up to v%d: upgrade wy", cur, latest)
+}
+
 func (s *Store) migrate(ctx context.Context, opt Options) error {
 	ms, err := Migrations()
 	if err != nil {
@@ -104,20 +109,32 @@ func (s *Store) migrate(ctx context.Context, opt Options) error {
 	}
 	latest := ms[len(ms)-1].Version
 	if cur > latest {
-		return fmt.Errorf("store: database schema is v%d, this wy knows up to v%d: upgrade wy", cur, latest)
+		return tooNew(cur, latest)
 	}
 	if cur == latest {
 		return nil
 	}
 	// A hub of an older version goes on writing into the schema it was started with: it
-	// would fill no table or column this migration adds, and could not start again.
+	// would fill no table or column this migration adds, and could not start again. The lock
+	// is held until the migration is over, so no hub starts in the middle of it either.
 	if cur > 0 && opt.NotUnderRunningHub {
-		held, err := hublock.Held(filepath.Dir(s.path))
+		lock, err := hublock.Acquire(filepath.Dir(s.path))
+		if errors.Is(err, hublock.ErrHeld) {
+			return fmt.Errorf("store: a wy hub, or a command migrating for one, is running on this database (schema v%d, this wy has v%d): if the hub was just started with this wy it is migrating, so wait; otherwise restart the hub with this wy first", cur, latest)
+		}
 		if err != nil {
 			return fmt.Errorf("store: %w", err)
 		}
-		if held {
-			return fmt.Errorf("store: an older wy hub is running on this database (schema v%d, this wy has v%d): restart the hub with this wy first", cur, latest)
+		defer lock.Release()
+		// Whoever held the lock a moment ago may have migrated.
+		if cur, err = currentVersion(ctx, s.w); err != nil {
+			return fmt.Errorf("store: read schema version: %w", err)
+		}
+		if cur > latest {
+			return tooNew(cur, latest)
+		}
+		if cur == latest {
+			return nil
 		}
 	}
 	if cur > 0 && !opt.NoBackupBeforeMigrate {
