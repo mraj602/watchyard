@@ -41,20 +41,6 @@ func ReadLink(path string) (raw, kind string, ok bool) {
 	return raw, model.LinkSymlink, true
 }
 
-// SymlinksAllowed tries one symlink in dir (setup.md 5.7: done once at detect time in
-// `<state>` on Windows).
-func SymlinksAllowed(dir string) bool {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return false
-	}
-	l := filepath.Join(dir, ".wy-symlink-probe-"+randHex())
-	if err := os.Symlink(dir, l); err != nil {
-		return false
-	}
-	_ = os.Remove(l)
-	return true
-}
-
 // placeTemp creates the link (or copy) at a temp name next to path and returns it.
 func placeTemp(path, target, kind string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

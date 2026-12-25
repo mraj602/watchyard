@@ -217,8 +217,6 @@ func (s *server) handle(c *net.UnixConn) {
 	enc(s.dispatchFrom(req, pid, alive))
 }
 
-func (s *server) dispatch(req Request, pid int) Reply { return s.dispatchFrom(req, pid, nil) }
-
 // dispatchFrom runs one request from pid; alive reports whether that process still lives
 // (its pidfd), for the trust checks.
 func (s *server) dispatchFrom(req Request, pid int, alive func() bool) Reply {

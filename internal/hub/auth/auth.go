@@ -162,14 +162,6 @@ const (
 	srcCookie
 )
 
-type cookieKey struct{}
-
-// ViaCookie reports whether the request authenticated with the wy_session cookie.
-func ViaCookie(ctx context.Context) bool {
-	v, _ := ctx.Value(cookieKey{}).(bool)
-	return v
-}
-
 // IsOwnerSession reports whether d is an owner session made by `wy hub owner-link`.
 func IsOwnerSession(d store.Device) bool { return strings.HasPrefix(d.CreatedBy, "owner-link:") }
 
@@ -244,7 +236,6 @@ func (a *Authenticator) Require(opt Options, scopes ...string) func(http.Handler
 					return
 				}
 				a.refreshCookie(w, r, d.Device, tok)
-				r = r.WithContext(context.WithValue(r.Context(), cookieKey{}, true))
 			}
 			a.renewOwner(w, r, d, tok, src == srcCookie)
 			a.touch(r.Context(), d.Device, ClientIP(r))

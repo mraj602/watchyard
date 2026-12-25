@@ -1339,7 +1339,6 @@ func (p Params) place(in Input, res *Result, st *moveState, s Session, a Account
 	res.Moves = append(res.Moves, mv)
 }
 
-// overBy reports whether a projection is over its caps less m.
 // lowers reports whether taking rate off the account lowers its projection in the window
 // over the cap (both when neither is named).
 func (p Params) lowers(pr Projection, rate float64) bool {
@@ -1353,10 +1352,6 @@ func (p Params) lowers(pr Projection, rate float64) bool {
 		return rate/pr.ratio*math.Min(pr.Reset7.Hours(), p.WeekSpan.Hours()) > 0
 	}
 	return true
-}
-
-func (pr Projection) overBy(m float64) bool {
-	return pr.P5 > pr.Cap5-m || pr.P7 > pr.Cap7-m || (m == 0 && pr.Hard)
 }
 
 // margins are how far under each cap the moves aim: Hysteresis, but none for a window whose

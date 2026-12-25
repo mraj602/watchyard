@@ -2,7 +2,6 @@ package share
 
 import (
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/mraj602/watchyard/internal/setup/model"
@@ -23,17 +22,6 @@ func Lookup(name string) (Item, bool) {
 		}
 	}
 	return Item{}, false
-}
-
-// ItemsFor returns the rows controlled by a switch, in table order.
-func ItemsFor(s model.Switch) []Item {
-	var out []Item
-	for _, it := range Items {
-		if it.Switch == s {
-			out = append(out, it)
-		}
-	}
-	return out
 }
 
 // NeverShared reports whether name (relative to a config folder, or a base name) is on the
@@ -66,9 +54,4 @@ func LinkKind(it Item, goos string, symlinksAllowed bool) string {
 		return model.LinkSymlink
 	}
 	return model.LinkCopy
-}
-
-// HostLinkKind is LinkKind for the running OS.
-func HostLinkKind(it Item, symlinksAllowed bool) string {
-	return LinkKind(it, runtime.GOOS, symlinksAllowed)
 }

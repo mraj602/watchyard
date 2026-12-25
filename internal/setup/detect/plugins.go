@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/mraj602/watchyard/internal/brand"
@@ -198,8 +197,6 @@ func (x *detector) parseSettings(t *model.SettingsTarget) {
 		t.StatusLine = sl
 	}
 }
-
-func itoa(i int) string { return strconv.Itoa(i) }
 
 // readRootFiles reads installed_plugins.json and known_marketplaces.json of a plugin root.
 func (x *detector) readRootFiles(pr *model.PluginRoot) {

@@ -87,9 +87,6 @@ func New(o Options) *Server {
 // Handler returns the HTTP handler.
 func (s *Server) Handler() http.Handler { return s.mux }
 
-// Data returns the current fixtures (for tests; do not mutate while serving).
-func (s *Server) Data() *Data { return s.data }
-
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, M{"ok": true, "version": HubVersion, "schema": 3, "time": ts(s.opts.Now()), "ui": s.build()})
@@ -247,13 +244,6 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, c *caller) {
 			write(e)
 		}
 	}
-}
-
-// Emit sends one stream event to every connected board.
-func (s *Server) Emit(name string, payload any) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.emitLocked(name, payload)
 }
 
 // endStreamsLocked closes every open stream of token (a revoked device).
