@@ -8,6 +8,7 @@ import (
 	hublink "github.com/mraj602/watchyard/internal/hub/link"
 	"github.com/mraj602/watchyard/internal/hub/push/model"
 	"github.com/mraj602/watchyard/internal/hub/push/rules"
+	"github.com/mraj602/watchyard/internal/hub/store"
 	"github.com/mraj602/watchyard/internal/link"
 )
 
@@ -36,6 +37,31 @@ func (w *work) dismiss(a model.Alert) error {
 		case errors.Is(err, hublink.ErrQueueFull):
 			w.e.log.Printf("alert %s: dismiss for %s not queued: link queue full", a.ID, t[1])
 		default:
+			return err
+		}
+	}
+	return nil
+}
+
+// dismissSeen dismisses the alerts of a link push that were marked seen while the pass was
+// still sending: Seen found no sent delivery then, so it could not tell this device.
+func (e *Engine) dismissSeen(tx *store.Tx, now time.Time, p *push) error {
+	if p.target.Kind != model.KindLink || p.res.Outcome != model.OutcomeSent {
+		return nil
+	}
+	w := &work{e: e, tx: tx, now: now, nowMS: now.UnixMilli()}
+	for _, d := range p.ds {
+		a, err := tx.AlertGet(d.AlertID)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if a.Status != model.StatusSeen {
+			continue
+		}
+		if err := w.dismiss(a); err != nil {
 			return err
 		}
 	}

@@ -1341,7 +1341,9 @@ Web Push in the installed web app stays the backup; a phone can have both.
 - When an alert becomes `seen` or `resolved` (section 4), the hub enqueues on every link target
   that received it a `dismiss` body (`{"v":1,"type":"dismiss","tag","alerts"}`) with the **same
   tag**, so it collapses an undelivered alert (link.md 5.3): a phone never shows an alert that
-  was already handled, and Seen on one phone clears the others.
+  was already handled, and Seen on one phone clears the others. Seen can arrive while the pass
+  that pushed the alert is still sending (no delivery is `sent` yet): the hub then enqueues the
+  `dismiss` when it writes the send results.
 - Summaries (5.3) and tests are `alert` frames with `type` `summary` / `test`.
 - Quiet hours, batching, the flood cap and device prefs apply unchanged (5.1–5.4): the link is
   only a transport.

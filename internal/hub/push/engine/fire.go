@@ -799,6 +799,9 @@ func (e *Engine) finishOnce(ctx context.Context, ps []*push) error {
 					return err
 				}
 			}
+			if err := e.dismissSeen(tx, now, p); err != nil {
+				return err
+			}
 		}
 		// Next wake-up: the earliest due alert, delivery or sweep.
 		next := e.nextSweep
