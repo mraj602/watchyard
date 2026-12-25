@@ -26,6 +26,7 @@ type slowHub struct {
 	mu                            sync.Mutex
 	dropLists, failMsgs, muteMsgs int
 	msgs                          []string
+	onMute                        func() // called once, for the first message not acked
 }
 
 func (h *slowHub) Send(_ context.Context, v any) error {
@@ -55,6 +56,10 @@ func (h *slowHub) Send(_ context.Context, v any) error {
 		h.msgs = append(h.msgs, e.Msg)
 		if h.muteMsgs > 0 {
 			h.muteMsgs--
+			if f := h.onMute; f != nil {
+				h.onMute = nil
+				go f()
+			}
 			return nil
 		}
 		answer(link.TypePeerAck, peers.PeerAck{V: 1, Msg: e.Msg, Status: "queued"})
@@ -163,10 +168,10 @@ func TestResendAfterAReportedFinalIsANewMessage(t *testing.T) {
 	for _, status := range []string{"delivered", peers.CodeRejected} {
 		r, h, out := sendSetup(t)
 		h.muteMsgs = 2
-		time.AfterFunc(50*time.Millisecond, func() { // before the ack wait ends
+		h.onMute = func() { // the hub has the message, and the ack wait has not ended
 			b, _ := json.Marshal(peers.PeerStatusBody{V: 1, Msg: "m-1", Status: status})
 			_ = r.Queued(context.Background(), link.TypePeerStatus, 1, b)
-		})
+		}
 		p, rf := r.Send(out("m-1", "continue"))
 		if rf != nil {
 			t.Fatal(rf)
