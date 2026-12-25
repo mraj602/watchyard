@@ -1,12 +1,15 @@
 package peers
 
 import (
+	"bufio"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -372,6 +375,35 @@ func (e Env) audit(l auditLine, now time.Time) {
 	}
 	defer f.Close()
 	_, _ = f.Write(append(b, '\n'))
+}
+
+// AuditKeep is how long the local audit log's lines are kept (peers.md 10).
+const AuditKeep = 30 * 24 * time.Hour
+
+// OldAuditPath is the audit log RotateAudit set aside.
+func (e Env) OldAuditPath() string { return filepath.Join(e.State, "peers", "audit.1.jsonl") }
+
+// RotateAudit sets audit.jsonl aside as audit.1.jsonl once its first line is older than
+// AuditKeep, replacing the one set aside before, whose lines are all older than that. It
+// renames and never rewrites, so a line appended meanwhile is not lost (wy tick).
+func (e Env) RotateAudit(now time.Time) error {
+	f, err := os.Open(e.AuditPath())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	first, err := bufio.NewReader(io.LimitReader(f, 64<<10)).ReadBytes('\n')
+	_ = f.Close()
+	var l auditLine
+	if err != nil || json.Unmarshal(first, &l) != nil {
+		return nil // nothing complete yet
+	}
+	if at, err := time.Parse(time.RFC3339Nano, l.TS); err != nil || now.Sub(at) <= AuditKeep {
+		return nil
+	}
+	return os.Rename(e.AuditPath(), e.OldAuditPath())
 }
 
 // AuditFinal records the final status of a message this machine sent to another machine

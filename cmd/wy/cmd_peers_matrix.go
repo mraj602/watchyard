@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -644,22 +645,26 @@ func (l localAuditLine) sender() string {
 }
 
 func readLocalAudit(e peerspkg.Env, since time.Time) []localAuditLine {
-	f, err := os.Open(e.AuditPath())
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	b, _ := io.ReadAll(io.LimitReader(f, 16<<20))
 	var out []localAuditLine
-	for _, ln := range strings.Split(string(b), "\n") {
-		var l localAuditLine
-		if strings.TrimSpace(ln) == "" || json.Unmarshal([]byte(ln), &l) != nil {
+	for _, path := range []string{e.OldAuditPath(), e.AuditPath()} { // oldest first
+		f, err := os.Open(path)
+		if err != nil {
 			continue
 		}
-		if ts, err := time.Parse(time.RFC3339Nano, l.TS); err == nil && ts.Before(since) {
-			continue
+		// The whole file: its newest lines are at the end.
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 64<<10), 1<<20)
+		for sc.Scan() {
+			var l localAuditLine
+			if json.Unmarshal(sc.Bytes(), &l) != nil {
+				continue
+			}
+			if ts, err := time.Parse(time.RFC3339Nano, l.TS); err == nil && ts.Before(since) {
+				continue
+			}
+			out = append(out, l)
 		}
-		out = append(out, l)
+		_ = f.Close()
 	}
 	slices.Reverse(out) // newest first
 	return out

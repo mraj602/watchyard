@@ -163,7 +163,7 @@ one folder.
   agent/                       wy agent: link.json (last seq), audit-out.jsonl, agent.sock on macOS (peers.md 2)
   peers/sessions/<session>.json  written by wy hook when peers are on: mode, human_at (peers.md 2.4)
   peers/delivered/<session>    time of the agent's last delivery into that session
-  peers/threads.json, peers/seen.json, peers/audit.jsonl, peers/off   (peers.md 6.2, 8.4, 10, 11)
+  peers/threads.json, peers/seen.json, peers/audit.jsonl (and .1), peers/off   (peers.md 6.2, 8.4, 10, 11)
   peers/trusted.json           mode 0600: the trusted sender (Doorbell) this machine approved (peers.md 4.1a)
   logs/agent.log               rotated like wy.log
 
