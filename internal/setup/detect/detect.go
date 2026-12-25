@@ -325,6 +325,7 @@ func (x *detector) detectFolders(ctx context.Context) error {
 		}
 		x.st.Folders = append(x.st.Folders, f)
 	}
+	x.markAliases(prim)
 	var wg sync.WaitGroup
 	for i := range x.st.Folders {
 		wg.Add(1)
@@ -342,6 +343,37 @@ func (x *detector) detectFolders(ctx context.Context) error {
 	}
 	wg.Wait()
 	return nil
+}
+
+// markAliases sets SameAs on folders that are one directory under two names, and leaves one
+// of them as the primary: the primary as named, else the real directory, else the first.
+func (x *detector) markAliases(prim string) {
+	fs := x.st.Folders
+	rank := func(f model.Folder) int {
+		if filepath.Clean(f.Dir) == filepath.Clean(prim) {
+			return 0
+		}
+		if fi, err := os.Lstat(f.Dir); err == nil && fi.IsDir() {
+			return 1
+		}
+		return 2
+	}
+	order := make([]int, len(fs))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(i, j int) bool { return rank(fs[order[i]]) < rank(fs[order[j]]) })
+	var kept []int
+next:
+	for _, i := range order {
+		for _, k := range kept {
+			if sameDir(fs[i].Dir, fs[k].Dir) {
+				fs[i].SameAs, fs[i].Primary = fs[k].Folder, false
+				continue next
+			}
+		}
+		kept = append(kept, i)
+	}
 }
 
 func sameDir(a, b string) bool {

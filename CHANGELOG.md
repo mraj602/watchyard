@@ -14,6 +14,12 @@ All notable changes to Watchyard are recorded here. The format follows
   say). It rolled back with "link target must exist"; it now leaves that item out and says so.
 - **`wy setup` and `wy account add` work when `~/.claude` has no `settings.json`.** Both stopped
   and rolled back ("no launcher content matches", or "settings.json is absent").
+- **`wy setup` and `wy account add` work when something in `~/.claude` is your own link** (a
+  dotfiles repository, say). Both stopped with "precondition changed" and rolled back. A link from
+  `~/.claude` into another account's folder is now left alone instead of being linked back.
+- **A config folder that is a link to another one** no longer breaks `wy setup` and `wy account`
+  ("primary differs from the one detect used", or a rolled-back run). The two names are treated
+  as one folder's files.
 
 ## [1.4.0] - 2026-12-22
 

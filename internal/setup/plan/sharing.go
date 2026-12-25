@@ -38,7 +38,7 @@ func (p *planner) statusLineWanted() bool { return !p.c.NoStatusLine }
 // wanted), the primary has none, and no folder has one to promote (5.1).
 func (p *planner) ensureSettings() {
 	pIt := p.prim.item("settings.json")
-	if p.hasRegular(pIt) || p.settingsCreated {
+	if p.hasRegular(pIt) || p.settingsCreated || pIt.LinkRaw != "" { // a broken link of the person's: not ours to fill
 		return
 	}
 	for _, o := range p.others() {
@@ -67,6 +67,11 @@ func (p *planner) planSharing() error {
 		p.prim.f.Items = map[string]model.ItemState{}
 	}
 	p.ensureSettings()
+	for _, n := range p.nodes {
+		if n.f.SameAs != "" {
+			p.warn("%s and %s are one folder under two names (a link): the same files, nothing to share between them", n.f.Folder, n.f.SameAs)
+		}
+	}
 	for _, spec := range model.ShareItems {
 		if spec.Name == "plugins" {
 			continue
@@ -124,6 +129,10 @@ func (p *planner) shareItem(spec model.ItemSpec) {
 		return
 	}
 
+	if pIt.State == model.ItemOther && pIt.LinkRaw != "" {
+		p.warn("%s: %s is a link to something that is not there; not shared", p.prim.f.Folder, name)
+		return
+	}
 	if !pHas {
 		p.promote(spec, others)
 		return
@@ -132,6 +141,10 @@ func (p *planner) shareItem(spec model.ItemSpec) {
 		it := o.item(name)
 		path := filepath.Join(o.f.Dir, name)
 		target := p.pItemPath(name)
+		if it.HoldsPrimary {
+			p.warn("%s: a link in %s points into %s/%s; that one is left as it is (a link back would be a loop)", o.f.Folder, p.prim.f.Folder, o.f.Folder, name)
+			continue
+		}
 		switch it.State {
 		case model.ItemAbsent, "":
 			p.add(model.StepSharing, model.Action{Op: model.OpLink, Path: path, Target: target, Kind: p.linkKind(spec),
@@ -154,7 +167,12 @@ func (p *planner) shareItem(spec model.ItemSpec) {
 	}
 }
 
+// preItemType expects the primary's item as detect saw it: a file, a folder, or the person's
+// own link to one (dotfiles).
 func preItemType(path string, it model.ItemState) model.Precondition {
+	if it.LinkRaw != "" {
+		return model.Precondition{Path: path, State: model.PathState{Type: model.TypeSymlink, Target: it.LinkRaw}}
+	}
 	if it.State == model.ItemDir {
 		return preType(path, model.TypeDir)
 	}
@@ -227,6 +245,11 @@ func (p *planner) conflict(spec model.ItemSpec, o *fnode, it, pIt model.ItemStat
 		}
 		res = model.ResolveKeep
 	}
+	if pIt.LinkRaw != "" && (res == model.ResolveFolder || (res == model.ResolveMerge && spec.Merge == "lines")) {
+		// Either would move the person's own link aside or rewrite what it points to.
+		p.warn("%s:%s: the primary's %s is a link of your own, so %q is not applied; kept", o.f.Folder, name, name, res)
+		res = model.ResolveKeep
+	}
 	p.out.Conflicts = append(p.out.Conflicts, model.Conflict{Folder: o.f.Folder, Item: name, Resolution: res, Choices: choicesFor(spec)})
 
 	path := filepath.Join(o.f.Dir, name)
@@ -272,11 +295,11 @@ func (p *planner) conflict(spec model.ItemSpec, o *fnode, it, pIt model.ItemStat
 				Note: "merge " + name + "/" + rel, Pre: pres(preAbsent(to))})
 		}
 		if len(it.Diff.Differ) > 0 {
-			p.warn("%s:%s not linked: %s differ in both folders", o.f.Folder, name, strings.Join(it.Diff.Differ, ", "))
+			p.warn("%s:%s not linked: %s differ in both folders, or hold a relative link that would break when moved", o.f.Folder, name, strings.Join(it.Diff.Differ, ", "))
 			return
 		}
 		p.add(model.StepSharing, model.Action{Op: model.OpReplaceWithLink, Path: path, Target: target, Kind: p.linkKind(spec),
-			Note: "after merging", Pre: pres(preType(path, model.TypeDir), preType(target, model.TypeDir))})
+			Note: "after merging", Pre: pres(preType(path, model.TypeDir), preItemType(target, pIt))})
 		o.links[name] = true
 	}
 }
