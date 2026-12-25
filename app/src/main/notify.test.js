@@ -111,3 +111,12 @@ test('a muted category shows nothing; the others still do', () => {
   bus.emit('alert', { alert: { id: 'al3', trigger: 'machine_silent', title: 'vps silent for 1 h' } });
   assert.equal(fake.notifications.length, 1);
 });
+
+test('a silent machine is named by its name, never by its id', () => {
+  const { fake, bus } = setup();
+  // GET /v1/alerts/{id} has the machine id in `machine` and the name in the hub's title.
+  bus.emit('alert', { alert: { id: 'al4', trigger: 'machine_silent', machine: 'm_01JA2W5N0G8H3Q7S2V6X9Y1Z4K', title: 'old-vps silent for 2 h' }, session: null });
+  assert.equal(fake.notifications[0].options.title, 'old-vps · silent');
+  bus.emit('alert', { alert: { id: 'al5', trigger: 'machine_silent', machine: 'm_01JA2W5N0G8H3Q7S2V6X9Y1Z4K' }, session: null });
+  assert.equal(fake.notifications[1].options.title, 'A machine · silent');
+});
