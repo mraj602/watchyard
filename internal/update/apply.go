@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -102,7 +103,13 @@ func lastLine(s string) string {
 type semver struct {
 	core [3]int
 	pre  []string
+	// ahead is how far a source build is past the tag it names (git describe): the commit
+	// count, plus one half step for uncommitted changes.
+	ahead int
 }
+
+// describeRE is the tail `git describe --dirty` adds to a tag: "-<commits>-g<hash>", "-dirty".
+var describeRE = regexp.MustCompile(`(?:-([0-9]+)-g[0-9a-f]+)?(-dirty)?$`)
 
 func parseSemver(v string) (semver, bool) {
 	v = strings.TrimPrefix(v, "v")
@@ -110,6 +117,14 @@ func parseSemver(v string) (semver, bool) {
 		v = v[:i]
 	}
 	var s semver
+	if m := describeRE.FindStringSubmatch(v); m[0] != "" {
+		n, _ := strconv.Atoi(m[1])
+		s.ahead = 2 * n
+		if m[2] != "" {
+			s.ahead++
+		}
+		v = strings.TrimSuffix(v, m[0])
+	}
 	core, pre, hasPre := strings.Cut(v, "-")
 	parts := strings.Split(core, ".")
 	if len(parts) != 3 {
@@ -149,7 +164,7 @@ func CompareVersions(a, b string) (cmp int, ok bool) {
 	}
 	switch {
 	case len(x.pre) == 0 && len(y.pre) == 0:
-		return 0, true
+		return cmpInt(x.ahead, y.ahead), true
 	case len(x.pre) == 0:
 		return 1, true
 	case len(y.pre) == 0:
@@ -184,7 +199,17 @@ func CompareVersions(a, b string) (cmp int, ok bool) {
 	case len(x.pre) > len(y.pre):
 		return 1, true
 	}
-	return 0, true
+	return cmpInt(x.ahead, y.ahead), true
+}
+
+func cmpInt(a, b int) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	}
+	return 0
 }
 
 // ---- package managers ----

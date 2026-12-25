@@ -781,7 +781,8 @@ same way:
 4. **Extract** only the `wy` (`wy.exe`) entry: a regular file, no path components, at most
    100 MB. Run it with `version --short`: it must print the target version (proves it runs
    here).
-5. **Refuse** when the target is older than the current version without `--allow-downgrade`;
+5. **Refuse** when the target is older than the current version without `--allow-downgrade`
+   (a source build named by `git describe`, `<tag>-<n>-g<hash>[-dirty]`, is newer than its tag);
    when the current binary is owned by a package manager (resolved path under
    `/opt/homebrew`, `/usr/local/Cellar`, `/home/linuxbrew`, `/nix/store`, `/usr/bin`,
    `/usr/sbin`, or a WinGet `Packages` folder: "update with brew/winget/your package
