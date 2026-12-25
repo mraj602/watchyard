@@ -28,4 +28,15 @@ func TestSetStepsOff(t *testing.T) {
 	if st.StepNow("s1", time.Now()).Known {
 		t.Fatal("stale steps kept")
 	}
+	if st.StepsNew(time.Now(), time.Minute) {
+		t.Fatal("steps recorded while off")
+	}
+	for range 2 { // the second finds no marker
+		if err := st.SetStepsOff(false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !st.StepsNew(time.Now(), time.Minute) || st.StepsNew(time.Now().Add(2*time.Minute), time.Minute) {
+		t.Fatal("when recording began again is not kept")
+	}
 }

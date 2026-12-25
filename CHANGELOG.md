@@ -6,6 +6,11 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The step hooks start no `wy` while Smart Account Switch is off** (they cost two processes per
+  tool call). Because no steps are then recorded, a `wy move` by hand does not wait for one.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

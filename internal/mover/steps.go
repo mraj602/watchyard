@@ -59,13 +59,19 @@ func (s State) RecordStep(sessionID, toolUseID, event, tool, cmd string, at time
 // SetStepsOff writes (off) or removes the marker <state>/move/steps-off: while it is there the
 // plugin's step hooks start no wy. It is not written while a move holds its session's lock (it
 // may be waiting for a step to end). Writing it drops the recorded steps: they would go stale.
+// Removing it keeps when that was (StepsNew).
 func (s State) SetStepsOff(off bool) error {
 	p := s.path("steps-off")
 	if !off {
-		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+		now := time.Now()
+		err := os.Chtimes(p, now, now)
+		if err == nil {
+			err = os.Rename(p, s.path("steps-on"))
 		}
-		return nil
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
 	}
 	if _, err := os.Stat(p); err == nil {
 		return nil
@@ -83,6 +89,13 @@ func (s State) SetStepsOff(off bool) error {
 		return err
 	}
 	return os.RemoveAll(s.path("steps"))
+}
+
+// StepsNew: the hooks started to record steps again less than d before now, so a session with
+// none recorded may be inside one that began before.
+func (s State) StepsNew(now time.Time, d time.Duration) bool {
+	fi, err := os.Stat(s.path("steps-on"))
+	return err == nil && now.Sub(fi.ModTime()).Abs() < d
 }
 
 // Step is what the mover knows about a session's tool calls now.

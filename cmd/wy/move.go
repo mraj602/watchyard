@@ -171,6 +171,11 @@ func moveCmd(e moveEnv, args []string) error {
 		fmt.Fprintln(e.stdout, "Smart Account Switch is off (wy config set account.smart_switch on)")
 		return nil
 	}
+	if *auto { // wy tick does it too, but this pass may be run without it
+		if err := st.SetStepsOff(false); err != nil {
+			return err
+		}
+	}
 	w, err := e.world(*noHub)
 	if err != nil {
 		return err
@@ -1366,6 +1371,10 @@ func (w *moveWorld) waitStep(e moveEnv, st mover.State, mu *sync.Mutex, l mover.
 	case s.In && share < left:
 		fmt.Fprintf(e.stdout, "%s %s: still inside a step (%s) after %s: the next pass waits on (up to %s in all)\n",
 			short(l.SessionID), l.Name, s.Tool, time.Since(start).Round(time.Second), p.StepWait)
+		return false
+	case !s.Known && left > 0 && st.StepsNew(now, p.StepWait):
+		fmt.Fprintf(e.stdout, "%s %s: its steps are recorded only since the switch came on, it may be inside one: the next pass waits on (up to %s in all)\n",
+			short(l.SessionID), l.Name, p.StepWait)
 		return false
 	case s.In:
 		mv.StepTool, mv.StepCmd = s.Tool, s.Cmd
