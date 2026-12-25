@@ -500,24 +500,25 @@ func (w *work) dueDeliveries() ([]*push, error) {
 				}
 				continue
 			}
-			if d.Status == dHeld {
-				if d.Reason == rQuiet {
-					rule, _ := rules.Match(w.env.Rules, a.Trigger, rules.SubjectOf(a, a.Facts.Project))
-					if hold, end := rules.Holds(q, rule.BypassQuiet, w.now); hold {
-						d.NextAt, d.UpdatedAt = end.UnixMilli(), w.nowMS
-						if err := w.tx.DeliverySave(d); err != nil {
-							return nil, err
-						}
-						continue
-					}
-				}
-				held.ds, held.alerts = append(held.ds, d), append(held.alerts, a)
-				continue
-			}
-			if rules.Overdue(d.NextAt, maxAge, w.nowMS) {
+			// A retry that is too late is dropped. A held delivery has no age limit.
+			if d.Status != dHeld && rules.Overdue(d.NextAt, maxAge, w.nowMS) {
 				if err := skip(d, rStale); err != nil {
 					return nil, err
 				}
+				continue
+			}
+			// Quiet hours hold every later send too, not only the first: a retry or a flood
+			// release that would go out inside them waits for their end (push.md 5.2).
+			rule, _ := rules.Match(w.env.Rules, a.Trigger, rules.SubjectOf(a, a.Facts.Project))
+			if hold, end := rules.Holds(q, rule.BypassQuiet, w.now); hold {
+				d.Status, d.Reason, d.NextAt, d.UpdatedAt = dHeld, rQuiet, end.UnixMilli(), w.nowMS
+				if err := w.tx.DeliverySave(d); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			if d.Status == dHeld {
+				held.ds, held.alerts = append(held.ds, d), append(held.alerts, a)
 				continue
 			}
 			p, ok := retries[d.Batch]

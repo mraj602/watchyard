@@ -510,6 +510,8 @@ expired. For each target, with its effective prefs (5.4):
   target: those whose alert is still `fired` or `snoozed` (still open, not seen) are sent as
   **one** summary push ("While you were away: 2 sessions still need you"; a single one is
   sent as itself); the rest become `skipped` (`resolved`).
+- Quiet hours are checked at every send, not only the first: a retry (5.6) or a flood-cap
+  release (5.3) that would go out inside them is `held` (`quiet`) until they end.
 
 ### 5.3 Batching, summaries and the flood cap
 
