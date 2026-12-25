@@ -165,17 +165,41 @@ func (s *Store) migrate(ctx context.Context, opt Options) error {
 	})
 }
 
-func vacuumInto(ctx context.Context, db *sql.DB, to string) error {
-	// An empty file made private first: SQLite accepts an existing empty target, and the copy
-	// never exists with the default umask mode.
-	f, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+// vacuumIntoStarted is a test seam: it sees the file the copy is being written to.
+var vacuumIntoStarted func(part string)
+
+// vacuumInto copies the database to `to`, which must not exist. The copy is written to
+// `<to>.part-*` and renamed when it is complete and on disk, so a process that is killed
+// half way never leaves a truncated file under a backup's name.
+func vacuumInto(ctx context.Context, db *sql.DB, to string) (err error) {
+	if _, err := os.Lstat(to); err == nil {
+		return fmt.Errorf("%s already exists", to)
+	}
+	// An empty file made private first (CreateTemp: 0600): SQLite accepts an existing empty
+	// target, and the copy never exists with the default umask mode.
+	f, err := os.CreateTemp(filepath.Dir(to), filepath.Base(to)+".part-*")
 	if err != nil {
 		return err
 	}
-	f.Close()
-	if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, to); err != nil {
-		_ = os.Remove(to)
+	defer f.Close()
+	part := f.Name()
+	defer func() {
+		if err != nil {
+			_ = os.Remove(part)
+			_ = os.Remove(part + "-journal")
+		}
+	}()
+	if vacuumIntoStarted != nil {
+		vacuumIntoStarted(part)
+	}
+	if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, part); err != nil {
 		return err
 	}
-	return nil
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(part, to)
 }

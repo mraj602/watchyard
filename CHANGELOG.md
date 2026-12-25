@@ -8,6 +8,10 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ### Fixed
 
+- **A backup that is killed no longer looks like a backup.** `wy hub backup` and the copy made
+  before a migration wrote straight to the final name, so a kill, a reboot or a power cut left a
+  truncated, unreadable file there. They are now written as `<name>.part-*` and renamed when
+  complete.
 - **A newer `wy` no longer migrates the database under a hub that is still running.** Any
   `wy hub …` or `wy keys` command did, so the older hub wrote on into a schema it did not know
   and could not start again. They now say to restart the hub first, and no hub can start while
