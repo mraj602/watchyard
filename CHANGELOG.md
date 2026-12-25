@@ -6,6 +6,16 @@ All notable changes to Watchyard are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A newer `wy` no longer migrates the database under a hub that is still running.** Any
+  `wy hub …` or `wy keys` command did, so the older hub wrote on into a schema it did not know
+  and could not start again. They now say to restart the hub first, and no hub can start while
+  one of them migrates.
+- **`wy hub backup` only reads the database.** Run with a newer `wy`, it migrated `hub.db` first,
+  under a hub still running the older version, and the "backup" had the new schema, which the old
+  version cannot open. With no database at the path it now fails instead of writing an empty one.
+
 ## [1.4.0] - 2026-12-22
 
 Smart Account Switch, Grok and Antigravity accounts next to Claude ones, and a faster hub.

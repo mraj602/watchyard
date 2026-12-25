@@ -37,6 +37,9 @@ type Options struct {
 	Now func() time.Time
 	// NoBackupBeforeMigrate skips the copy of an existing database before migrating (tests).
 	NoBackupBeforeMigrate bool
+	// NotUnderRunningHub refuses to migrate while a `wy hub serve` holds the data folder.
+	// Every command but serve sets it.
+	NotUnderRunningHub bool
 	// Log receives one line per migration step and backup. Nil discards.
 	Log func(format string, args ...any)
 }

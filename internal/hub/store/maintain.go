@@ -19,12 +19,30 @@ func BackupName(t time.Time) string {
 // runs as a read transaction: ingest keeps working while it runs. The copy is a complete,
 // compacted database (no -wal needed). `to` must not exist.
 func (s *Store) Backup(ctx context.Context, to string) error {
+	return backupDB(ctx, s.path, to)
+}
+
+// BackupFile is `wy hub backup`: Backup of the database at path without opening it as a
+// Store, so nothing is created or migrated and the copy has the schema the hub has now, the
+// one the running (perhaps older) hub can read.
+func BackupFile(ctx context.Context, path, to string) error {
+	v, err := ReadSchemaVersion(ctx, path)
+	if err != nil {
+		return fmt.Errorf("store: backup of %s: %w", path, err)
+	}
+	if v == 0 {
+		return fmt.Errorf("store: backup: no hub database at %s", path)
+	}
+	return backupDB(ctx, path, to)
+}
+
+func backupDB(ctx context.Context, path, to string) error {
 	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
 		return err
 	}
 	// VACUUM INTO needs a connection that may write the target file (the read pool is
 	// query_only), and must not take the writer connection, so ingest is not blocked.
-	db, err := sql.Open("sqlite", dsn(s.path, 30*time.Second, false))
+	db, err := sql.Open("sqlite", dsn(path, 30*time.Second, false))
 	if err != nil {
 		return err
 	}

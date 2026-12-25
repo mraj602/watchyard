@@ -182,7 +182,7 @@ func openStore(ctx context.Context, db string, logf func(string, ...any)) (*stor
 			return nil, err
 		}
 	}
-	return store.Open(ctx, db, store.Options{Log: logf})
+	return store.Open(ctx, db, store.Options{Log: logf, NotUnderRunningHub: true})
 }
 
 // isLoopback reports whether a listen address only accepts local connections.
@@ -787,16 +787,15 @@ func backup(args []string, stdout, stderr io.Writer) error {
 		return ErrUsage
 	}
 	ctx := context.Background()
-	st, err := openStore(ctx, *db, nil)
+	path, err := dbPathOf(*db)
 	if err != nil {
 		return err
 	}
-	defer st.Close()
 	target := *to
 	if target == "" {
-		target = filepath.Join(filepath.Dir(st.Path()), "backups", store.BackupName(time.Now()))
+		target = filepath.Join(filepath.Dir(path), "backups", store.BackupName(time.Now()))
 	}
-	if err := st.Backup(ctx, target); err != nil {
+	if err := store.BackupFile(ctx, path, target); err != nil {
 		return err
 	}
 	fmt.Fprintln(stdout, target)
