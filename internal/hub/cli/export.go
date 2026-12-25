@@ -138,7 +138,7 @@ func Export(args []string, stdout, stderr io.Writer) error {
 	if _, err := os.Stat(dbp); err != nil {
 		return fmt.Errorf("no hub database at %s", dbp)
 	}
-	st, err := store.Open(ctx, dbp, store.Options{})
+	st, err := store.Open(ctx, dbp, store.Options{NotUnderRunningHub: true})
 	if err != nil {
 		return err
 	}

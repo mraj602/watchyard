@@ -182,7 +182,7 @@ func openStore(ctx context.Context, db string, logf func(string, ...any)) (*stor
 			return nil, err
 		}
 	}
-	return store.Open(ctx, db, store.Options{Log: logf})
+	return store.Open(ctx, db, store.Options{Log: logf, NotUnderRunningHub: true})
 }
 
 // isLoopback reports whether a listen address only accepts local connections.

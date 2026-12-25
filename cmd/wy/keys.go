@@ -151,7 +151,7 @@ func realKeysEnv(stdout, stderr io.Writer) (keysEnv, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		st, err := store.Open(ctx, db, store.Options{})
+		st, err := store.Open(ctx, db, store.Options{NotUnderRunningHub: true})
 		if err != nil {
 			return nil, nil, err
 		}

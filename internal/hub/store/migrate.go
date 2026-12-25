@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/mraj602/watchyard/internal/hub/hublock"
 	"github.com/mraj602/watchyard/internal/version"
 )
 
@@ -106,6 +108,17 @@ func (s *Store) migrate(ctx context.Context, opt Options) error {
 	}
 	if cur == latest {
 		return nil
+	}
+	// A hub of an older version goes on writing into the schema it was started with: it
+	// would fill no table or column this migration adds, and could not start again.
+	if cur > 0 && opt.NotUnderRunningHub {
+		held, err := hublock.Held(filepath.Dir(s.path))
+		if err != nil {
+			return fmt.Errorf("store: %w", err)
+		}
+		if held {
+			return fmt.Errorf("store: an older wy hub is running on this database (schema v%d, this wy has v%d): restart the hub with this wy first", cur, latest)
+		}
 	}
 	if cur > 0 && !opt.NoBackupBeforeMigrate {
 		bak := fmt.Sprintf("%s.pre-v%d-%s.bak", s.path, latest, s.now().UTC().Format("20060102T150405Z"))
