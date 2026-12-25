@@ -33,11 +33,6 @@ type Cursor struct {
 	Updated    string `json:"updated,omitempty"`
 	RetryAfter string `json:"retry_after,omitempty"`
 	Failures   int    `json:"failures,omitempty"`
-	// LoneDrops counts the single records the flusher gave up on (hub answered 400/413 for
-	// the record alone) with no record accepted in between; LoneDropAt is the time of the
-	// last one. Together they tell a poison record from a hub that refuses everything.
-	LoneDrops  int    `json:"lone_drops,omitempty"`
-	LoneDropAt string `json:"lone_drop_at,omitempty"`
 	// BatchMax, when above 0, caps the records per batch below the flusher's maximum: a
 	// batch the hub could not answer in time (timeout or 5xx) halves it, each accepted batch
 	// raises it by a quarter, and it is cleared once it reaches the maximum again (outbox.md 4).
